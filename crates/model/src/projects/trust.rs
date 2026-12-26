@@ -280,6 +280,26 @@ impl Projects {
         repository.trust_key.as_deref()
     }
 
+    /// Whether the repository in the worktree at `worktree` is still the trusted one, to ask just
+    /// before running anything in it that isn't Git. If another has taken its place, the repository
+    /// is read again, so the user is asked about that one.
+    pub fn check_trust(&mut self, worktree: &Path, cx: &mut Context<Self>) -> Task<bool> {
+        if self.trust(worktree) == Trust::Restricted {
+            return Task::ready(false);
+        }
+        let project = self.project_at(worktree);
+        let title = "Couldn't check the repository";
+        let checked = self.call_git(worktree, title, |_, _, trust| Ok(trust), cx);
+        cx.spawn(async move |this, cx| {
+            let trusted = checked.await.ok() == Some(Trust::Trusted);
+            if let Some(project) = project.filter(|_| !trusted) {
+                let read = this.update(cx, |this, cx| this.read_repository(project, cx));
+                read.map(Task::detach).ok();
+            }
+            trusted
+        })
+    }
+
     /// Runs `work` with Git off the UI thread, for the worktree at `worktree` as far as it's
     /// trusted. A failure is reported as `failure` says and returned.
     ///

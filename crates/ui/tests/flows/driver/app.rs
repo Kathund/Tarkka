@@ -28,6 +28,8 @@ pub struct App {
     waits: Rc<Cell<bool>>,
     /// What runs the terminals' shells, once [`Self::with_shell`] gives them one.
     shells: Option<Arc<FakePty>>,
+    /// What runs the run configurations' commands, given with the shells.
+    commands: Option<Arc<FakePty>>,
 }
 
 impl App {
@@ -71,6 +73,7 @@ impl App {
             projects,
             waits: Rc::new(Cell::new(true)),
             shells: None,
+            commands: None,
         }
     }
 
@@ -87,11 +90,13 @@ impl App {
     pub fn with_shell(mut self) -> Self {
         let shells = Arc::new(FakePty::default());
         self.shells = Some(shells.clone());
+        let commands = Arc::new(FakePty::default());
+        self.commands = Some(commands.clone());
         self.cx.update(|cx| {
             ui::declare_terminal_settings(cx);
             let terminals = cx.new(|_| Terminals::new(Some(shells)));
             Terminals::set_global(terminals, cx);
-            let runs = cx.new(|_| Runs::new(Some(Arc::new(FakePty::default()))));
+            let runs = cx.new(|_| Runs::new(Some(commands)));
             Runs::set_global(runs, cx);
         });
         self
@@ -314,6 +319,14 @@ impl App {
 
     pub fn shells_running(&self) -> usize {
         self.shells.as_ref().expect("the app has a shell").running()
+    }
+
+    /// How many times a run configuration's command has started.
+    pub fn commands_started(&self) -> usize {
+        self.commands
+            .as_ref()
+            .expect("the app has a shell")
+            .started()
     }
 
     fn git(&self) -> &FakeGit {

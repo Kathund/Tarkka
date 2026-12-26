@@ -156,9 +156,11 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let runs = sample_runs(cx);
             let view = mock_window::tarkka(Some(TARKKA), window, cx);
             view.update(cx, |tarkka, cx| {
-                for action in [RunAction::Choose(1), RunAction::Run, RunAction::OpenLog] {
-                    tarkka.run_action(action, window, cx);
+                tarkka.run_action(RunAction::Choose(1), window, cx);
+                if let Some((worktree, config)) = tarkka.shown_config(cx) {
+                    runs.update(cx, |runs, cx| runs.run(&worktree, &config, None, cx));
                 }
+                tarkka.run_action(RunAction::OpenLog, window, cx);
             });
             later(&runs, "demo", cx);
             view.into()

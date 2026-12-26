@@ -45,6 +45,7 @@ use super::{
 use crate::{
     editor::{Editor, Mode, OpenDefinition, Place},
     popover::Popover,
+    terminal::RunLogView,
 };
 
 pub(crate) enum MainViewEvent {
@@ -100,7 +101,7 @@ pub(crate) struct MainView {
     followed: Arc<Changes>,
     /// The one the half used last shows, which may be read on a page.
     selected_file: Entity<SelectedFile>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 impl EventEmitter<MainViewEvent> for MainView {}
@@ -129,6 +130,7 @@ impl MainView {
             cx.observe_self(Self::report_selection),
             Self::join_when_tabs_off(cx),
             Self::refocus_after_join(window, cx),
+            Self::follow_failed_runs(window, cx),
         ];
         Self {
             worktree,
@@ -253,10 +255,10 @@ impl MainView {
         self.emptied = false;
         let id = TabId::File(key.clone());
         let which = self.halves.use_half_with(&id);
+        let mode = TABS.get_in(self.worktree.scope(), cx);
         match self.halves[which].tabs.position(&id) {
             Some(index) => self.halves[which].tabs.select(index),
             None => {
-                let mode = TABS.get_in(self.worktree.scope(), cx);
                 let changed = self.worktree.changes(cx).find(&key).is_some();
                 let preview = mode == TabsMode::Preview;
                 let tab = Tab::File(FileTab::new(key.clone(), changed, preview));
@@ -268,12 +270,15 @@ impl MainView {
                     }
                 }
                 self.open(key.clone(), cx);
-                if mode == TabsMode::Off {
-                    // One file at a time, so the one shown before lets go of its document.
-                    let other = |tab: &Tab, cx: &App| matches!(tab, Tab::File(file) if file.key != key && !file.unsaved(cx));
-                    self.close_tabs(other, cx);
-                }
             }
+        }
+        if mode == TabsMode::Off {
+            // One file at a time, so the one shown before lets go of its document.
+            let other = |tab: &Tab, cx: &App| match tab {
+                Tab::File(file) => file.key != key && !file.unsaved(cx),
+                Tab::Item(_) => tab.item_view::<RunLogView>().is_some(),
+            };
+            self.close_tabs(other, cx);
         }
         // Closing the others may have joined the halves.
         self.show_picked(self.halves.which_used(), cx);

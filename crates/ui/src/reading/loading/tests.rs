@@ -18,13 +18,12 @@ type Told = Rc<RefCell<Vec<ReadingEvent>>>;
 fn page(
     subject: Subject,
     cx: &mut TestAppContext,
-) -> (Entity<ReadingView>, Told, VisualTestContext) {
+) -> (Entity<ReadingView>, Told, &mut VisualTestContext) {
     init(cx);
-    let (view, mut window) = cx.add_window_view(|_, cx| {
+    let (view, cx) = cx.add_window_view(|_, cx| {
         let projects = cx.new(|_| fixtures::clean_projects());
         ReadingView::still_reading(subject, projects, cx).listed_beside()
     });
-    let cx = &mut window;
     cx.simulate_resize(size(px(1000.), px(800.)));
     let told = Told::default();
     cx.update(|window, cx| {
@@ -36,7 +35,7 @@ fn page(
         let focus = view.read(cx).focus_handle.clone();
         window.focus(&focus, cx);
     });
-    (view, told, window)
+    (view, told, cx)
 }
 
 /// Finishes reading the everyday sample as uncommitted, once `change` has changed it, and lets what
@@ -89,7 +88,7 @@ fn loading(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> Loading {
 
 #[gpui::test]
 fn a_spinner_shows_only_once_reading_is_slow(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     run_frames(cx, SLOW - Duration::from_millis(50));
     assert_eq!(loading(&view, cx), Loading::Waiting);
     run_frames(cx, Duration::from_millis(100));
@@ -101,7 +100,7 @@ fn a_spinner_shows_only_once_reading_is_slow(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn files_read_in_time_never_show_a_spinner(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     load(&view, |_| {}, cx);
     run_frames(cx, SLOW * 2);
     let after_spinner = false;
@@ -111,7 +110,7 @@ fn files_read_in_time_never_show_a_spinner(cx: &mut TestAppContext) {
 /// The page never shows its top on the way, nor glides down from there.
 #[gpui::test]
 fn a_page_asked_for_a_file_while_it_reads_opens_there(cx: &mut TestAppContext) {
-    let (view, told, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, told, cx) = page(Subject::Uncommitted, cx);
     let path = PathBuf::from("crates/ferry/tests/holds.rs");
     view.update(cx, |view, cx| view.go_to(path.clone(), cx));
     arrive(&view, |_| {}, cx);
@@ -130,7 +129,7 @@ fn a_page_asked_for_a_file_while_it_reads_opens_there(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_file_asked_for_before_it_arrives_is_gone_to_once_it_does(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     let mut late = None;
     load(&view, |files| late = files.pop(), cx);
     let late = late.unwrap();
@@ -157,7 +156,7 @@ fn a_file_asked_for_before_it_arrives_is_gone_to_once_it_does(cx: &mut TestAppCo
 
 #[gpui::test]
 fn a_file_is_gone_to_on_a_page_too_short_to_scroll(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     cx.simulate_resize(size(px(1000.), px(20_000.)));
     load(&view, |files| files.truncate(3), cx);
     let path = view.read_with(cx, |view, _| view.files[2].file.change.path.clone());
@@ -168,7 +167,7 @@ fn a_file_is_gone_to_on_a_page_too_short_to_scroll(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn s_stages_the_file_being_read(cx: &mut TestAppContext) {
-    let (view, told, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, told, cx) = page(Subject::Uncommitted, cx);
     load(&view, |_| {}, cx);
     view.update_in(cx, |view, window, cx| view.go_to_file(2, window, cx));
     let reading = view.read_with(cx, |view, _| view.files[2].file.change.path.clone());
@@ -186,7 +185,7 @@ fn s_does_nothing_in_a_commit_or_on_a_file_with_conflicts(cx: &mut TestAppContex
         (commit, FileStatus::Modified),
         (Subject::Uncommitted, FileStatus::Conflicted),
     ] {
-        let (view, told, ref mut cx) = page(subject, cx);
+        let (view, told, cx) = page(subject, cx);
         load(&view, |files| files[0].change.worktree = Some(status), cx);
         cx.simulate_keystrokes("s");
         assert!(toggled(&told).is_empty(), "{status:?}");
@@ -195,7 +194,7 @@ fn s_does_nothing_in_a_commit_or_on_a_file_with_conflicts(cx: &mut TestAppContex
 
 #[gpui::test]
 fn files_that_cannot_be_read_yet_are_stepped_to(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     let block = |files: &mut Vec<ReadFile>| {
         files.truncate(3);
         files[0].document = None;
@@ -224,7 +223,7 @@ fn place(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> (usize, usiz
 
 #[gpui::test]
 fn reading_a_failed_file_again_keeps_the_rest_of_the_page(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     let mut readable = None;
     let fail = |files: &mut Vec<ReadFile>| {
         readable = files[0].document.take();
@@ -263,7 +262,7 @@ fn reading_a_failed_file_again_keeps_the_rest_of_the_page(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_failed_file_asks_to_be_read_again_and_then_shows_its_first_change(cx: &mut TestAppContext) {
-    let (view, told, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, told, cx) = page(Subject::Uncommitted, cx);
     let mut readable = None;
     let fail = |files: &mut Vec<ReadFile>| {
         readable = files[0].document.take();
@@ -288,7 +287,7 @@ fn a_failed_file_asks_to_be_read_again_and_then_shows_its_first_change(cx: &mut 
 
 #[gpui::test]
 fn try_again_on_one_file_waits_for_an_answer_even_the_same_one(cx: &mut TestAppContext) {
-    let (view, told, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, told, cx) = page(Subject::Uncommitted, cx);
     let fail = |files: &mut Vec<ReadFile>| {
         files[0].document = None;
         files[0].failed = Some("fatal: unable to read 8c1f04e".into());
@@ -320,7 +319,7 @@ fn try_again_on_one_file_waits_for_an_answer_even_the_same_one(cx: &mut TestAppC
 
 #[gpui::test]
 fn trying_again_waits_as_opening_does(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     let fail = |files: &mut Vec<ReadFile>| {
         for file in files {
             file.document = None;
@@ -340,7 +339,7 @@ fn trying_again_waits_as_opening_does(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn files_that_come_back_to_an_empty_page_have_their_first_change_picked(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     load(&view, |files| files.clear(), cx);
     load(&view, |_| {}, cx);
     view.read_with(cx, |view, _| {
@@ -360,7 +359,7 @@ fn comment(cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn a_comment_deleted_after_its_files_went_can_be_brought_back(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     load(&view, |_| {}, cx);
     comment(cx);
     load(&view, |files| files.clear(), cx);
@@ -390,7 +389,7 @@ fn only_a_page_that_can_send_comments_says_that_one_is_not_sent(cx: &mut TestApp
         (commit, false),
         (Subject::Uncommitted, false),
     ] {
-        let (view, _, ref mut cx) = page(subject.clone(), cx);
+        let (view, _, cx) = page(subject.clone(), cx);
         load(&view, |_| {}, cx);
         comment(cx);
         assert_eq!(cx.debug_bounds("not-sent").is_some(), says, "{subject:?}");
@@ -399,7 +398,7 @@ fn only_a_page_that_can_send_comments_says_that_one_is_not_sent(cx: &mut TestApp
 
 #[gpui::test]
 fn page_keys_go_the_right_way_in_the_smallest_window_at_200_percent(cx: &mut TestAppContext) {
-    let (view, _, ref mut cx) = page(Subject::Uncommitted, cx);
+    let (view, _, cx) = page(Subject::Uncommitted, cx);
     load(&view, |_| {}, cx);
     comment(cx);
     // What a window of 720 by 480 leaves for the page beside the Changes panel.

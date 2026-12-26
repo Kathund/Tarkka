@@ -1,9 +1,7 @@
 //! A tab's right-click menu.
 
 use components::{ContextMenu, IconName, MenuAction};
-use gpui::{
-    AnyElement, App, ClipboardItem, ClipboardKind, Context, Pixels, Point, Window, div, prelude::*,
-};
+use gpui::{AnyElement, App, ClipboardItem, Context, Pixels, Point, Window, div, prelude::*};
 
 use super::{
     MainView,
@@ -142,7 +140,7 @@ impl MainView {
             Item::CopyPath => {
                 if let TabId::File(key) = on {
                     let path = key.path.display().to_string();
-                    cx.write_clipboard(ClipboardKind::Standard, ClipboardItem::new_string(path));
+                    cx.write_to_clipboard(ClipboardItem::new_string(path));
                 }
             }
         }

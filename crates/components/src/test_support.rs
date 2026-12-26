@@ -14,7 +14,10 @@ pub(crate) const fn px(pixels: f32) -> Pixels {
 pub(crate) fn run_frames(cx: &mut VisualTestContext, duration: Duration) {
     const FRAMES: u32 = 20;
     for _ in 0..FRAMES {
-        cx.advance_clock(duration / FRAMES);
-        cx.run_until_parked_with_frame();
+        cx.executor().advance_clock(duration / FRAMES);
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
     }
 }

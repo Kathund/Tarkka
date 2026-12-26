@@ -152,6 +152,7 @@ fn start_processes(folders: &[&str], cx: &mut TestAppContext) -> Arc<FakePty> {
         name: "app".into(),
         command: "cargo run".into(),
         kind: RunKind::Project,
+        script: None,
     };
     cx.update(|cx| {
         let terminals = cx.new(|_| Terminals::new(Some(pty.clone())));
@@ -163,7 +164,7 @@ fn start_processes(folders: &[&str], cx: &mut TestAppContext) -> Arc<FakePty> {
                 let closed = terminals.open(folder, size, cx).expect("a shell runs here");
                 terminals.close(&closed, cx);
             });
-            runs.update(cx, |runs, cx| runs.run(folder, &app, cx));
+            runs.update(cx, |runs, cx| runs.run(folder, &app, None, cx));
         }
         Terminals::set_global(terminals, cx);
         Runs::set_global(runs, cx);

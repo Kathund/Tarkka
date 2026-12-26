@@ -15,6 +15,7 @@ mod making;
 mod menus;
 #[cfg(feature = "mocks")]
 mod mocks;
+mod package_scripts;
 mod palette;
 mod panels;
 mod reading;
@@ -29,4 +30,5 @@ mod tabs;
 mod terminals;
 mod trust;
 mod unfinished;
+mod unsaved;
 mod windows;

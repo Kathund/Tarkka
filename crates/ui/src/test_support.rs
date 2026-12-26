@@ -52,15 +52,14 @@ pub(crate) fn init(cx: &mut TestAppContext) {
 pub(crate) fn settings_window(
     projects: Entity<Projects>,
     cx: &mut TestAppContext,
-) -> (Entity<SettingsView>, VisualTestContext) {
+) -> (Entity<SettingsView>, &mut VisualTestContext) {
     let project = Some((fixtures::TARKKA, "tarkka".into()));
-    let (view, mut window) = cx.add_window_view(|_, cx| SettingsView::new(project, projects, cx));
-    let cx = &mut window;
+    let (view, cx) = cx.add_window_view(|_, cx| SettingsView::new(project, projects, cx));
     view.update_in(cx, |view, window, cx| {
         window.focus(&view.focus_handle(cx), cx)
     });
-    cx.run_until_parked_with_frame();
-    (view, window)
+    cx.run_until_parked();
+    (view, cx)
 }
 
 /// Lets `duration` pass a frame at a time, as a 120 Hz display would draw it. Tests have no
@@ -70,8 +69,11 @@ pub(crate) fn run_frames(cx: &mut VisualTestContext, duration: Duration) {
     let mut passed = Duration::ZERO;
     while passed < duration {
         let frame = FRAME.min(duration - passed);
-        cx.advance_clock(frame);
-        cx.run_until_parked_with_frame();
+        cx.executor().advance_clock(frame);
+        cx.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        cx.run_until_parked();
         passed += frame;
     }
 }
@@ -110,11 +112,11 @@ pub(crate) fn word(key: &str) -> String {
 }
 
 /// A project's view in a window, with the projects and the fake Git behind it.
-pub(crate) type ProjectWindow = (
+pub(crate) type ProjectWindow<'a> = (
     Entity<ProjectView>,
     Entity<Projects>,
     Arc<FakeGit>,
-    VisualTestContext,
+    &'a mut VisualTestContext,
 );
 
 /// A window on the view of the sample worktree at `root` as `git` has it, showing the Changes
@@ -124,13 +126,13 @@ pub(crate) async fn project_window_on(
     git: FakeGit,
     root: impl Into<PathBuf>,
     cx: &mut TestAppContext,
-) -> ProjectWindow {
+) -> ProjectWindow<'_> {
     init(cx);
     let (git, root) = (Arc::new(git), root.into());
     let projects = cx.new(|_| fixtures::trusting(git.clone()));
     let open = projects.update(cx, |projects, cx| projects.open(root.clone(), cx));
     let project = open.await.unwrap();
-    let (view, mut window) = cx.add_window_view(|window, cx| {
+    let (view, cx) = cx.add_window_view(|window, cx| {
         #[expect(
             clippy::disallowed_methods,
             reason = "the tests no flow can drive build a project's view"
@@ -139,7 +141,6 @@ pub(crate) async fn project_window_on(
         view.show_panel(Panel::Changes, cx);
         view
     });
-    let cx = &mut window;
-    cx.run_until_parked_with_frame();
-    (view, projects, git, window)
+    cx.run_until_parked();
+    (view, projects, git, cx)
 }

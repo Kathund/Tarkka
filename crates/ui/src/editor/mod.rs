@@ -119,7 +119,7 @@ pub struct Editor {
     wrap: Option<Wrap>,
     /// Whether the next frame scrolls to show the cursor.
     autoscroll: bool,
-    /// The row to show once the list has laid out the ones above it.
+    /// The row to show once the list is laid out.
     unshown: Option<Row>,
     layouts: Layouts,
     find: Option<find::Find>,
@@ -391,12 +391,11 @@ impl Editor {
         cx.notify();
     }
 
-    /// Scrolls no further than it takes to show `row`. The list can't tell how far that is past
-    /// rows it hasn't laid out, and would hide what's above `row` even when it all fits.
+    /// Scrolls no further than it takes to show `row`. The list can't tell how far that is until it
+    /// has laid `row` out, so `row` goes to the top if it's still too far down after a layout.
     fn show_row(&mut self, row: usize) {
-        let laid_out = row <= self.list.logical_scroll_top().item_ix
-            || self.list.bounds_for_item(row - 1).is_some();
-        if laid_out {
+        let above = row <= self.list.logical_scroll_top().item_ix;
+        if above || self.list.bounds_for_item(row).is_some() {
             self.unshown = None;
             self.list.scroll_to_reveal_item(row);
         } else {
@@ -413,8 +412,15 @@ impl Editor {
             let row =
                 (this.rows.iter().position(|row| *row == unshown)).or_else(|| this.cursor_row(cx));
             let before = this.list.logical_scroll_top();
-            if let Some(row) = row {
-                this.list.scroll_to_reveal_item(row);
+            match row {
+                Some(row) if this.list.bounds_for_item(row).is_some() => {
+                    this.list.scroll_to_reveal_item(row);
+                }
+                Some(row) => this.list.scroll_to(ListOffset {
+                    item_ix: row,
+                    offset_in_item: Pixels::ZERO,
+                }),
+                None => {}
             }
             if this.list.logical_scroll_top() != before {
                 draw_again(window);

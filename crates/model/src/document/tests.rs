@@ -915,15 +915,15 @@ async fn auto_save_waits_for_typing_to_stop(cx: &mut TestAppContext) {
         document.edit(0..0, "a", cx);
         document.save_after(delay, cx);
     });
-    cx.advance_clock(delay / 2);
+    cx.executor().advance_clock(delay / 2);
     document.update(cx, |document, cx| {
         document.edit(1..1, "b", cx);
         document.save_after(delay, cx);
     });
-    cx.advance_clock(delay / 2);
+    cx.executor().advance_clock(delay / 2);
     cx.run_until_parked();
     assert!(!on_disk(&git).starts_with("ab"));
-    cx.advance_clock(delay);
+    cx.executor().advance_clock(delay);
     cx.run_until_parked();
     assert!(on_disk(&git).starts_with("ab"));
 }

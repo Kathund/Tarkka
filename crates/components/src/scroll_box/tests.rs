@@ -34,11 +34,11 @@ impl Render for Page {
     }
 }
 
-fn page(cx: &mut TestAppContext) -> VisualTestContext {
+fn page(cx: &mut TestAppContext) -> &mut VisualTestContext {
     page_and_clicks(cx).0
 }
 
-fn page_and_clicks(cx: &mut TestAppContext) -> (VisualTestContext, Rc<Cell<usize>>) {
+fn page_and_clicks(cx: &mut TestAppContext) -> (&mut VisualTestContext, Rc<Cell<usize>>) {
     let clicks = Rc::<Cell<_>>::default();
     let page = Page {
         clicks: clicks.clone(),
@@ -47,11 +47,10 @@ fn page_and_clicks(cx: &mut TestAppContext) -> (VisualTestContext, Rc<Cell<usize
         theme::init(cx);
         declare_scroll_settings(cx);
     });
-    let (_, mut window) = cx.add_window_view(|_, _| page);
-    let cx = &mut window;
+    let (_, cx) = cx.add_window_view(|_, _| page);
     cx.simulate_mouse_move(point(px(50.), px(50.)), None, Modifiers::none());
     run_frames(cx, WHEEL_GLIDE * 2);
-    (window, clicks)
+    (cx, clicks)
 }
 
 /// How far the content is from where it was before anything scrolled.
@@ -72,7 +71,7 @@ fn wheel(delta: ScrollDelta, modifiers: Modifiers, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn shift_turns_the_wheel_sideways_and_without_it_the_page_scrolls(cx: &mut TestAppContext) {
-    let cx = &mut page(cx);
+    let cx = page(cx);
     let down = ScrollDelta::Pixels(point(px(0.), px(-40.)));
     wheel(down, Modifiers::shift(), cx);
     assert_eq!(moved(cx), (px(-40.), px(0.)));
@@ -82,7 +81,7 @@ fn shift_turns_the_wheel_sideways_and_without_it_the_page_scrolls(cx: &mut TestA
 
 #[gpui::test]
 fn a_trackpad_moves_it_sideways_up_to_its_end(cx: &mut TestAppContext) {
-    let cx = &mut page(cx);
+    let cx = page(cx);
     let left = |by: f32| ScrollDelta::Pixels(point(px(-by), px(0.)));
     wheel(left(30.), Modifiers::none(), cx);
     assert_eq!(moved(cx), (px(-30.), px(0.)));
@@ -92,7 +91,7 @@ fn a_trackpad_moves_it_sideways_up_to_its_end(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn dragging_the_bar_moves_the_content_with_it(cx: &mut TestAppContext) {
-    let (ref mut cx, clicks) = page_and_clicks(cx);
+    let (cx, clicks) = page_and_clicks(cx);
     // The bar is a quarter of its 194 pixel track, which the content's last 600 pixels are along.
     let along = |x: f32| point(px(x), px(97.));
     let drag = |x, cx: &mut VisualTestContext| {

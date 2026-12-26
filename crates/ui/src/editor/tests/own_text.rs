@@ -10,15 +10,16 @@ use crate::{
 
 /// Puts the cursor on the empty line of the first conflict's result, and returns where that line
 /// starts.
-async fn on_empty_result(cx: &mut TestAppContext) -> (Entity<Editor>, usize, VisualTestContext) {
-    let (editor, mut window) = three_panes_editor(cx).await;
-    let cx = &mut window;
+async fn on_empty_result(
+    cx: &mut TestAppContext,
+) -> (Entity<Editor>, usize, &mut VisualTestContext) {
+    let (editor, cx) = three_panes_editor(cx).await;
     let start = text(&editor, cx).find("<<<<<<<").unwrap();
     editor.update_in(cx, |editor, window, cx| {
         editor.move_cursor(start, false, window, cx);
     });
-    cx.run_until_parked_with_frame();
-    (editor, start, window)
+    cx.run_until_parked();
+    (editor, start, cx)
 }
 
 fn cursor(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
@@ -38,7 +39,7 @@ fn answer(
 async fn text_typed_in_an_empty_result_settles_nothing_and_stays_once_its_settled(
     cx: &mut TestAppContext,
 ) {
-    let (editor, start, ref mut cx) = on_empty_result(cx).await;
+    let (editor, start, cx) = on_empty_result(cx).await;
     let conflicted = text(&editor, cx);
     cx.simulate_input("mine");
     cx.simulate_keystrokes("enter");
@@ -67,25 +68,25 @@ async fn text_typed_in_an_empty_result_settles_nothing_and_stays_once_its_settle
 
 #[gpui::test]
 async fn undo_takes_back_what_was_typed_in_an_empty_result_at_once(cx: &mut TestAppContext) {
-    let (editor, start, ref mut cx) = on_empty_result(cx).await;
+    let (editor, start, cx) = on_empty_result(cx).await;
     let conflicted = text(&editor, cx);
     for letter in ["o", "w", "n"] {
         cx.simulate_input(letter);
     }
     let typed = text(&editor, cx);
     editor.update_in(cx, |editor, window, cx| editor.undo(&Undo, window, cx));
-    cx.run_until_parked_with_frame();
+    cx.run_until_parked();
     assert_eq!(text(&editor, cx), conflicted);
     assert_eq!(cursor(&editor, cx), start);
     editor.update_in(cx, |editor, window, cx| editor.redo(&Redo, window, cx));
-    cx.run_until_parked_with_frame();
+    cx.run_until_parked();
     assert_eq!(text(&editor, cx), typed);
     assert!(editor.read_with(cx, |editor, _| editor.has_own_text()));
 }
 
 #[gpui::test]
 async fn deleting_all_that_was_typed_leaves_the_empty_line(cx: &mut TestAppContext) {
-    let (editor, start, ref mut cx) = on_empty_result(cx).await;
+    let (editor, start, cx) = on_empty_result(cx).await;
     let conflicted = text(&editor, cx);
     cx.simulate_input("a");
     cx.simulate_keystrokes("backspace");
@@ -103,7 +104,7 @@ async fn deleting_all_that_was_typed_leaves_the_empty_line(cx: &mut TestAppConte
 
 #[gpui::test]
 async fn the_cursor_and_edits_stay_on_the_empty_line(cx: &mut TestAppContext) {
-    let (editor, start, ref mut cx) = on_empty_result(cx).await;
+    let (editor, start, cx) = on_empty_result(cx).await;
     let conflicted = text(&editor, cx);
     let after = editor.read_with(cx, |editor, cx| {
         let line = editor.conflicts.framed()[0].lines.end;
@@ -132,7 +133,7 @@ async fn the_cursor_and_edits_stay_on_the_empty_line(cx: &mut TestAppContext) {
 async fn typing_over_a_selection_that_ends_on_the_empty_line_joins_nothing_onto_the_conflict(
     cx: &mut TestAppContext,
 ) {
-    let (editor, start, ref mut cx) = on_empty_result(cx).await;
+    let (editor, start, cx) = on_empty_result(cx).await;
     let conflicted = text(&editor, cx);
     cx.simulate_keystrokes("shift-left shift-left");
     cx.simulate_input("x");

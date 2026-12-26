@@ -28,6 +28,8 @@ pub struct App {
     waits: Rc<Cell<bool>>,
     /// What runs the terminals' shells, once [`Self::with_shell`] gives them one.
     shells: Option<Arc<FakePty>>,
+    /// What runs the run configurations' commands, given with the shells.
+    commands: Option<Arc<FakePty>>,
 }
 
 impl App {
@@ -64,12 +66,14 @@ impl App {
     }
 
     fn of(projects: Entity<Projects>, git: Option<Arc<FakeGit>>, cx: &mut TestAppContext) -> Self {
+        cx.update(|cx| ui::follow_base_branches(projects.clone(), cx));
         Self {
             cx: cx.clone(),
             git,
             projects,
             waits: Rc::new(Cell::new(true)),
             shells: None,
+            commands: None,
         }
     }
 
@@ -86,11 +90,13 @@ impl App {
     pub fn with_shell(mut self) -> Self {
         let shells = Arc::new(FakePty::default());
         self.shells = Some(shells.clone());
+        let commands = Arc::new(FakePty::default());
+        self.commands = Some(commands.clone());
         self.cx.update(|cx| {
             ui::declare_terminal_settings(cx);
             let terminals = cx.new(|_| Terminals::new(Some(shells)));
             Terminals::set_global(terminals, cx);
-            let runs = cx.new(|_| Runs::new(Some(Arc::new(FakePty::default()))));
+            let runs = cx.new(|_| Runs::new(Some(commands)));
             Runs::set_global(runs, cx);
         });
         self
@@ -272,6 +278,20 @@ impl App {
             .expect("a sample worktree")
     }
 
+    /// The text of `file` in the newest commit in the worktree at `worktree`.
+    pub fn in_newest_commit(&self, worktree: &str, file: &str) -> String {
+        let commit = self.changes(worktree).commits[0].clone();
+        let file = commit.files.iter().find(|it| it.path == Path::new(file));
+        let file = [file.expect("the commit has the file").into()];
+        let source = Source::Commit(commit.sha);
+        let read = (self.git()).versions(Path::new(worktree), Trust::Trusted, &source, &file);
+        let read = read.expect("a sample commit").remove(0);
+        match read.expect("a file in it").new {
+            Version::Text(text) => text,
+            read => panic!("it isn't text: {read:?}"),
+        }
+    }
+
     pub fn branch(&self, worktree: &str) -> Option<String> {
         let repository = self.repository(worktree);
         let checked_out = repository
@@ -314,6 +334,14 @@ impl App {
 
     pub fn shells_running(&self) -> usize {
         self.shells.as_ref().expect("the app has a shell").running()
+    }
+
+    /// How many times a run configuration's command has started.
+    pub fn commands_started(&self) -> usize {
+        self.commands
+            .as_ref()
+            .expect("the app has a shell")
+            .started()
     }
 
     fn git(&self) -> &FakeGit {

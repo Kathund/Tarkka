@@ -70,6 +70,7 @@ pub struct FakePty {
     folders: Vec<PathBuf>,
     deleted: Mutex<Vec<PathBuf>>,
     running: Arc<AtomicUsize>,
+    started: AtomicUsize,
 }
 
 impl Default for FakePty {
@@ -84,6 +85,7 @@ impl FakePty {
             folders,
             deleted: Mutex::default(),
             running: Arc::default(),
+            started: AtomicUsize::default(),
         }
     }
 
@@ -99,6 +101,11 @@ impl FakePty {
     /// How many of the shells and commands it started haven't ended yet.
     pub fn running(&self) -> usize {
         self.running.load(Ordering::SeqCst)
+    }
+
+    /// How many shells and commands it has started.
+    pub fn started(&self) -> usize {
+        self.started.load(Ordering::SeqCst)
     }
 }
 
@@ -137,6 +144,7 @@ impl FakePty {
         }
         let (events, received) = mpsc::unbounded();
         self.running.fetch_add(1, Ordering::SeqCst);
+        self.started.fetch_add(1, Ordering::SeqCst);
         let shell = Shell {
             folder: folder.to_path_buf(),
             size,

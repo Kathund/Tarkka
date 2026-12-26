@@ -7,7 +7,7 @@ use std::{
     time::SystemTime,
 };
 
-use gpui::{App, AppContext, Context, Entity, Global, Subscription};
+use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, Subscription, Task, WindowId};
 
 use crate::{
     Backend, GridSize, Origin, PtyBackend, RunConfig, RunKind, Terminal, TerminalStatus, clock,
@@ -24,6 +24,8 @@ pub struct Runs {
     /// None where nothing can run, such as in a browser.
     backend: Option<Backend<dyn PtyBackend>>,
     runs: Vec<Run>,
+    /// Asked for, and waiting to hear whether their repository is still trusted.
+    waiting: Vec<Waiting>,
     /// The time runs are timed from, fixed in mocks so they don't change. The clock otherwise.
     pub as_of: Option<SystemTime>,
 }
@@ -33,6 +35,7 @@ pub struct Run {
     folder: PathBuf,
     config: RunConfig,
     terminal: Entity<Terminal>,
+    window: Option<WindowId>,
     started: SystemTime,
     /// When it stopped running, once it has.
     ended: Option<SystemTime>,
@@ -43,6 +46,31 @@ pub struct Run {
     status: RunStatus,
     _following: Subscription,
 }
+
+/// A run that starts once its repository is known to be trusted. Dropping it cancels it.
+struct Waiting {
+    folder: PathBuf,
+    kind: RunKind,
+    name: String,
+    start: Task<()>,
+}
+
+impl Waiting {
+    fn is(&self, folder: &Path, kind: RunKind, name: &str) -> bool {
+        self.folder == folder && self.kind == kind && self.name == name
+    }
+}
+
+/// The run of a configuration started from `window` failed in the worktree at `folder`.
+#[derive(Clone, Debug)]
+pub struct RunFailed {
+    pub folder: PathBuf,
+    pub kind: RunKind,
+    pub name: String,
+    pub window: Option<WindowId>,
+}
+
+impl EventEmitter<RunFailed> for Runs {}
 
 /// How a run is going.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,9 +165,54 @@ impl Runs {
         })
     }
 
+    /// Does what [`Self::run`] does once `trusted` says the repository at `folder` is, or nothing
+    /// if it isn't. Asking again meanwhile changes nothing, and [`Self::stop`] cancels it.
+    pub fn run_once_trusted(
+        &mut self,
+        folder: &Path,
+        config: &RunConfig,
+        window: Option<WindowId>,
+        trusted: Task<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        let (kind, name) = (config.kind, config.name.clone());
+        if self.waiting.iter().any(|it| it.is(folder, kind, &name)) {
+            return;
+        }
+        let start = cx.spawn({
+            let (folder, config) = (folder.to_path_buf(), config.clone());
+            async move |this, cx| {
+                let trusted = trusted.await;
+                this.update(cx, |this, cx| {
+                    let waited = |it: &mut Waiting| it.is(&folder, config.kind, &config.name);
+                    for waited in this.waiting.extract_if(.., waited) {
+                        // This is `start` finishing, so it has nothing left to cancel.
+                        waited.start.detach();
+                    }
+                    if trusted {
+                        this.run(&folder, &config, window, cx);
+                    }
+                })
+                .ok();
+            }
+        });
+        self.waiting.push(Waiting {
+            folder: folder.to_path_buf(),
+            kind,
+            name,
+            start,
+        });
+    }
+
     /// Runs `config` in the worktree at `folder` on an empty screen, stopping its last run first
-    /// if that still runs.
-    pub fn run(&mut self, folder: &Path, config: &RunConfig, cx: &mut Context<Self>) {
+    /// if that still runs. `window` is the one it's started from, if it's one.
+    pub fn run(
+        &mut self,
+        folder: &Path,
+        config: &RunConfig,
+        window: Option<WindowId>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(backend) = self.backend.clone() else {
             return;
         };
@@ -148,6 +221,7 @@ impl Runs {
         if let Some(run) = last.map(|at| &mut self.runs[at])
             && run.config.command == config.command
         {
+            run.window = window;
             run.started = started;
             run.ended = None;
             run.stopped = false;
@@ -165,6 +239,7 @@ impl Runs {
             config: config.clone(),
             _following: cx.observe(&terminal, Self::follow),
             terminal,
+            window,
             started,
             ended: None,
             stopped: false,
@@ -182,8 +257,9 @@ impl Runs {
     }
 
     /// Stops the run of the `kind` of configuration named `name` in the worktree at `folder`, if
-    /// it runs.
+    /// it runs, and cancels one waiting to start.
     pub fn stop(&mut self, folder: &Path, kind: RunKind, name: &str, cx: &mut Context<Self>) {
+        self.waiting.retain(|it| !it.is(folder, kind, name));
         let Some(at) = self.position(folder, kind, name) else {
             return;
         };
@@ -196,6 +272,7 @@ impl Runs {
 
     /// Stops every run in the worktree at `folder` and forgets them, output and all.
     pub(crate) fn end_in(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        self.waiting.retain(|it| it.folder != folder);
         for run in self.runs.extract_if(.., |run| run.folder == folder) {
             run.terminal.update(cx, |terminal, cx| terminal.end(cx));
             cx.notify();
@@ -220,6 +297,14 @@ impl Runs {
         run.status = status;
         if !matches!(status, RunStatus::Running { .. }) {
             run.ended.get_or_insert(now);
+        }
+        if status == RunStatus::Failed {
+            cx.emit(RunFailed {
+                folder: run.folder.clone(),
+                kind: run.config.kind,
+                name: run.config.name.clone(),
+                window: run.window,
+            });
         }
         cx.notify();
     }

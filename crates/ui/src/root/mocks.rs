@@ -15,7 +15,7 @@ use theme::Theme;
 use super::{ButtonMenu, Launch, RunControl, Screen, Tarkka, making::Made};
 use crate::{
     mock_window,
-    palette::{Tab, TitleMenu},
+    palette::{OpenOn, Tab, TitleMenu},
     popover::PopoverHost,
     project::MainView,
     settings::SettingsView,
@@ -54,7 +54,7 @@ fn project(window: &mut Window, cx: &mut App) -> AnyView {
 fn palette(window: &mut Window, cx: &mut App) -> AnyView {
     let view = mock_window::tarkka(Some(TARKKA), window, cx);
     view.update(cx, |tarkka, cx| {
-        tarkka.open_palette(Some(Tab::All), window, cx)
+        tarkka.open_palette(OpenOn::Tab(Tab::All), window, cx)
     });
     view.into()
 }
@@ -63,12 +63,12 @@ fn palette(window: &mut Window, cx: &mut App) -> AnyView {
 /// the row at `selected`.
 fn title_menu(menu: TitleMenu, selected: usize, window: &mut Window, cx: &mut App) -> AnyView {
     let view = mock_window::tarkka_on(fixtures::leftover_projects(cx), Some(HARBOR), window, cx);
-    let palette = view.update(cx, |tarkka, cx| {
-        tarkka.open_menu(menu, window, cx);
-        tarkka.palette.clone()
+    view.update(cx, |tarkka, cx| {
+        tarkka.open_palette(OpenOn::Menu(menu), window, cx);
+        tarkka
+            .palette
+            .update(cx, |palette, _| palette.select(selected));
     });
-    // After the palette hears its query was cleared, which puts the selection back on top.
-    cx.defer(move |cx| palette.update(cx, |palette, _| palette.select(selected)));
     view.into()
 }
 
@@ -93,6 +93,18 @@ fn terminal(
             }
         });
         setup(tarkka, window, cx);
+    });
+    view.into()
+}
+
+/// The Run button's menu on tarkka's configurations and a long list of scripts, with `typed` in its
+/// field.
+fn run_menu(typed: &'static str, window: &mut Window, cx: &mut App) -> AnyView {
+    let projects = fixtures::packaged_projects(fixtures::MANY_SCRIPTS, cx);
+    let view = mock_window::tarkka_on(projects, Some(TARKKA), window, cx);
+    view.update(cx, |tarkka, cx| {
+        tarkka.open_run_menu(window, cx);
+        (tarkka.run_find).update(cx, |find, cx| find.set_text(typed, cx));
     });
     view.into()
 }
@@ -144,12 +156,19 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let runs = sample_runs(cx);
             let view = mock_window::tarkka(Some(TARKKA), window, cx);
             view.update(cx, |tarkka, cx| {
-                for action in [RunAction::Choose(1), RunAction::Run, RunAction::OpenLog] {
-                    tarkka.run_action(action, window, cx);
+                tarkka.run_action(RunAction::Choose(1), window, cx);
+                if let Some((worktree, config)) = tarkka.shown_config(cx) {
+                    runs.update(cx, |runs, cx| runs.run(&worktree, &config, None, cx));
                 }
+                tarkka.run_action(RunAction::OpenLog, window, cx);
             });
             later(&runs, "demo", cx);
             view.into()
+        }),
+        mock_window::mock("root", "run_menu", |w, cx| run_menu("", w, cx)),
+        mock_window::mock("root", "run_menu_found", |w, cx| run_menu("test:", w, cx)),
+        mock_window::mock("root", "run_menu_nothing_found", |w, cx| {
+            run_menu("deploy", w, cx)
         }),
         mock_window::mock("root", "run_needs_desktop", |w, cx| {
             let runs = cx.new(|_| Runs::new(None));

@@ -21,6 +21,7 @@ mod language_server;
 mod load;
 mod notice;
 mod notices;
+mod package_file;
 mod project_file;
 mod projects;
 mod pty;
@@ -70,6 +71,7 @@ pub use language_server::{
 pub use load::Load;
 pub use notice::{Detail, Fix, FixtureGap, Notice, Origin, Severity};
 pub use notices::{Held, Notices};
+pub use package_file::{PACKAGE_FILE, PackageFile, PackageManager};
 pub use project_file::{PROJECT_FILE, ProjectFile, Rename, RunConfig, RunKind};
 pub use projects::{
     Amended, Branch, ConflictDocuments, ConflictedFile, Discarded, Finished, GitWork, Head, Opened,
@@ -81,7 +83,7 @@ pub use pty::{Exit, GridSize, Pty, PtyBackend, PtyEvent, PtyProcess};
 pub use pull_request::{Checks, Label, PullRequest, PullRequests, Review, Verdict};
 pub use recent::{RecentBackend, RecentProject};
 pub use review::{DiffLine, ReviewComment, ReviewPlace, ReviewThread};
-pub use runs::{Run, RunStatus, Runs};
+pub use runs::{Run, RunFailed, RunStatus, Runs};
 pub use terminal::{Terminal, TerminalStatus};
 pub use terminals::{Closing, Terminals};
 pub use text::{Rope, TextChange};

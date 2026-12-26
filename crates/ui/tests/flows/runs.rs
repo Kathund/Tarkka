@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use gpui::TestAppContext;
 use model::{
@@ -6,7 +6,7 @@ use model::{
     fixtures::{TARKKA, TARKKA_ROOT},
 };
 
-use crate::driver::{App, Key, Window};
+use crate::driver::{App, Area, Key, Window};
 
 /// A few frames, well within the second the Run button's clock waits to draw again.
 const A_FEW_FRAMES: Duration = Duration::from_millis(50);
@@ -39,6 +39,51 @@ fn run_starts_the_chosen_configuration_and_stop_stops_it(cx: &mut TestAppContext
     assert!(!window.shows("run-restart"));
     assert!(window.shows("run-log"));
     assert!(!window.shows("run-failed"));
+}
+
+#[gpui::test]
+fn nothing_runs_in_a_repository_that_took_a_trusted_ones_place(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.outside_tarkka(|git| git.replace(Path::new(TARKKA_ROOT)));
+    window.click("run");
+    assert_eq!(app.commands_started(), 0);
+    assert!(window.shows("trust-repository"), "nothing says why");
+}
+
+#[gpui::test]
+fn a_second_click_before_a_run_starts_doesnt_start_it_again(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.before_git_answers(|| {
+        window.click("run");
+        window.click("run");
+    });
+    assert_eq!(app.commands_started(), 1);
+    assert!(window.shows("run-restart"), "the second click stopped it");
+}
+
+#[gpui::test]
+fn picking_another_configuration_before_a_run_starts_leaves_it_to_start(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.before_git_answers(|| {
+        window.click("run");
+        pick(&mut window, FAILING);
+    });
+    assert!(window.shows("run-name:demo"));
+    assert!(!window.shows("run-log"), "the one picked since ran");
+    pick(&mut window, "tarkka");
+    assert!(window.shows("run-restart"), "the one clicked didn't run");
+}
+
+#[gpui::test]
+fn stop_before_a_restart_starts_leaves_it_stopped(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    window.click("run");
+    app.before_git_answers(|| {
+        window.click("run-restart");
+        window.click("run");
+    });
+    assert_eq!(app.commands_started(), 1);
+    assert!(!window.shows("run-restart"), "it's still going");
 }
 
 #[gpui::test]
@@ -178,4 +223,183 @@ fn closing_a_logs_tab_leaves_its_run_going(cx: &mut TestAppContext) {
     window.click("close-tab:tarkka");
     assert!(!window.shows("log-tarkka"));
     assert!(window.shows("run-restart"), "the run stopped");
+}
+
+/// Runs the configuration that fails in the sample shell, and does `meanwhile` before it fails.
+fn fail_after(app: &mut App, window: &mut Window, meanwhile: impl FnOnce(&mut Window)) {
+    pick(window, FAILING);
+    app.before_git_answers(|| {
+        window.click("run");
+        meanwhile(window);
+        assert!(!window.shows("run-failed"), "it failed already");
+    });
+    window.wait(A_FEW_FRAMES);
+    assert!(window.shows("run-failed"));
+}
+
+fn fail(window: &mut Window) {
+    pick(window, FAILING);
+    window.click("run");
+    window.wait(A_FEW_FRAMES);
+    assert!(window.shows("run-failed"));
+}
+
+#[gpui::test]
+fn a_run_that_succeeds_or_is_stopped_opens_no_log(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.project_settings(TARKKA, "[[run]]\nname = \"hi\"\ncommand = \"echo hi\"\n");
+    pick(&mut window, "hi");
+    window.click("run");
+    window.wait(A_FEW_FRAMES);
+    assert!(window.shows("run-log"), "it didn't run");
+    assert!(!window.shows("tab:hi"));
+
+    pick(&mut window, "tarkka");
+    window.click("run");
+    window.click("run");
+    window.wait(A_FEW_FRAMES);
+    assert!(!window.shows("run-restart"), "it didn't stop");
+    assert!(!window.shows("tab:tarkka"));
+}
+
+#[gpui::test]
+fn turned_off_a_failed_run_opens_no_log(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.user_settings("terminal.open_failed_runs = false\n");
+    fail(&mut window);
+    assert!(!window.shows("tab:demo"));
+}
+
+#[gpui::test]
+fn keys_typed_after_a_log_covers_a_file_leave_the_file_alone(cx: &mut TestAppContext) {
+    let mut app = App::new(cx).with_shell();
+    let mut window = app.open_editor(TARKKA, "palette.rs");
+    window.click("content");
+    fail_after(&mut app, &mut window, |window| window.type_text("mid"));
+    assert!(window.shows("log-demo"));
+    window.type_text("sentence");
+    window.press(Key::Backspace);
+    window.press(Key::Confirm);
+    assert!(window.shows("log-demo"));
+    window.click("tab:palette.rs");
+    window.type_text("way");
+
+    // Leaving the window saves the file.
+    window.deactivate();
+    let saved = app.file(TARKKA_ROOT, "crates/components/src/palette.rs");
+    assert!(saved.contains("midway"), "{saved}");
+}
+
+#[gpui::test]
+fn typing_a_commit_message_goes_on_beside_a_log_that_opens(cx: &mut TestAppContext) {
+    let mut app = App::new(cx).with_shell();
+    let mut window = app.open_changes(TARKKA);
+    window.activate();
+    window.click("input:Commit message");
+    fail_after(&mut app, &mut window, |window| window.type_text("Fix"));
+    assert!(window.shows("log-demo"));
+    window.type_text(" it");
+    assert!(window.shows("commit-message:Fix it"));
+}
+
+#[gpui::test]
+fn a_run_that_fails_again_shows_in_the_tab_it_has(cx: &mut TestAppContext) {
+    let (_, mut window) = running(cx);
+    fail(&mut window);
+    window.open_in_editor("palette.rs");
+    assert!(!window.shows("log-demo"));
+    fail(&mut window);
+    assert!(window.shows("log-demo"), "the second failure didn't show");
+    window.click("close-tab:demo");
+    assert!(!window.shows("tab:demo"), "it opened a second tab");
+}
+
+/// The other half shows row.rs in front of the log's tab, and the keyboard is in palette.rs.
+#[gpui::test]
+fn a_log_in_the_other_half_shows_there(cx: &mut TestAppContext) {
+    let mut app = App::new(cx).with_shell();
+    let mut window = app.open_editor(TARKKA, "palette.rs");
+    window.open_in_editor("row.rs");
+    fail(&mut window);
+    window.pick_in_menu("tab:demo", "Split right");
+    window.click("tab:row.rs");
+    window.pick_in_menu("tab:row.rs", "Move to the other half");
+    window.click("tab:palette.rs");
+    let halves = |window: &mut Window| window.tab_rows(&["palette.rs", "row.rs", "demo"]);
+    let before = [vec!["palette.rs"], vec!["demo", "row.rs"]];
+    assert_eq!(halves(&mut window), before);
+
+    fail(&mut window);
+    assert!(window.shows("log-demo"));
+    assert_eq!(halves(&mut window), before);
+    assert!(window.focus_is_in(Area::Editor));
+}
+
+#[gpui::test]
+fn a_failed_run_opens_its_log_in_the_window_it_was_started_from(cx: &mut TestAppContext) {
+    let (mut app, mut started) = running(cx);
+    let mut other = app.open(TARKKA);
+    other.activate();
+    fail(&mut started);
+    assert!(started.shows("tab:demo"));
+    pick(&mut other, FAILING);
+    assert!(other.shows("run-failed"));
+    assert!(!other.shows("tab:demo"));
+}
+
+#[gpui::test]
+fn a_run_that_fails_while_another_project_shows_opens_no_log(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    pick(&mut window, FAILING);
+    app.before_git_answers(|| {
+        window.click("run");
+        window.pick_in_palette("harbor");
+    });
+    window.wait(A_FEW_FRAMES);
+    assert!(window.shows("project:harbor"));
+    assert!(!window.shows("tab:demo"));
+
+    window.pick_in_palette("tarkka");
+    pick(&mut window, FAILING);
+    assert!(window.shows("run-failed"), "it didn't fail");
+    assert!(!window.shows("tab:demo"));
+}
+
+/// Opens colors.rs in place of what's shown, with tabs off, and discards it.
+fn open_and_discard_a_file(window: &mut Window) {
+    window.open_in_editor("colors.rs");
+    assert!(window.shows("editor:colors.rs"));
+    window.pick_in_menu("row:colors.rs", "Discard changes");
+    assert!(!window.shows("editor:colors.rs"), "it didn't close");
+}
+
+#[gpui::test]
+fn with_tabs_off_a_log_that_opened_goes_once_a_file_opens(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.user_settings("editor.tabs = \"off\"\n");
+    fail(&mut window);
+    assert!(window.shows("log-demo"));
+    open_and_discard_a_file(&mut window);
+    assert!(!window.shows("log-demo"), "it came back");
+    app.user_settings("editor.tabs = \"per_file\"\n");
+    assert!(!window.shows("tab:demo"));
+}
+
+#[gpui::test]
+fn with_tabs_off_a_file_a_log_covers_opens_again_with_its_unsaved_edits(cx: &mut TestAppContext) {
+    let mut app = App::new(cx).with_shell();
+    app.user_settings("editor.tabs = \"off\"\neditor.save = \"manual\"\n");
+    let mut window = app.open_editor(TARKKA, "palette.rs");
+    window.click("content");
+    fail_after(&mut app, &mut window, |window| window.type_text("TYPED"));
+    assert!(window.shows("log-demo"));
+    assert!(!window.shows("editor:palette.rs"));
+
+    window.open_in_editor("palette.rs");
+    assert!(window.shows("editor:palette.rs"));
+    app.user_settings("editor.tabs = \"per_file\"\neditor.save = \"manual\"\n");
+    window.middle_click("tab:palette.rs");
+    window.click("confirm-warning");
+    let saved = app.file(TARKKA_ROOT, "crates/components/src/palette.rs");
+    assert!(saved.contains("TYPED"), "the edits went");
 }

@@ -13,6 +13,7 @@ use super::{
 use crate::{
     project::tab_options::{TABS, TabsMode},
     reading::{ReadingEvent, ReadingView, Subject},
+    terminal::RunLogView,
 };
 
 impl MainView {
@@ -46,9 +47,10 @@ impl MainView {
             let other = |tab: &Tab, cx: &App| {
                 let keeps = match tab {
                     Tab::File(file) => file.unsaved(cx),
-                    Tab::Item(_) => tab
-                        .item_view::<ReadingView>()
-                        .is_none_or(|page| page.read(cx).has_unsent(cx)),
+                    Tab::Item(_) => match tab.item_view::<ReadingView>() {
+                        Some(page) => page.read(cx).has_unsent(cx),
+                        None => tab.item_view::<RunLogView>().is_none(),
+                    },
                 };
                 tab.id() != shown && !keeps
             };

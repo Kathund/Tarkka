@@ -200,17 +200,6 @@ fn fail(window: &mut Window) {
 }
 
 #[gpui::test]
-fn a_log_opens_over_a_file_not_typed_in_since_the_run_started(cx: &mut TestAppContext) {
-    let mut app = App::new(cx).with_shell();
-    let mut window = app.open_editor(TARKKA, "palette.rs");
-    window.click("content");
-    window.type_text("typed before");
-    assert!(window.focus_is_in(Area::Editor));
-    fail(&mut window);
-    assert!(window.shows("log-demo"));
-}
-
-#[gpui::test]
 fn a_run_that_succeeds_or_is_stopped_opens_no_log(cx: &mut TestAppContext) {
     let (mut app, mut window) = running(cx);
     app.project_settings(TARKKA, "[[run]]\nname = \"hi\"\ncommand = \"echo hi\"\n");
@@ -237,21 +226,23 @@ fn turned_off_a_failed_run_opens_no_log(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_log_opens_behind_a_file_typed_in_since_the_run_started(cx: &mut TestAppContext) {
+fn keys_typed_after_a_log_covers_a_file_leave_the_file_alone(cx: &mut TestAppContext) {
     let mut app = App::new(cx).with_shell();
     let mut window = app.open_editor(TARKKA, "palette.rs");
     window.click("content");
     fail_after(&mut app, &mut window, |window| window.type_text("mid"));
-    assert!(window.shows("tab:demo"), "no tab to find it in");
-    assert!(!window.shows("log-demo"), "it covered the file");
-    window.type_text("sentence");
-    window.click("tab:demo");
     assert!(window.shows("log-demo"));
+    window.type_text("sentence");
+    window.press(Key::Backspace);
+    window.press(Key::Confirm);
+    assert!(window.shows("log-demo"));
+    window.click("tab:palette.rs");
+    window.type_text("way");
 
     // Leaving the window saves the file.
     window.deactivate();
     let saved = app.file(TARKKA_ROOT, "crates/components/src/palette.rs");
-    assert!(saved.contains("midsentence"), "{saved}");
+    assert!(saved.contains("midway"), "{saved}");
 }
 
 #[gpui::test]
@@ -280,7 +271,7 @@ fn a_run_that_fails_again_shows_in_the_tab_it_has(cx: &mut TestAppContext) {
 
 /// The other half shows row.rs in front of the log's tab, and the keyboard is in palette.rs.
 #[gpui::test]
-fn a_log_in_the_other_half_shows_there_unless_that_half_was_scrolled(cx: &mut TestAppContext) {
+fn a_log_in_the_other_half_shows_there(cx: &mut TestAppContext) {
     let mut app = App::new(cx).with_shell();
     let mut window = app.open_editor(TARKKA, "palette.rs");
     window.open_in_editor("row.rs");
@@ -292,11 +283,6 @@ fn a_log_in_the_other_half_shows_there_unless_that_half_was_scrolled(cx: &mut Te
     let halves = |window: &mut Window| window.tab_rows(&["palette.rs", "row.rs", "demo"]);
     let before = [vec!["palette.rs"], vec!["demo", "row.rs"]];
     assert_eq!(halves(&mut window), before);
-
-    fail_after(&mut app, &mut window, |window| {
-        window.turn_wheel("quiet-content", 3.)
-    });
-    assert!(!window.shows("log-demo"), "it covered row.rs");
 
     fail(&mut window);
     assert!(window.shows("log-demo"));
@@ -334,75 +320,6 @@ fn a_run_that_fails_while_another_project_shows_opens_no_log(cx: &mut TestAppCon
     assert!(!window.shows("tab:demo"));
 }
 
-/// Fails a run after `meanwhile`, over palette.rs in the editor.
-fn log_opens_behind(cx: &mut TestAppContext, meanwhile: impl FnOnce(&mut Window)) {
-    let mut app = App::new(cx).with_shell();
-    let mut window = app.open_editor(TARKKA, "palette.rs");
-    fail_after(&mut app, &mut window, meanwhile);
-    assert!(window.shows("tab:demo"), "no tab to find it in");
-    assert!(!window.shows("log-demo"), "it covered what's shown");
-}
-
-#[gpui::test]
-fn a_log_opens_behind_a_file_scrolled_since_the_run_started(cx: &mut TestAppContext) {
-    log_opens_behind(cx, |window| window.turn_wheel("content", 3.));
-}
-
-#[gpui::test]
-fn a_log_opens_behind_a_file_clicked_in_since_the_run_started(cx: &mut TestAppContext) {
-    log_opens_behind(cx, |window| window.click("content"));
-}
-
-#[gpui::test]
-fn a_log_opens_behind_a_change_opened_since_the_run_started(cx: &mut TestAppContext) {
-    log_opens_behind(cx, |window| window.click("row:row.rs"));
-}
-
-#[gpui::test]
-fn a_log_opens_behind_a_commit_opened_since_the_run_started(cx: &mut TestAppContext) {
-    let newest = App::new(cx).changes(TARKKA_ROOT).commits[0].clone();
-    log_opens_behind(cx, |window| {
-        window.click(&format!("commit:{}", newest.title))
-    });
-}
-
-#[gpui::test]
-fn a_log_opens_behind_a_file_opened_from_the_files_panel_since_the_run_started(
-    cx: &mut TestAppContext,
-) {
-    log_opens_behind(cx, |window| {
-        window.click("rail:Files");
-        window.click("row:palette.rs");
-    });
-}
-
-#[gpui::test]
-fn a_log_opens_behind_a_terminal_opened_since_the_run_started(cx: &mut TestAppContext) {
-    log_opens_behind(cx, |window| window.click("terminal"));
-}
-
-#[gpui::test]
-fn clicking_and_scrolling_the_panel_leaves_the_log_to_open_in_front(cx: &mut TestAppContext) {
-    let mut app = App::new(cx).with_shell();
-    let mut window = app.open_editor(TARKKA, "palette.rs");
-    fail_after(&mut app, &mut window, |window| {
-        window.click("input:Commit message");
-        window.turn_wheel("row:row.rs", 3.);
-    });
-    assert!(window.shows("log-demo"));
-}
-
-#[gpui::test]
-fn a_log_opens_in_front_once_the_last_tab_was_closed(cx: &mut TestAppContext) {
-    let mut app = App::new(cx).with_shell();
-    let mut window = app.open_editor(TARKKA, "palette.rs");
-    fail_after(&mut app, &mut window, |window| {
-        window.click("close-tab:palette.rs")
-    });
-    assert!(!window.shows("tab:palette.rs"));
-    assert!(window.shows("log-demo"), "nothing is selected");
-}
-
 /// Opens colors.rs in place of what's shown, with tabs off, and discards it.
 fn open_and_discard_a_file(window: &mut Window) {
     window.open_in_editor("colors.rs");
@@ -424,12 +341,20 @@ fn with_tabs_off_a_log_that_opened_goes_once_a_file_opens(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn with_tabs_off_a_log_doesnt_open_out_of_sight(cx: &mut TestAppContext) {
+fn with_tabs_off_a_file_a_log_covers_opens_again_with_its_unsaved_edits(cx: &mut TestAppContext) {
     let mut app = App::new(cx).with_shell();
+    app.user_settings("editor.tabs = \"off\"\neditor.save = \"manual\"\n");
     let mut window = app.open_editor(TARKKA, "palette.rs");
-    app.user_settings("editor.tabs = \"off\"\n");
-    fail_after(&mut app, &mut window, |window| window.click("content"));
-    assert!(window.shows("editor:palette.rs"), "it covered the file");
-    app.user_settings("editor.tabs = \"per_file\"\n");
-    assert!(!window.shows("tab:demo"));
+    window.click("content");
+    fail_after(&mut app, &mut window, |window| window.type_text("TYPED"));
+    assert!(window.shows("log-demo"));
+    assert!(!window.shows("editor:palette.rs"));
+
+    window.open_in_editor("palette.rs");
+    assert!(window.shows("editor:palette.rs"));
+    app.user_settings("editor.tabs = \"per_file\"\neditor.save = \"manual\"\n");
+    window.middle_click("tab:palette.rs");
+    window.click("confirm-warning");
+    let saved = app.file(TARKKA_ROOT, "crates/components/src/palette.rs");
+    assert!(saved.contains("TYPED"), "the edits went");
 }

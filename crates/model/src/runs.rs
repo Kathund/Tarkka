@@ -82,10 +82,6 @@ impl Run {
         self.status
     }
 
-    pub fn started(&self) -> SystemTime {
-        self.started
-    }
-
     /// When it stopped running, once it has.
     pub fn ended(&self) -> Option<SystemTime> {
         self.ended

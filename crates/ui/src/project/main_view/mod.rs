@@ -6,7 +6,6 @@ mod conflicts;
 mod half;
 mod half_view;
 mod halves;
-mod last_used;
 #[cfg(feature = "mocks")]
 pub(super) mod mocks;
 mod pages;
@@ -20,7 +19,6 @@ mod terminals;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::SystemTime,
 };
 
 use gpui::{
@@ -103,9 +101,7 @@ pub(crate) struct MainView {
     followed: Arc<Changes>,
     /// The one the half used last shows, which may be read on a page.
     selected_file: Entity<SelectedFile>,
-    /// When the user last typed, clicked or scrolled in the main view, or opened something in it.
-    used: Option<SystemTime>,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 6],
 }
 
 impl EventEmitter<MainViewEvent> for MainView {}
@@ -134,7 +130,6 @@ impl MainView {
             cx.observe_self(Self::report_selection),
             Self::join_when_tabs_off(cx),
             Self::refocus_after_join(window, cx),
-            Self::note_keys(cx),
             Self::follow_failed_runs(window, cx),
         ];
         Self {
@@ -150,7 +145,6 @@ impl MainView {
             modes: Modes::default(),
             followed: Arc::default(),
             selected_file,
-            used: None,
             _subscriptions,
         }
     }
@@ -205,7 +199,6 @@ impl MainView {
 
     pub(super) fn show_changes_unless_file(&mut self, cx: &mut Context<Self>) {
         if self.shown_file(cx).is_none() {
-            self.note_use(cx);
             self.open_page(&Source::Uncommitted, cx);
         }
     }
@@ -259,7 +252,6 @@ impl MainView {
 
     /// Shows the file in its tab if it has one, or in a new tab at the end of the half used last.
     pub(super) fn select(&mut self, key: FileKey, cx: &mut Context<Self>) {
-        self.note_use(cx);
         self.emptied = false;
         let id = TabId::File(key.clone());
         let which = self.halves.use_half_with(&id);
@@ -531,7 +523,6 @@ impl MainView {
 
     /// `line` counts from zero.
     pub(super) fn go_to_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.note_use(cx);
         let editor = self.editor().clone();
         editor.update(cx, |editor, cx| editor.go_to_line(line, window, cx));
         window.focus(&editor.focus_handle(cx), cx);
@@ -547,7 +538,6 @@ impl Render for MainView {
             .min_w_0()
             .min_h_0()
             .child(self.render_main_view(cx))
-            .child(Self::pointer_layer(cx))
             .children(self.unsaved_close_dialog(window, cx))
     }
 }

@@ -4,20 +4,13 @@
 use gpui::{App, AppContext, Context, Entity, Subscription, Window};
 use model::{RunFailed, RunKind, Runs};
 
-use super::{
-    MainView,
-    tabs::{Tab, TabId},
-};
-use crate::{
-    project::tab_options::{TABS, TabsMode},
-    terminal::{RunLogView, options::OPEN_FAILED_RUNS},
-};
+use super::{MainView, tabs::Tab};
+use crate::terminal::{RunLogView, options::OPEN_FAILED_RUNS};
 
 impl MainView {
     /// Does nothing when the configuration hasn't run.
     pub(crate) fn show_run_log(&mut self, kind: RunKind, name: &str, cx: &mut Context<Self>) {
         if let Some(log) = self.run_log(kind, name, cx) {
-            self.note_use(cx);
             self.open_tab(log, cx);
         }
     }
@@ -56,36 +49,14 @@ impl MainView {
         })
     }
 
-    /// Shows the log in the half its tab is in, or in the one used last, if the user has left the
-    /// main view alone since the run started or it's empty. Otherwise what both halves show stays,
-    /// and a new tab goes behind it.
+    /// Shows the log in the half its tab is in, or in the one used last.
     fn show_failed_run(&mut self, failed: &RunFailed, cx: &mut Context<Self>) {
         let Some(log) = self.run_log(failed.kind, &failed.name, cx) else {
             return;
         };
-        let runs = Runs::global(cx);
-        let run = (runs.read(cx)).get(&failed.folder, failed.kind, &failed.name);
-        let free = run.is_some_and(|run| self.left_alone_since(run.started()))
-            || self.halves.used().tabs.selected().is_none();
-        let id = TabId::Item(log.entity_id());
-        let which = self.halves.which_has(&id);
-        let tab = self.halves[which].tabs.position(&id);
-        match tab {
-            // The keyboard may be in the other half, which stays the one used last.
-            Some(index) if free && which != self.halves.which_used() => {
-                self.halves[which].tabs.select(index);
-                self.show_selected(which, cx);
-            }
-            _ if free => self.open_tab(log, cx),
-            // With tabs off, nothing would show that it's there.
-            None if TABS.get_in(self.worktree.scope(), cx) != TabsMode::Off => {
-                let observed = cx.observe(&log, |_, _, cx| cx.notify());
-                self.halves[which]
-                    .tabs
-                    .push_behind(Tab::item(log, observed));
-            }
-            _ => {}
-        }
-        cx.notify();
+        let used = self.halves.which_used();
+        self.open_tab(log, cx);
+        // The keyboard may be in this half, so it stays the one used last.
+        self.halves.use_half(used);
     }
 }

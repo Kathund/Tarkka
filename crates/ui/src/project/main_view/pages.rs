@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gpui::{App, AppContext, Context, Entity, Focusable, SharedString, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable, Window};
 use model::{FileKey, Source};
 
 use super::{
@@ -23,17 +23,11 @@ impl MainView {
         if (changes.find(&key)).is_some_and(|file| file.is_conflicted()) {
             return self.select(key, cx);
         }
-        self.note_use(cx);
         let Some(page) = self.open_page(&key.source, cx) else {
             return;
         };
         page.update(cx, |page, cx| page.go_to(key.path.clone(), cx));
         cx.emit(MainViewEvent::Picked(key));
-    }
-
-    pub(in crate::project) fn show_commit(&mut self, sha: SharedString, cx: &mut Context<Self>) {
-        self.note_use(cx);
-        self.open_page(&Source::Commit(sha), cx);
     }
 
     /// Shows the page as it was left if it has a tab. A source that changes nothing has no page to

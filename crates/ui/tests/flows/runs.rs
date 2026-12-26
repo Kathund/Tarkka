@@ -231,6 +231,7 @@ fn fail_after(app: &mut App, window: &mut Window, meanwhile: impl FnOnce(&mut Wi
     app.before_git_answers(|| {
         window.click("run");
         meanwhile(window);
+        assert!(!window.shows("run-failed"), "it failed already");
     });
     window.wait(A_FEW_FRAMES);
     assert!(window.shows("run-failed"));

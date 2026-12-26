@@ -179,7 +179,6 @@ impl Runs {
         if self.waiting.iter().any(|it| it.is(folder, kind, &name)) {
             return;
         }
-        let asked = self.now();
         let start = cx.spawn({
             let (folder, config) = (folder.to_path_buf(), config.clone());
             async move |this, cx| {
@@ -191,7 +190,7 @@ impl Runs {
                         waited.start.detach();
                     }
                     if trusted {
-                        this.start(&folder, &config, window, asked, cx);
+                        this.run(&folder, &config, window, cx);
                     }
                 })
                 .ok();
@@ -214,20 +213,10 @@ impl Runs {
         window: Option<WindowId>,
         cx: &mut Context<Self>,
     ) {
-        self.start(folder, config, window, self.now(), cx);
-    }
-
-    fn start(
-        &mut self,
-        folder: &Path,
-        config: &RunConfig,
-        window: Option<WindowId>,
-        started: SystemTime,
-        cx: &mut Context<Self>,
-    ) {
         let Some(backend) = self.backend.clone() else {
             return;
         };
+        let started = self.now();
         let last = self.position(folder, config.kind, &config.name);
         if let Some(run) = last.map(|at| &mut self.runs[at])
             && run.config.command == config.command

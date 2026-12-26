@@ -163,7 +163,7 @@ async fn a_write_is_refused_in_a_repository_replaced_since_it_was_asked_for(
     let (projects, _document) = open_sample(git.clone(), fixtures::trusted(), cx).await;
     let root = Path::new(TARKKA_ROOT);
     let commit = projects.update(cx, |projects, cx| {
-        projects.commit(root, "Meant for the other one".into(), cx)
+        projects.commit(root, "Meant for the other one".into(), Vec::new(), cx)
     });
     git.replace(root);
     let error = commit.await.unwrap_err();
@@ -310,7 +310,7 @@ async fn an_untrusted_repository_is_read_but_never_changed(cx: &mut TestAppConte
 
     let commit = projects.update(cx, |projects, cx| {
         projects.set_all_staged(&root, true, cx);
-        projects.commit(&root, "Untrusted".into(), cx)
+        projects.commit(&root, "Untrusted".into(), Vec::new(), cx)
     });
     let error = commit.await.unwrap_err();
     assert!(error.to_string().contains("isn't trusted"), "{error}");

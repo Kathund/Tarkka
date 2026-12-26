@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use gpui::TestAppContext;
 use model::{
@@ -39,6 +39,51 @@ fn run_starts_the_chosen_configuration_and_stop_stops_it(cx: &mut TestAppContext
     assert!(!window.shows("run-restart"));
     assert!(window.shows("run-log"));
     assert!(!window.shows("run-failed"));
+}
+
+#[gpui::test]
+fn nothing_runs_in_a_repository_that_took_a_trusted_ones_place(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.outside_tarkka(|git| git.replace(Path::new(TARKKA_ROOT)));
+    window.click("run");
+    assert_eq!(app.commands_started(), 0);
+    assert!(window.shows("trust-repository"), "nothing says why");
+}
+
+#[gpui::test]
+fn a_second_click_before_a_run_starts_doesnt_start_it_again(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.before_git_answers(|| {
+        window.click("run");
+        window.click("run");
+    });
+    assert_eq!(app.commands_started(), 1);
+    assert!(window.shows("run-restart"), "the second click stopped it");
+}
+
+#[gpui::test]
+fn picking_another_configuration_before_a_run_starts_leaves_it_to_start(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    app.before_git_answers(|| {
+        window.click("run");
+        pick(&mut window, FAILING);
+    });
+    assert!(window.shows("run-name:demo"));
+    assert!(!window.shows("run-log"), "the one picked since ran");
+    pick(&mut window, "tarkka");
+    assert!(window.shows("run-restart"), "the one clicked didn't run");
+}
+
+#[gpui::test]
+fn stop_before_a_restart_starts_leaves_it_stopped(cx: &mut TestAppContext) {
+    let (mut app, mut window) = running(cx);
+    window.click("run");
+    app.before_git_answers(|| {
+        window.click("run-restart");
+        window.click("run");
+    });
+    assert_eq!(app.commands_started(), 1);
+    assert!(!window.shows("run-restart"), "it's still going");
 }
 
 #[gpui::test]
@@ -186,7 +231,7 @@ fn fail_after(app: &mut App, window: &mut Window, meanwhile: impl FnOnce(&mut Wi
     app.before_git_answers(|| {
         window.click("run");
         meanwhile(window);
-        assert!(window.shows("run-restart"), "it failed already");
+        assert!(!window.shows("run-failed"), "it failed already");
     });
     window.wait(A_FEW_FRAMES);
     assert!(window.shows("run-failed"));

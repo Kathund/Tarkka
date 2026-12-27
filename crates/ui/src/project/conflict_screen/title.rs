@@ -37,7 +37,7 @@ impl ConflictScreen {
             .flex()
             .flex_none()
             .items_center()
-            .h(dp(28.))
+            .h(density.title_button_height)
             .px_2()
             .rounded(density.radius_md)
             .text_color(colors.text_muted)

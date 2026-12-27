@@ -971,7 +971,7 @@ impl Tarkka {
             .conflict_screen()
             .filter(|_| !settings_open);
         if let Some(screen) = resolving.cloned() {
-            let end_radius = title_bar.end_radius(window);
+            let end_radius = title_bar.trailing_radius(window, cx);
             return screen.update(cx, |screen, cx| {
                 title_bar
                     .location(screen.title(window, cx))

@@ -9,7 +9,7 @@ use gpui::{
     Stateful, Window, WindowControlArea, anchored, deferred, div, ease_out_quint, point,
     prelude::*, px,
 };
-use theme::{ActiveTheme, Dp, HAIRLINE, IconSize, Typeset, dp, faded};
+use theme::{ActiveTheme, Density, Dp, HAIRLINE, IconSize, Typeset, dp, faded};
 
 use crate::{
     Animate, Breadcrumb, Callback, Icon, IconButton, IconName, RunButton, Tone, callback,
@@ -29,9 +29,8 @@ const TRAFFIC_LIGHTS_WIDTH: Dp = dp(76.);
 const TILE: Dp = dp(20.);
 /// Inside a crumb, either side of what it holds.
 const CRUMB_PADDING: Dp = dp(6.);
-/// Right of the last thing in the bar. On macOS that's in the window's rounded corner, which it
-/// would crowd any closer.
-const END_GAP: Dp = dp(if cfg!(target_os = "macos") { 8. } else { 4. });
+/// How tall [`TitleBar::trailing`] is, which is a small button.
+const TRAILING_HEIGHT: Dp = dp(24.);
 /// Kept between a crumb's menu and the window's edges.
 const MENU_MARGIN: Dp = dp(8.);
 
@@ -158,12 +157,17 @@ impl TitleBar {
         self
     }
 
-    /// How round the right end of what comes last is to follow the window's corner: the corner's
-    /// radius less the gap between them. [`Self::trailing`] takes an element already built, so its
-    /// caller passes this on.
-    pub fn end_radius(&self, window: &Window) -> Option<Dp> {
+    /// How round the right end of [`Self::trailing`] is to follow the window's corner. That takes
+    /// an element already built, so its caller passes this on.
+    pub fn trailing_radius(&self, window: &Window, cx: &App) -> Option<Dp> {
+        self.end_radius(end_gap(TRAILING_HEIGHT, window, cx), window)
+    }
+
+    /// How round the right end of what comes last is to follow the window's corner from `gap`
+    /// inside it.
+    fn end_radius(&self, gap: Dp, window: &Window) -> Option<Dp> {
         let corner = self.corner.filter(|_| !self.controls)?;
-        Some(Dp::from_pixels(corner, window.rem_size()) - END_GAP)
+        Some(Dp::from_pixels(corner, window.rem_size()) - gap)
     }
 
     pub fn on_project(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -247,12 +251,17 @@ impl RenderOnce for TitleBar {
                 .flex()
                 .items_center()
                 .gap_2()
-                .h(dp(28.))
+                .h(density.title_button_height)
                 .px(CRUMB_PADDING)
                 .rounded(density.radius_md)
         };
-        let bar_height = density.row_height + dp(12.);
-        let end_radius = self.end_radius(window);
+        let bar_height = bar_height(density);
+        let last_height = match self.trailing {
+            Some(_) => TRAILING_HEIGHT,
+            None => density.title_button_height,
+        };
+        let end_gap = end_gap(last_height, window, cx);
+        let end_radius = self.end_radius(end_gap, window);
         let mut menu = self.menu;
         let open = menu.as_ref().map(|(crumb, _)| *crumb);
         // `crumb` with its menu under it while that's open, or else taking a click, which
@@ -362,7 +371,7 @@ impl RenderOnce for TitleBar {
                     .flex()
                     .items_center()
                     .gap_1p5()
-                    .h(dp(26.))
+                    .h(density.title_button_height)
                     .px_2()
                     .ml_1p5()
                     .rounded(density.radius_md)
@@ -429,7 +438,7 @@ impl RenderOnce for TitleBar {
                 .flex()
                 .items_center()
                 .gap_1p5()
-                .h(dp(26.))
+                .h(density.title_button_height)
                 .px_2()
                 .rounded(density.radius_md)
                 .rounded_r(badge_end)
@@ -498,7 +507,7 @@ impl RenderOnce for TitleBar {
             .items_center()
             .h(bar_height)
             .pl(crate::rail::icon_center(cx) - TILE / 2. - CRUMB_PADDING)
-            .pr(END_GAP)
+            .pr(end_gap)
             .when(cfg!(target_os = "macos"), |bar| {
                 bar.pl(TRAFFIC_LIGHTS_WIDTH)
             })
@@ -533,6 +542,20 @@ impl RenderOnce for TitleBar {
                     .children(controls),
             )
     }
+}
+
+fn bar_height(density: &Density) -> Dp {
+    density.row_height + dp(12.)
+}
+
+/// Right of the last thing in the bar, which is `height` tall. On macOS that's in the window's
+/// rounded corner, so it's as far from the side as from the top.
+fn end_gap(height: Dp, window: &Window, cx: &App) -> Dp {
+    if !cfg!(target_os = "macos") {
+        return dp(4.);
+    }
+    let line = Dp::from_pixels(HAIRLINE, window.rem_size());
+    (bar_height(cx.density()) - line - height) / 2.
 }
 
 /// A control's own `radius`, or `end` where that's rounder, for the end of a control in the
@@ -650,3 +673,7 @@ fn window_control(id: &'static str, icon: IconName, area: WindowControlArea) -> 
 mod mocks;
 #[cfg(feature = "mocks")]
 pub(crate) use mocks::mocks;
+
+#[cfg(all(test, target_os = "macos"))]
+#[expect(clippy::disallowed_methods, reason = "tests measure in window pixels")]
+mod tests;

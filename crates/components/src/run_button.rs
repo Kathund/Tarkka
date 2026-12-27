@@ -358,7 +358,7 @@ impl RenderOnce for RunButton {
             .relative()
             .flex()
             .flex_none()
-            .h(dp(28.))
+            .h(density.title_button_height)
             .rounded(density.radius_md)
             .rounded_r(end_radius)
             .border_1()

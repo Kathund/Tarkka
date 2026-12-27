@@ -214,7 +214,7 @@ impl RenderOnce for TerminalButton {
             .relative()
             .flex()
             .flex_none()
-            .h(dp(28.))
+            .h(density.title_button_height)
             .rounded(density.radius_md)
             .border_1()
             .border_color(edge)

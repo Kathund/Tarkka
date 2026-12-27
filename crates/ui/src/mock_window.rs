@@ -1,9 +1,11 @@
 //! The window view mocks start from: Tarkka on the sample projects, set up as the app sets it up,
 //! at the size of a maximized window on a 1080p screen.
 
+use std::sync::Arc;
+
 use gpui::{AnyElement, AnyView, App, AppContext, Context, Entity, Window, div, prelude::*};
 use mock::Mock;
-use model::{LanguageServerBackend, ProjectId, Projects, TrustedRepositories, fixtures};
+use model::{LanguageServerBackend, ProjectId, Projects, Terminals, TrustedRepositories, fixtures};
 use theme::ActiveTheme;
 
 use crate::{project::Panel, root::Tarkka};
@@ -66,6 +68,13 @@ fn opened_with(
 ) -> Entity<Tarkka> {
     declare_settings(&projects, cx);
     cx.new(|cx| Tarkka::new(projects, project, window, cx))
+}
+
+/// Terminals open with a sample shell.
+pub(crate) fn set_terminals(cx: &mut App) {
+    let shells = Arc::new(fixtures::FakePty::default());
+    let terminals = cx.new(|_| Terminals::new(Some(shells)));
+    Terminals::set_global(terminals, cx);
 }
 
 /// The settings offer the branches of `projects` to pick from.

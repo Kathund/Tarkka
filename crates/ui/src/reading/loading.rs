@@ -2,13 +2,15 @@
 
 use components::{LoadingLine, PanelMessage, Problem};
 use gpui::{
-    AnyElement, Context, Div, Entity, IntoElement, SharedString, Styled, Window, div, prelude::*,
+    AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Styled, Window, div,
+    prelude::*,
 };
-use model::{Desktop, FileChange, Load, Opened, Projects};
+use model::{Desktop, FileChange, Load, Opened, Projects, Unread};
 use theme::{ActiveTheme, Typeset};
 
 use super::{ReadFile, ReadingEvent, ReadingView, Subject, noted_bounds};
 use crate::{
+    sign_in::can_try_again,
     slow_load::{SLOW, fade_in, spinner},
     view_callback,
 };
@@ -20,7 +22,7 @@ pub(super) enum Loading {
     Waiting,
     /// Long enough ago for a spinner.
     Slow,
-    Failed(SharedString),
+    Failed(Unread),
     /// They're here, and fade in after a spinner.
     Done {
         after_spinner: bool,
@@ -91,7 +93,7 @@ impl ReadingView {
             let all_failed = files.iter().all(|file| file.failed.is_some());
             let why = files.first().and_then(|file| file.failed.clone());
             if let Some(why) = why.filter(|_| all_failed) {
-                self.loading = Loading::Failed(why);
+                self.loading = Loading::Failed(Unread::Failed(why));
                 return cx.notify();
             }
             let after_spinner = self.loading == Loading::Slow;
@@ -131,7 +133,9 @@ impl ReadingView {
             Loading::Waiting => instead,
             Loading::Slow => instead.child(spinner("reading-spinner")),
             Loading::Failed(why) => {
-                let problem = failed("Couldn't read these changes", why, cx);
+                let problem = Problem::new("reading-problem", "Couldn't read these changes")
+                    .error(said(why, cx))
+                    .on_retry(read_again(cx));
                 instead.child(PanelMessage::problem("reading-failed", problem))
             }
             Loading::Done { .. } if self.files.is_empty() => instead
@@ -145,7 +149,7 @@ impl ReadingView {
     }
 
     /// What goes under a pull request's heading until the rest of it is here.
-    pub(super) fn instead_of_opened(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    pub(super) fn instead_of_opened(&self, narrow: bool, cx: &Context<Self>) -> Option<AnyElement> {
         match &self.loading {
             Loading::Waiting | Loading::Done { .. } => None,
             Loading::Slow => Some(
@@ -155,8 +159,32 @@ impl ReadingView {
                     .into_any_element(),
             ),
             Loading::Failed(why) => {
-                Some(failed("Couldn't read the pull request", why, cx).into_any_element())
+                let problem = self.unopened(why, narrow, cx).narrow(narrow);
+                Some(problem.into_any_element())
             }
+        }
+    }
+
+    /// Says why a pull request couldn't be opened, as the list says it for itself.
+    fn unopened(&self, why: &Unread, narrow: bool, cx: &Context<Self>) -> Problem {
+        let (Unread::Problem(problem), Some(reader)) = (why, &self.reader) else {
+            return Problem::new("reading-problem", "Couldn't read the pull request")
+                .error(said(why, cx))
+                .on_retry(read_again(cx));
+        };
+        let sign_in = reader.sign_in.read(cx);
+        let now = self.projects.read(cx).now();
+        let explained = sign_in.explain(
+            "the pull request",
+            problem,
+            Some(&reader.repository),
+            now,
+            narrow,
+            cx,
+        );
+        match can_try_again(problem) {
+            true => explained.on_retry(read_again(cx)),
+            false => explained,
         }
     }
 
@@ -175,12 +203,18 @@ impl ReadingView {
     }
 }
 
-fn failed(title: &'static str, why: &str, cx: &Context<ReadingView>) -> Problem {
-    Problem::new("reading-problem", title)
-        .error(Desktop::global(cx).shown_in(why))
-        .on_retry(view_callback(cx, |_: &mut ReadingView, _, cx| {
-            cx.emit(ReadingEvent::ReadAgain)
-        }))
+fn said(why: &Unread, cx: &App) -> SharedString {
+    match why {
+        Unread::Failed(why) => Desktop::global(cx).shown_in(why),
+        Unread::Problem(problem) => problem.to_string().into(),
+        Unread::NotOnForge => "It isn't on GitHub".into(),
+    }
+}
+
+fn read_again(cx: &Context<ReadingView>) -> impl Fn(&mut Window, &mut App) + 'static {
+    view_callback(cx, |_: &mut ReadingView, _, cx| {
+        cx.emit(ReadingEvent::ReadAgain)
+    })
 }
 
 #[cfg(test)]

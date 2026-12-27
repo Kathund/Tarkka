@@ -41,6 +41,11 @@ pub const COLORS: &[ColorRole] = &[
     |colors| colors.syntax.operator,
 ];
 
+/// What a settings file calls each of [`COLORS`].
+pub const COLOR_NAMES: [&str; COLORS.len()] = [
+    "gray", "blue", "green", "yellow", "orange", "red", "purple", "cyan",
+];
+
 pub const GRAY: usize = 0;
 pub const BLUE: usize = 1;
 pub const GREEN: usize = 2;

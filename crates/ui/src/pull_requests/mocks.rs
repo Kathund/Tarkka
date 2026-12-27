@@ -225,7 +225,7 @@ fn hover(page: &mut Page, spot: fn(RowId) -> Spot, number: usize) {
 
 fn unfiltered(pulls: PullRequests, window: &mut Window, cx: &mut App) -> AnyView {
     let list = just_read(pulls, cx);
-    let finder = cx.new(|cx| Finder::new(list, cx));
+    let finder = cx.new(|cx| Finder::new(list, None, cx));
     shown(finder, |_, _, _| {}, window, cx)
 }
 
@@ -242,7 +242,7 @@ fn loading(setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
 /// The person has made two filters.
 fn with_filters(list: PullRequestList, setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
     let list = cx.new(|_| list);
-    let finder = cx.new(|cx| filtered(Finder::new(list, cx)));
+    let finder = cx.new(|cx| filtered(Finder::new(list, None, cx)));
     shown(finder, setup, window, cx)
 }
 

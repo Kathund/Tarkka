@@ -16,6 +16,7 @@ mod page;
 mod panel;
 mod reading;
 mod row;
+mod saved;
 mod stack;
 
 use gpui::{App, AppContext, Entity};
@@ -25,7 +26,7 @@ use model::Projects;
 pub(crate) use mocks::mocks;
 
 use self::panel::FiltersPanel;
-pub(crate) use self::{filter_bar::bind_keys, finder::Finder, page::Page};
+pub(crate) use self::{filter_bar::bind_keys, finder::Finder, page::Page, saved::declare_settings};
 
 /// Both show what `finder` finds.
 pub(crate) fn views(

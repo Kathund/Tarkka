@@ -26,7 +26,8 @@ impl ProjectView {
         match &self.pull_requests {
             Some(shown) => (shown.finder).update(cx, |finder, cx| finder.set_list(list, cx)),
             None => {
-                let finder = cx.new(|cx| Finder::new(list, cx));
+                let project = self.worktree.project;
+                let finder = cx.new(|cx| Finder::new(list, Some(project), cx));
                 self.make_pull_requests(finder, cx);
             }
         }

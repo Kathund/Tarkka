@@ -5,6 +5,7 @@ use std::{cmp::Reverse, collections::HashMap, ops::Range};
 use components::IconName;
 use gpui::SharedString;
 use model::{PullRequest, Verdict};
+use serde::{Deserialize, Serialize};
 use strum::VariantArray;
 
 /// What a filter can narrow by, in the order the bar shows them.
@@ -45,7 +46,8 @@ impl By {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum State {
     /// Not a draft, with no conflicts and no failed checks.
     Ready,
@@ -54,7 +56,8 @@ pub enum State {
     ChecksFailed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, VariantArray, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Reviewed {
     NotYet,
     Approved,
@@ -87,6 +90,22 @@ impl Size {
             to: STOPS.len(),
         },
     ];
+
+    /// The smallest range with both in it, where `None` is no limit.
+    pub fn between(min: Option<usize>, max: Option<usize>) -> Self {
+        let from = min.map_or(0, |min| STOPS.partition_point(|&stop| stop <= min) - 1);
+        let to = max.map_or(STOPS.len(), |max| STOPS.partition_point(|&stop| stop < max));
+        Self {
+            from,
+            to: to.max(from + 1),
+        }
+    }
+
+    /// Where it starts and ends, for [`Size::between`].
+    pub fn lines(self) -> (Option<usize>, Option<usize>) {
+        let from = (self.from > 0).then(|| STOPS[self.from]);
+        (from, STOPS.get(self.to).copied())
+    }
 
     fn holds(self, lines: usize) -> bool {
         lines >= STOPS[self.from] && STOPS.get(self.to).is_none_or(|&end| lines < end)

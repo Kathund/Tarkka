@@ -29,7 +29,7 @@ fn page_of(
         let projects = fixtures::projects(cx);
         cx.new(|_| projects)
     });
-    let finder = cx.new(|cx| Finder::new(list, cx));
+    let finder = cx.new(|cx| Finder::new(list, None, cx));
     let (page, cx) = cx.add_window_view(|_, cx| Page::new(finder, projects, cx));
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
@@ -135,7 +135,7 @@ fn a_filter_that_cant_narrow_shows_only_while_its_set(cx: &mut TestAppContext) {
         }
         let list = just_read(pulls, cx);
         page.finder.update(cx, |finder, cx| {
-            *finder = Finder::new(list, cx);
+            *finder = Finder::new(list, None, cx);
             finder.change(|filter| filter.set(Value::Base("main".into())), cx);
             finder.change(|filter| filter.set(Value::Label("Bug".into())), cx);
         })

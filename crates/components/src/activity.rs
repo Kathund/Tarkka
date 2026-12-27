@@ -8,7 +8,7 @@ use gpui::{
     Animation, AnyElement, App, ElementId, FontWeight, SharedString, Window, deferred, div,
     ease_in_out, prelude::*, relative,
 };
-use theme::{ActiveTheme, Dp, IconSize, dp};
+use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
 use crate::{Animate, Callback, Icon, IconName, OnClick as _, Tone, callback, child_id, outcome};
 
@@ -155,6 +155,7 @@ impl RenderOnce for Activity {
             .h(cx.density().title_button_height)
             .px_2()
             .rounded(radius)
+            .typeset(cx.density().small)
             .text_color(text)
             .when_some(named, |activity, label| {
                 activity.debug_selector(move || format!("activity:{label}"))

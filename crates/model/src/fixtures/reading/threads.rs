@@ -1,6 +1,6 @@
 //! Invented comments on the reading samples.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use gpui::App;
 
@@ -216,6 +216,27 @@ pub fn everyday_threads(files: &[ChangedFile], cx: &App) -> Vec<ReviewThread> {
         "Ending one hold used to end them all. Nice catch.",
     ));
     on_forge(threads)
+}
+
+/// One more on the everyday sample, two hours old.
+pub(super) fn on_whole_file() -> ReviewThread {
+    let text = "Could this live in `holds`? Nothing else in `events` writes to a screen.";
+    let mut thread = ReviewThread::local(
+        PathBuf::from("crates/ferry/src/events/hold_event.rs"),
+        ReviewPlace::File,
+        said(&[("jonas", text)]),
+    );
+    thread.on_forge = Some(ThreadOnForge {
+        id: ForgeId("thread-on-file".into()),
+        can_reply: true,
+        can_resolve: true,
+    });
+    thread.comments[0].on_forge = Some(CommentOnForge {
+        id: ForgeId("comment-on-file".into()),
+        at: as_of() - Duration::from_secs(2 * 60 * 60),
+        pending: false,
+    });
+    thread
 }
 
 /// A few threads in some of the sweeping sample's files.

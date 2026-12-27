@@ -1,19 +1,18 @@
 //! What someone said about a pull request as a whole: a comment, or what they wrote in a review.
 
-use gpui::{AnyElement, App, ElementId, Pixels, SharedString, Window, div, prelude::*};
+use gpui::{AnyElement, App, ElementId, Pixels, Window, div, prelude::*};
 use theme::{ActiveTheme, Typeset, dp};
 
 use crate::{
     Avatar, Callback, Part, ReviewMark, Said, callback, child_id,
     comment_card::{BORDER, PADDING_X, PADDING_Y, frame},
-    comment_text::{BESIDE, SaidInFull},
+    comment_text::{BESIDE, SaidInFull, after_name},
 };
 
 #[derive(IntoElement)]
 pub struct RemarkCard {
     id: ElementId,
     said: Said,
-    age: SharedString,
     width: Pixels,
     review: Option<ReviewMark>,
     folded: bool,
@@ -24,16 +23,10 @@ pub struct RemarkCard {
 
 impl RemarkCard {
     /// A card `width` wide.
-    pub fn new(
-        id: impl Into<ElementId>,
-        said: Said,
-        age: impl Into<SharedString>,
-        width: Pixels,
-    ) -> Self {
+    pub fn new(id: impl Into<ElementId>, said: Said, width: Pixels) -> Self {
         Self {
             id: id.into(),
             said,
-            age: age.into(),
             width,
             review: None,
             folded: false,
@@ -76,23 +69,9 @@ impl RemarkCard {
 impl RenderOnce for RemarkCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = &cx.theme().colors;
-        let small = cx.density().small;
-        let review = self.review.map(|mark| {
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1p5()
-                .typeset(small)
-                .text_color(colors.text_muted)
-                .child(mark.icon(colors))
-                .child(mark.deed())
-        });
-        let age = div()
-            .flex_none()
-            .typeset(small)
-            .text_color(colors.text_faint)
-            .child(self.age);
+        let review = self
+            .review
+            .map(|mark| after_name(mark.icon(colors), mark.deed(), cx));
         let card = frame(self.id.clone(), self.on_click, cx)
             .debug_selector(|| "remark".into())
             .typeset(cx.density().body)
@@ -109,13 +88,12 @@ impl RenderOnce for RemarkCard {
                     .py(PADDING_Y)
                     .child(brief)
                     .children(review)
-                    .child(age),
+                    .children(self.said.aged(cx)),
             );
         }
         let inside = self.width - (BORDER * 2.).to_pixels(window.rem_size());
         let said = SaidInFull::new(id, self.said, inside, (PADDING_X, PADDING_X))
             .beside(review.map(IntoElement::into_any_element))
-            .after(Some(age.into_any_element()))
             .on_turn(self.on_turn);
         card.child(said).children(self.under.map(|under| {
             div()

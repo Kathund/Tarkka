@@ -25,6 +25,15 @@ pub(crate) fn age(now: SystemTime, time: SystemTime) -> SharedString {
     text.into()
 }
 
+/// The same for a time from a clock that can be ahead of this one, where it's `now`.
+pub(crate) fn age_or_now(now: SystemTime, time: SystemTime) -> SharedString {
+    let age = age(now, time);
+    match age.is_empty() {
+        true => "now".into(),
+        false => age,
+    }
+}
+
 /// How long something lasted, in its two largest units: `42s`, `4m 12s`, `1h 3m`.
 pub(crate) fn took(lasted: Duration) -> String {
     let seconds = lasted.as_secs();

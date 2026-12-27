@@ -9,7 +9,7 @@ use model::{FullPullRequest, Remark, ReviewThread, Verdict};
 use theme::{ActiveTheme, Typeset, dp};
 
 use super::{ReadingView, geometry::Geometry, loading::Loading, measure::Measured};
-use crate::{age::age, view_callback, view_callback_with, written::Written};
+use crate::{age::age_or_now, view_callback, view_callback_with, written::Written};
 
 pub(super) struct Conversation {
     /// Oldest first.
@@ -196,16 +196,11 @@ impl ReadingView {
             line_comments,
             height: _,
         } = entry;
-        let age = age(self.projects.read(cx).now(), remark.at);
-        let age = match age.is_empty() {
-            // The forge's clock can be ahead of this one.
-            true => "now".into(),
-            false => age,
-        };
         let said = Said::new(remark.author.clone(), written.document.clone())
             .look(written.look.clone())
-            .turned(turned.clone());
-        let card = RemarkCard::new(("remark", at), said, age, width)
+            .turned(turned.clone())
+            .age(age_or_now(self.projects.read(cx).now(), remark.at));
+        let card = RemarkCard::new(("remark", at), said, width)
             .review(remark.verdict.map(mark))
             .folded(*folded)
             .when(remark.by_bot, |card| {

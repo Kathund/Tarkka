@@ -331,7 +331,7 @@ impl ReadingView {
         let (_, line) = self.pick_lines(pick)?;
         Some(Under {
             file: pick.file,
-            line,
+            line: Some(line),
             kind: RowKind::Writing,
         })
     }

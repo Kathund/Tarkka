@@ -30,7 +30,8 @@ pub(super) enum RowKind {
 
 pub(super) struct Under {
     pub file: usize,
-    pub line: DiffLine,
+    /// `None` for what goes right under the file's header.
+    pub line: Option<DiffLine>,
     pub kind: RowKind,
 }
 
@@ -160,19 +161,15 @@ impl Lines {
                 kind: RowKind::Header,
                 changed: false,
             });
+            lines.put_under(file, below.remove(&(file, None)));
             match body {
                 Body::Note(note) => lines.push(file, RowKind::Note(*note), true),
                 Body::Code(rows) => {
                     for row in rows {
                         lines.push(file, RowKind::Code(row.clone()), is_changed(row));
-                        let below = diff_line(row).and_then(|line| below.remove(&(file, line)));
-                        lines
-                            .rows
-                            .extend(below.into_iter().flatten().map(|kind| PageRow {
-                                file,
-                                kind,
-                                changed: false,
-                            }));
+                        if let Some(line) = diff_line(row) {
+                            lines.put_under(file, below.remove(&(file, Some(line))));
+                        }
                     }
                 }
             }
@@ -182,6 +179,15 @@ impl Lines {
             });
         }
         lines
+    }
+
+    fn put_under(&mut self, file: usize, below: Option<Vec<RowKind>>) {
+        let below = below.into_iter().flatten().map(|kind| PageRow {
+            file,
+            kind,
+            changed: false,
+        });
+        self.rows.extend(below);
     }
 
     fn push(&mut self, file: usize, kind: RowKind, changed: bool) {

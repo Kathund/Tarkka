@@ -333,6 +333,16 @@ pub(crate) fn mocks() -> Vec<Mock> {
                 cx,
             )
         }),
+        // On the file that has a comment on all of it.
+        mock_window::mock("reading", "pull_request_file_comment", |window, cx| {
+            from_git(
+                FakeGit::default(),
+                |_| {},
+                |view, window, cx| view.go_to_file(3, window, cx),
+                window,
+                cx,
+            )
+        }),
         // Long names in the smallest window, and nothing written.
         mock_window::fixed("reading", "pull_request_bare", |window, cx| {
             let bare = |full: &mut FullPullRequest| {

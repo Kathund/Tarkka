@@ -48,7 +48,7 @@ fn a_comment_goes_under_its_line_without_splitting_the_change() {
     let body = Body::Code(vec![line(0, true), line(1, true), line(2, false)]);
     let under = Under {
         file: 0,
-        line: DiffLine::New(0),
+        line: Some(DiffLine::New(0)),
         kind: RowKind::Comment(7),
     };
     let lines = Lines::new([&body], [under]);

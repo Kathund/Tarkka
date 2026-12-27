@@ -22,22 +22,25 @@ mod unread;
 
 use components::Callback;
 use gpui::{App, AppContext, Entity, SharedString};
-use model::Projects;
+use model::{Projects, PullRequest};
 
 #[cfg(feature = "mocks")]
 pub(crate) use mocks::mocks;
 
-use self::panel::FiltersPanel;
-pub(crate) use self::{filter_bar::bind_keys, finder::Finder, page::Page, saved::declare_settings};
+pub(crate) use self::{
+    filter_bar::bind_keys, finder::Finder, page::Page, panel::FiltersPanel, saved::declare_settings,
+};
 
-/// Both show what `finder` finds. `run` runs a command in a new terminal.
+/// Both show what `finder` finds. `run` runs a command in a new terminal, and `open` opens the
+/// pull request that's clicked.
 pub(crate) fn views(
     finder: Entity<Finder>,
     projects: Entity<Projects>,
     run: Callback<SharedString>,
+    open: Callback<PullRequest>,
     cx: &mut App,
 ) -> (Entity<FiltersPanel>, Entity<Page>) {
     let panel = cx.new(|cx| FiltersPanel::new(finder.clone(), cx));
-    let page = cx.new(|cx| Page::new(finder, projects, run, cx));
+    let page = cx.new(|cx| Page::new(finder, projects, run, open, cx));
     (panel, page)
 }

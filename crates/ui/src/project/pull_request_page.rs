@@ -11,9 +11,11 @@ use std::{
 use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
 use model::{Changes, ForgeProblem, PullRequestList, PullRequestLists, Unread};
 
-use super::{Panel, ProjectView, shown_worktree::ShownWorktree};
+use super::{
+    Panel, ProjectView, open_pull_request::OpenPullRequest, shown_worktree::ShownWorktree,
+};
 use crate::{
-    pull_requests::{self, Finder, Page},
+    pull_requests::{self, FiltersPanel, Finder, Page},
     view_callback_with,
 };
 
@@ -21,7 +23,10 @@ const MINUTE: Duration = Duration::from_secs(60);
 
 pub(super) struct PullRequestPage {
     pub finder: Entity<Finder>,
+    pub filters: Entity<FiltersPanel>,
     pub page: Entity<Page>,
+    /// In place of the page, with the filters away.
+    pub open: Option<OpenPullRequest>,
     /// Until the forge's limit ends.
     waiting: Option<Waiting>,
     _following: [Subscription; 3],
@@ -67,16 +72,23 @@ impl ProjectView {
     pub(super) fn make_pull_requests(&mut self, finder: Entity<Finder>, cx: &mut Context<Self>) {
         let projects = self.worktree.projects.clone();
         let run = Rc::new(view_callback_with(cx, Self::run_in_terminal));
-        let (panel, page) = pull_requests::views(finder.clone(), projects.clone(), run, cx);
-        (self.rail).update(cx, |rail, _| rail.set_pull_requests(panel.into()));
+        let open = Rc::new(view_callback_with(cx, Self::open_pull_request));
+        let (filters, page) = pull_requests::views(finder.clone(), projects.clone(), run, open, cx);
+        let beside = Some(filters.clone().into());
+        (self.rail).update(cx, |rail, cx| rail.set_filters(beside, cx));
         let following = [
             cx.observe(&projects, |view, _, cx| view.follow_remotes(cx)),
             cx.observe(&self.worktree.state, |view, _, cx| view.follow_branch(cx)),
-            cx.observe(&finder, |view, _, cx| view.follow_limit(cx)),
+            cx.observe(&finder, |view, _, cx| {
+                view.follow_limit(cx);
+                view.name_way_back(cx);
+            }),
         ];
         self.pull_requests = Some(PullRequestPage {
             finder,
+            filters,
             page,
+            open: None,
             waiting: None,
             _following: following,
         });

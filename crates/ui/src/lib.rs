@@ -23,13 +23,6 @@ mod project;
 mod projects_folder;
 mod pull_requests;
 mod rail_gear;
-#[cfg_attr(
-    not(feature = "mocks"),
-    expect(
-        dead_code,
-        reason = "only its mocks show it until pull requests open in the app"
-    )
-)]
 mod reading;
 mod review_mark;
 mod root;

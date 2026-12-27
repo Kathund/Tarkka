@@ -24,6 +24,11 @@ impl PullRequestList {
     /// `pulls`, read to the end at `at`.
     pub fn read_whole(pulls: PullRequests, at: SystemTime) -> Self {
         Self {
+            repository: Some(ForgeRepository {
+                remote: "github.com/ferry/ferry".into(),
+                host: "github.com".into(),
+                path: "ferry/ferry".into(),
+            }),
             total: pulls.open.len(),
             pulls: Some(pulls),
             ended: Some(Ended {

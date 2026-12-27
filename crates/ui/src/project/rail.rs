@@ -2,7 +2,7 @@
 //! shows. The view around it follows what's picked here through [`RailEvent`] and [`GearClicked`].
 
 use components::{Rail, RailItem, ResizeHandle};
-use gpui::{AnyView, Context, Entity, EventEmitter, Subscription, Window, div, prelude::*};
+use gpui::{AnyView, Context, Div, Entity, EventEmitter, Subscription, Window, div, prelude::*};
 use model::Notice;
 use strum::VariantArray;
 use theme::{Dp, dp};
@@ -28,8 +28,8 @@ pub(crate) struct PanelRail {
     notice: Entity<ControlNotice<Control>>,
     changes_panel: AnyView,
     files_panel: AnyView,
-    /// `None` until pull requests are first shown.
-    pull_requests_panel: Option<AnyView>,
+    /// `None` while there's no list of pull requests for them to filter, as while one is open.
+    filters: Option<AnyView>,
     panel: Panel,
     /// How wide its edge was dragged, before it's kept within the window.
     panel_width: Dp,
@@ -53,7 +53,7 @@ impl PanelRail {
             notice,
             changes_panel,
             files_panel,
-            pull_requests_panel: None,
+            filters: None,
             panel: Panel::VARIANTS[0],
             panel_width: PANEL,
             hovered: None,
@@ -75,8 +75,9 @@ impl PanelRail {
         show_notice(&self.notice, control, Notice::not_wired(control.name()), cx);
     }
 
-    pub(super) fn set_pull_requests(&mut self, panel: AnyView) {
-        self.pull_requests_panel = Some(panel);
+    pub(super) fn set_filters(&mut self, filters: Option<AnyView>, cx: &mut Context<Self>) {
+        self.filters = filters;
+        cx.notify();
     }
 
     pub(super) fn panel_width(&self) -> Dp {
@@ -119,24 +120,18 @@ impl PanelRail {
             }))
     }
 
-    fn side_panel(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn side_panel(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let panel = match self.panel {
             Panel::Files => self.files_panel.clone(),
             Panel::Changes => self.changes_panel.clone(),
-            Panel::PullRequests => {
-                (self.pull_requests_panel.clone()).expect("it only shows once its panel is made")
-            }
+            Panel::PullRequests => self.filters.clone()?,
         };
         // The handle measures from where the edge was drawn, which is this width, however many
         // moves arrive before the next frame.
         let shown = self.shown_panel_width(window);
-        div()
-            .relative()
-            .flex()
-            .flex_none()
-            .w(shown)
-            .child(panel)
-            .child(
+        let side = div().relative().flex().flex_none().w(shown).child(panel);
+        Some(
+            side.child(
                 ResizeHandle::new("panel-edge")
                     .on_resize(view_callback_with(cx, move |this, by, window, cx| {
                         this.panel_width = shown + Dp::from_pixels(by, window.rem_size());
@@ -146,7 +141,8 @@ impl PanelRail {
                         this.panel_width = PANEL;
                         cx.notify();
                     })),
-            )
+            ),
+        )
     }
 
     /// Keeps the width within what fits the window now.
@@ -162,6 +158,6 @@ impl Render for PanelRail {
             .flex()
             .flex_none()
             .child(self.rail(cx))
-            .child(self.side_panel(window, cx))
+            .children(self.side_panel(window, cx))
     }
 }

@@ -1191,11 +1191,12 @@ fn more_files_than_one_command_can_name_are_all_read() {
 }
 
 /// Git answers each line as it reads it, so both pipes fill unless the answers are read while
-/// the lines are written.
+/// the lines are written. That takes a few times the 64 KB a pipe holds. Many more lines would take
+/// Git on Windows, which is slow to look up each name, over the time limit.
 #[test]
 fn git_answers_more_than_a_pipe_holds_while_it_still_has_input_to_read() {
     let repo = Repo::new();
-    let input = "no-such-object\n".repeat(100_000);
+    let input = "no-such-object\n".repeat(20_000);
     let (path, asked) = (repo.path(), input.clone());
     let (done, answered) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

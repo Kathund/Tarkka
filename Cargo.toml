@@ -36,7 +36,10 @@ linkify = "0.12"
 log = "0.4"
 notify = "8"
 nucleo-matcher = "0.3"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSResponder", "NSView"] }
 pulldown-cmark = { version = "0.13", default-features = false }
+raw-window-handle = "0.6"
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"

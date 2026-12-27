@@ -1,4 +1,4 @@
-use gpui::{div, prelude::*};
+use gpui::{div, prelude::*, px};
 use theme::dp;
 
 use super::{TitleBar, TitleBarCrumb, TitleBarHead, TitleBarProject};
@@ -13,6 +13,11 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 head: Some(TitleBarHead::Branch("feat/command-palette".into())),
                 worktrees: 1,
             };
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a window's corner is in window pixels"
+            )]
+            let cornered = |title_bar: TitleBar| bar(title_bar.corner(Some(px(16.))));
             crate::Gallery::new("TitleBar")
                 .section(
                     "Project open",
@@ -142,6 +147,26 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                     )],
                 )
                 .section(
+                    "In a window with 16 px corners",
+                    [
+                        (
+                            "Run's right end follows the window's corner",
+                            cornered(TitleBar::new(None).run(crate::RunButton::new(
+                                vec![crate::RunChoice {
+                                    name: "tarkka".into(),
+                                    command: "cargo run".into(),
+                                    section: "Project".into(),
+                                }],
+                                Some(0),
+                            ))),
+                        ),
+                        (
+                            "The badge does when it's last",
+                            cornered(TitleBar::new(None).notices(2, 1, false)),
+                        ),
+                    ],
+                )
+                .section(
                     "Notices held",
                     [
                         (
@@ -156,6 +181,6 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(1088., 1660.),
+        .size(1088., 1860.),
     ]
 }

@@ -3,9 +3,11 @@
 
 use gpui::{App, ElementId, FontWeight, Hsla, SharedString, Window, div, prelude::*};
 use strum::{IntoStaticStr, VariantArray};
-use theme::{ActiveTheme, ColorRole, HAIRLINE, IconSize, ThemeColors, Typeset, dp};
+use theme::{ActiveTheme, ColorRole, Dp, HAIRLINE, IconSize, ThemeColors, Typeset, dp};
 
-use crate::{Callback, Icon, IconName, OnClick as _, Spinner, callback, outcome};
+use crate::{
+    Callback, Icon, IconName, OnClick as _, Spinner, callback, outcome, title_bar::nested,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, VariantArray, IntoStaticStr)]
 pub enum ButtonStyle {
@@ -120,6 +122,7 @@ pub struct Button {
     outcome: crate::Tone,
     hovered: bool,
     pub(crate) joined: Option<Joined>,
+    end_radius: Option<Dp>,
     on_click: Option<Callback<()>>,
 }
 
@@ -138,6 +141,7 @@ impl Button {
             outcome: crate::Tone::Neutral,
             hovered: false,
             joined: None,
+            end_radius: None,
             on_click: None,
         }
     }
@@ -195,6 +199,13 @@ impl Button {
     /// happened, such as "Pushed".
     pub fn outcome(mut self, outcome: crate::Tone) -> Self {
         self.outcome = outcome;
+        self
+    }
+
+    /// Rounds its right end by `radius` where that's rounder than its own, for in the window's
+    /// corner.
+    pub fn end_radius(mut self, radius: Option<Dp>) -> Self {
+        self.end_radius = radius;
         self
     }
 
@@ -269,7 +280,9 @@ impl RenderOnce for Button {
             .h(if self.small { dp(24.) } else { dp(28.) })
             .when_else(self.small, |button| button.px_2(), |button| button.px_3())
             .when(first, |button| button.rounded_l(radius).border_l_1())
-            .when(last, |button| button.rounded_r(radius))
+            .when(last, |button| {
+                button.rounded_r(nested(radius, self.end_radius))
+            })
             .border_y_1()
             .border_r_1()
             .bg(fill)

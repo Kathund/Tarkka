@@ -12,7 +12,7 @@ use gpui::{
 use theme::{ActiveTheme, Dp, HAIRLINE, IconSize, Typeset, dp, faded};
 
 use crate::{
-    Animate, Breadcrumb, Callback, Icon, IconButton, IconName, Tone, callback,
+    Animate, Breadcrumb, Callback, Icon, IconButton, IconName, RunButton, Tone, callback,
     menu::OpensMenu as _,
     tooltip::text_tooltip,
     transition::{mix, transition},
@@ -29,6 +29,9 @@ const TRAFFIC_LIGHTS_WIDTH: Dp = dp(76.);
 const TILE: Dp = dp(20.);
 /// Inside a crumb, either side of what it holds.
 const CRUMB_PADDING: Dp = dp(6.);
+/// Right of the last thing in the bar. On macOS that's in the window's rounded corner, which it
+/// would crowd any closer.
+const END_GAP: Dp = dp(if cfg!(target_os = "macos") { 8. } else { 4. });
 /// Kept between a crumb's menu and the window's edges.
 const MENU_MARGIN: Dp = dp(8.);
 
@@ -68,6 +71,7 @@ pub struct TitleBar {
     errors_reported: usize,
     on_notices: Option<Callback<()>>,
     controls: bool,
+    corner: Option<Pixels>,
     on_project: Option<Callback<()>>,
     on_branch: Option<Callback<()>>,
     on_worktrees: Option<Callback<()>>,
@@ -76,7 +80,7 @@ pub struct TitleBar {
     on_restricted: Option<Callback<()>>,
     activity: Option<AnyElement>,
     terminal: Option<AnyElement>,
-    run: Option<AnyElement>,
+    run: Option<RunButton>,
     trailing: Option<AnyElement>,
     settings_open: bool,
 }
@@ -100,6 +104,7 @@ impl TitleBar {
             errors_reported: 0,
             on_notices: None,
             controls: false,
+            corner: None,
             on_project: None,
             on_branch: None,
             on_worktrees: None,
@@ -144,6 +149,20 @@ impl TitleBar {
     pub fn controls(mut self, controls: bool) -> Self {
         self.controls = controls;
         self
+    }
+
+    /// The radius of the window's top right corner, when it's known. What comes last in the bar
+    /// is rounded to follow it, unless that's the window's controls.
+    pub fn corner(mut self, corner: Option<Pixels>) -> Self {
+        self.corner = corner;
+        self
+    }
+
+    /// How round the right end of what comes last is, so that it and the window's corner share a
+    /// center. [`Self::trailing`] takes an element already built, so its caller passes this on.
+    pub fn end_radius(&self, window: &Window) -> Option<Dp> {
+        let corner = self.corner.filter(|_| !self.controls)?;
+        Some(Dp::from_pixels(corner, window.rem_size()) - END_GAP)
     }
 
     pub fn on_project(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -199,8 +218,8 @@ impl TitleBar {
     }
 
     /// The Run button, between the badge and the window controls.
-    pub fn run(mut self, run: impl IntoElement) -> Self {
-        self.run = Some(run.into_any_element());
+    pub fn run(mut self, run: RunButton) -> Self {
+        self.run = Some(run);
         self
     }
 
@@ -232,6 +251,7 @@ impl RenderOnce for TitleBar {
                 .rounded(density.radius_md)
         };
         let bar_height = density.row_height + dp(12.);
+        let end_radius = self.end_radius(window);
         let mut menu = self.menu;
         let open = menu.as_ref().map(|(crumb, _)| *crumb);
         // `crumb` with its menu under it while that's open, or else taking a click, which
@@ -382,6 +402,8 @@ impl RenderOnce for TitleBar {
         let titled = self.location.is_some();
         let location = self.location.or(location).or(settings);
 
+        let badge_last = self.terminal.is_none() && self.run.is_none() && self.trailing.is_none();
+        let badge_end = nested(density.radius_md, end_radius.filter(|_| badge_last));
         let (errors, warnings) = self.notices;
         let badge = (errors + warnings > 0).then(|| {
             let worst = if errors > 0 {
@@ -409,6 +431,7 @@ impl RenderOnce for TitleBar {
                 .h(dp(26.))
                 .px_2()
                 .rounded(density.radius_md)
+                .rounded_r(badge_end)
                 .border_1()
                 .border_color(worst.outline(colors))
                 .map(|badge| match self.notices_open {
@@ -474,10 +497,9 @@ impl RenderOnce for TitleBar {
             .items_center()
             .h(bar_height)
             .pl(crate::rail::icon_center(cx) - TILE / 2. - CRUMB_PADDING)
-            .pr_1()
+            .pr(END_GAP)
             .when(cfg!(target_os = "macos"), |bar| {
-                // Closer than this, the last button crowds the window's rounded corner.
-                bar.pl(TRAFFIC_LIGHTS_WIDTH).pr_2()
+                bar.pl(TRAFFIC_LIGHTS_WIDTH)
             })
             .border_b_1()
             .border_color(colors.border_subtle)
@@ -505,11 +527,17 @@ impl RenderOnce for TitleBar {
                     .children(self.activity)
                     .children(badge)
                     .children(self.terminal)
-                    .children(self.run)
+                    .children(self.run.map(|run| run.end_radius(end_radius)))
                     .children(self.trailing)
                     .children(controls),
             )
     }
+}
+
+/// A control's own `radius`, or `end` where that's rounder, for the end of a control in the
+/// window's corner.
+pub(crate) fn nested(radius: Dp, end: Option<Dp>) -> Dp {
+    end.map_or(radius, |end| end.max(radius))
 }
 
 /// `crumb` lit under the pointer, and calling `on_click` when clicked.

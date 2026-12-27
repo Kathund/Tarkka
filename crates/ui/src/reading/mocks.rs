@@ -261,7 +261,9 @@ fn asked(
     let pull = full.pull.clone();
     let ask = move |cx: &mut App| answer(full.clone(), cx);
     let build = |cx: &mut Context<_>| {
-        ReadingView::pull_request(pull, ask, repository, worktree, projects, cx)
+        let mut view = ReadingView::pull_request(pull, ask, repository, worktree, projects, cx);
+        view.came_from("All open".into(), cx);
+        view
     };
     show(build, then, window, cx)
 }
@@ -389,7 +391,10 @@ pub(crate) fn mocks() -> Vec<Mock> {
                     "Hold boats for late trains, and say on every pier how long they wait".into();
                 full.pull.head = "ragna/hold-boats-for-late-trains-and-say-so-on-every-pier".into();
             };
-            from_git(FakeGit::default(), bare, |_, _, _| {}, window, cx)
+            let then: Then = |view, _, cx| {
+                view.came_from("Ready for kiosks, from a harbor, under 50 lines".into(), cx);
+            };
+            from_git(FakeGit::default(), bare, then, window, cx)
         })
         .size(720., 480.),
         mock_window::mock("reading", "pull_request_failed", |window, cx| {

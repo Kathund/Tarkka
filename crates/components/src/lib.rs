@@ -6,6 +6,7 @@ mod after_layout;
 mod animate;
 mod answer_buttons;
 mod avatar;
+mod back_button;
 mod breadcrumb;
 mod button;
 mod button_group;
@@ -108,6 +109,7 @@ pub use after_layout::{after_layout, draw_again};
 pub use animate::{Animate, Animated, each_frame};
 pub use answer_buttons::{Answer, AnswerButtons};
 pub use avatar::Avatar;
+pub use back_button::BackButton;
 pub use breadcrumb::Breadcrumb;
 pub use button::{Button, ButtonStyle};
 pub use button_group::ButtonGroup;
@@ -255,6 +257,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         file_icon::mocks(),
         file_preview::mocks(),
         avatar::mocks(),
+        back_button::mocks(),
         kbd::mocks(),
         key_list::mocks(),
         step_bar::mocks(),

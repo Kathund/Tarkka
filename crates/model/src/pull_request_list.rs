@@ -11,8 +11,8 @@ use anyhow::{Error, Result};
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Global, SharedString, Task, WeakEntity};
 
 use crate::{
-    Backend, Failure, ForgeBackend, ForgeProblem, ForgeRepository, NextPart, Origin,
-    PullRequestPart, PullRequests,
+    Backend, Failure, ForgeBackend, ForgeProblem, ForgeRepository, FullPullRequest, NextPart,
+    Origin, PullRequestPart, PullRequests,
 };
 
 /// How long a list goes for each part it took to read, before it's old enough to read again
@@ -268,6 +268,22 @@ impl PullRequestList {
         if old {
             self.read(now, cx);
         }
+    }
+
+    /// Reads everything about one that's open in `repository`, which [`Self::repository`] gave. A
+    /// failure is held for the badge without a toast, so show it.
+    pub fn read_one(
+        &self,
+        repository: ForgeRepository,
+        number: usize,
+        cx: &mut App,
+    ) -> Task<Result<FullPullRequest>> {
+        let failure = Failure::quiet("Couldn't read the pull request");
+        self.backend.call(
+            failure,
+            move |forge| forge.pull_request(&repository, number),
+            cx,
+        )
     }
 
     /// Looks again until something is read, since signing in can change the answer.

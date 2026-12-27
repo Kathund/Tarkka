@@ -124,6 +124,8 @@ impl MainView {
             ReadingEvent::Shown(document) => self.worktree.projects.update(cx, |projects, cx| {
                 projects.analyze(&self.worktree.path, document, cx)
             }),
+            // Its tab closes it.
+            ReadingEvent::Left => {}
         }
     }
 

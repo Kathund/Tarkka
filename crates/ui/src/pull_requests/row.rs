@@ -3,14 +3,14 @@
 use std::ops::Range;
 
 use components::{
-    Avatar, FadeText, Icon, IconName, LabelPill, ReviewMark, Reviewer, ReviewsCard, Spinner,
-    StatusMark, Tooltip, fade_cut,
+    Avatar, FadeText, Icon, IconName, LabelPill, Reviewer, ReviewsCard, Spinner, StatusMark,
+    Tooltip, fade_cut,
 };
 use gpui::{
     Context, Div, ElementId, FontWeight, HighlightStyle, SharedString, Stateful, StyledText, div,
     prelude::*,
 };
-use model::{PullRequest, Verdict};
+use model::PullRequest;
 use theme::{
     ActiveTheme, ColorRole, Density, DensityPreset, Dp, IconSize, ThemeColors, Typeset, dp,
     program_color,
@@ -21,7 +21,7 @@ use super::{
     hover::{Spot, placed},
     page::Page,
 };
-use crate::age::age;
+use crate::{age::age, review_mark::mark};
 
 /// The narrowest a row's picture and title get together. In a narrower page the last columns run
 /// off its edge.
@@ -97,15 +97,6 @@ fn marked(colors: impl IntoIterator<Item = Colored>, marks: Vec<Colored>) -> Vec
     shown.retain(|(range, _)| !range.is_empty());
     shown.sort_by_key(|(range, _)| range.start);
     shown
-}
-
-fn mark(verdict: Verdict) -> ReviewMark {
-    match verdict {
-        Verdict::Approved => ReviewMark::Approved,
-        Verdict::ChangesRequested => ReviewMark::ChangesRequested,
-        Verdict::Commented => ReviewMark::Commented,
-        Verdict::Dismissed => ReviewMark::Dismissed,
-    }
 }
 
 /// Puts a row's author and labels under its title. Dense keeps to one line, for more rows.

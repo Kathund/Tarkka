@@ -26,6 +26,7 @@ pub struct Problem {
     ways: Vec<Way>,
     note: Option<SharedString>,
     narrow: bool,
+    in_panel: bool,
 }
 
 enum Why {
@@ -46,6 +47,7 @@ impl Problem {
             ways: Vec::new(),
             note: None,
             narrow: false,
+            in_panel: false,
         }
     }
 
@@ -86,9 +88,15 @@ impl Problem {
         self
     }
 
-    /// For a panel, or a window where a word hardly fits.
+    /// For a window where a word hardly fits.
     pub fn narrow(mut self, narrow: bool) -> Self {
         self.narrow = narrow;
+        self
+    }
+
+    /// Draws a card's ways narrow, for a side panel. A notice has room enough there.
+    pub fn in_panel(mut self) -> Self {
+        self.in_panel = true;
         self
     }
 }
@@ -279,7 +287,10 @@ impl Command {
                     .min_w_0()
                     .px_1p5()
                     .text_color(colors.text)
-                    .child(self.text),
+                    .flex()
+                    .flex_wrap()
+                    // Text of its own could break inside a flag, after its dashes.
+                    .children(self.text.split_inclusive(' ').map(str::to_owned)),
             )
             .child(buttons)
     }
@@ -338,6 +349,7 @@ impl RenderOnce for Problem {
             let line = line.children(self.retry);
             return problem.gap_1().child(line).children(why);
         }
+        let narrow = self.narrow || self.in_panel;
         let retry = self.retry.map(|retry| {
             div()
                 .flex_none()
@@ -350,7 +362,7 @@ impl RenderOnce for Problem {
             .flex_wrap()
             .items_start()
             .gap_x_2()
-            .when_else(self.narrow, |top| top.p_2p5(), |top| top.px_4().py_3())
+            .when_else(narrow, |top| top.p_2p5(), |top| top.px_4().py_3())
             .child(
                 div()
                     .flex_grow(1.)
@@ -362,8 +374,7 @@ impl RenderOnce for Problem {
             .children(retry);
         let id = self.id;
         let ways = self.ways.into_iter().enumerate();
-        let ways =
-            ways.map(|(at, way)| way.draw(child_id(&id, format!("way-{at}")), self.narrow, cx));
+        let ways = ways.map(|(at, way)| way.draw(child_id(&id, format!("way-{at}")), narrow, cx));
         let card = div()
             .group(CARD)
             .rounded(density.radius_lg)

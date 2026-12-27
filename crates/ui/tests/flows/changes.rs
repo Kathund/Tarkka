@@ -9,7 +9,7 @@ use model::{
     fixtures::{self, FailingRead, FakeGit, HARBOR, TARKKA, TARKKA_ROOT},
 };
 
-use crate::driver::{App, Key, Window};
+use crate::driver::{App, Area, Key, Window};
 
 /// How many steps the page of the tarkka sample's uncommitted changes has.
 const CHANGES: usize = 11;
@@ -134,6 +134,18 @@ fn try_again_reads_the_changes_a_failed_read_left_out(cx: &mut TestAppContext) {
     window.click("icon-button:Try again");
     assert!(window.shows("ring:stage-all"));
     assert!(window.shows_page_at("palette.rs"), "the changes don't show");
+}
+
+#[gpui::test]
+fn a_fix_for_git_runs_in_a_terminal_and_the_changes_are_read_again(cx: &mut TestAppContext) {
+    let mut app = App::on_git(FakeGit::failing(FailingRead::NoGit), cx).with_shell();
+    let mut window = app.open_changes(TARKKA);
+    app.outside_tarkka(|git| git.fail(None));
+    assert!(!window.shows("ring:stage-all"), "it was read unasked");
+
+    window.click("icon-button:Run in terminal");
+    assert!(window.focus_is_in(Area::Terminal));
+    assert!(window.shows("ring:stage-all"));
 }
 
 /// A read already loading answers for the window too, so the window starts none of its own.

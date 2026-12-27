@@ -8,11 +8,11 @@ use std::{
 };
 
 use anyhow::{Error, Result};
-use gpui::{App, AppContext, AsyncApp, Context, Entity, Global, SharedString, Task, WeakEntity};
+use gpui::{App, AppContext, AsyncApp, Context, Entity, Global, Task, WeakEntity};
 
 use crate::{
     Backend, Failure, ForgeBackend, ForgeProblem, ForgePullRequest, ForgeRepository, NextPart,
-    Origin, PullRequest, PullRequestPart, PullRequests,
+    Origin, PullRequest, PullRequestPart, PullRequests, ReadError,
 };
 
 /// How long a list goes for each part it took to read, before it's old enough to read again
@@ -101,15 +101,14 @@ pub enum Unread {
     /// No forge Tarkka knows has the repository.
     NotOnForge,
     Problem(ForgeProblem),
-    /// Any other failure, worded as its notice is.
-    Failed(SharedString),
+    Failed(ReadError),
 }
 
 impl From<Error> for Unread {
     fn from(error: Error) -> Self {
         match error.downcast() {
             Ok(problem) => Self::Problem(problem),
-            Err(error) => Self::Failed(format!("{error:#}").into()),
+            Err(error) => Self::Failed((&error).into()),
         }
     }
 }

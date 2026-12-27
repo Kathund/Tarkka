@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 
 use gpui::{App, AppContext as _, Context, Entity, SharedString, Task, Window};
-use model::{ConflictDocuments, ConflictedFile, Document, FileKey, Load, Opened, Source};
+use model::{
+    ConflictDocuments, ConflictedFile, Document, FileKey, Load, Opened, ReadError, Source,
+};
 
 use super::{ConflictScreen, binary_file::BinaryFile, text_file::TextFile};
 use crate::project::shown_worktree::ShownWorktree;
@@ -18,7 +20,7 @@ pub(super) enum Contents {
     /// It waits for its turn to be read.
     Unread,
     Reading,
-    Failed(SharedString),
+    Failed(ReadError),
     Text(TextFile),
     Binary(Box<BinaryFile>),
 }
@@ -40,7 +42,7 @@ pub(super) enum Left {
 
 /// What reading a file gave.
 pub(super) enum Read {
-    Failed(SharedString),
+    Failed(ReadError),
     /// Without its sides when Git couldn't give them.
     Text(Entity<Document>, Option<ConflictDocuments>),
     Binary(Box<BinaryFile>),

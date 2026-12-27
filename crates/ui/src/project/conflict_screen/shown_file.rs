@@ -5,17 +5,16 @@ use std::{path::Path, time::Duration};
 
 use components::{
     Animate as _, Breadcrumb, Button, ButtonStyle, ConfirmButton, ConfirmState, IconName,
-    PanelMessage, Problem,
+    PanelMessage,
 };
 use gpui::{Animation, AnyElement, Context, SharedString, Window, div, ease_out_quint, prelude::*};
-use model::Desktop;
 use theme::{ActiveTheme, ColorRole, Dp, Typeset, dp};
 
 use super::{
     ConflictScreen,
     file::{ConflictFile, Contents, Left},
 };
-use crate::{editor::ConflictStep, project::wording::Wording, view_callback};
+use crate::{editor::ConflictStep, project::wording::Wording, read_error, view_callback};
 
 /// How far a file's panes come in from on a step to another file, and how long they take.
 const TURN: Dp = dp(28.);
@@ -163,14 +162,16 @@ impl ConflictScreen {
             Contents::Unread | Contents::Reading => div().into_any_element(),
             Contents::Failed(why) => {
                 let title = format!("Couldn't open {}", file.label(&self.round.files));
-                let problem = Problem::new("conflict-file-problem", title)
-                    .error(Desktop::global(cx).shown_in(why))
-                    .on_retry(view_callback(cx, |this: &mut Self, window, cx| {
+                let id = "conflict-file-problem";
+                let problem = read_error::problem(id, title, why, cx).on_retry(view_callback(
+                    cx,
+                    |this: &mut Self, window, cx| {
                         let shown = this.round.shown;
                         this.round.files[shown].contents = Contents::Unread;
                         this.show_file(shown, cx);
                         this.read_files(window, cx);
-                    }));
+                    },
+                ));
                 PanelMessage::problem("conflict-file-message", problem).into_any_element()
             }
             Contents::Binary(binary) => self.binary_panes(file, binary, window, cx),

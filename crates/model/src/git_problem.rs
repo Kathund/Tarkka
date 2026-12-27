@@ -2,7 +2,7 @@
 
 use std::{fmt, path::PathBuf};
 
-use crate::{Detail, Fix, Notice, Origin, Severity};
+use crate::{Detail, Fix, FixStep, Notice, Origin, Severity};
 
 /// A Git release, compared by its numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -125,43 +125,92 @@ impl GitProblem {
     /// The next steps on `platform`, from git-scm.com's install pages.
     fn fixes(&self, platform: Platform) -> Vec<Fix> {
         let outdated = matches!(self, GitProblem::TooOld { .. });
-        let fix = |how: &'static str, lines: &[&'static str]| Fix {
+        let fix = |name: &'static str, about: &'static str, how: &'static str, step| Fix {
+            name: name.into(),
+            about: about.into(),
             how: how.into(),
-            lines: lines.iter().map(|&line| line.into()).collect(),
+            step,
         };
+        let run = |commands: &[&'static str]| {
+            let commands = commands.iter().map(|&command| command.into());
+            Some(FixStep::Run(commands.collect()))
+        };
+        let open = |address: &'static str| Some(FixStep::Open(address.into()));
         match platform {
             Platform::MacOs => {
-                let homebrew = fix("With Homebrew, run:", &["brew install git"]);
+                let homebrew = fix(
+                    "Homebrew",
+                    "The newest Git, if you use Homebrew",
+                    "With Homebrew, run:",
+                    run(&["brew install git"]),
+                );
+                let tools = "Command Line Tools";
                 if outdated {
-                    let apple = fix("Or update Apple's command line tools.", &[]);
+                    let apple = fix(
+                        tools,
+                        "Apple's own Git. Update them in System Settings.",
+                        "Or update Apple's command line tools.",
+                        None,
+                    );
                     vec![homebrew, apple]
                 } else {
-                    let apple = fix("For Apple's Git, run:", &["xcode-select --install"]);
+                    let apple = fix(
+                        tools,
+                        "Apple's own Git, with nothing to install first",
+                        "For Apple's Git, run:",
+                        run(&["xcode-select --install"]),
+                    );
                     vec![apple, homebrew]
                 }
             }
             Platform::Windows => vec![
                 if outdated {
-                    fix("Run:", &["git update-git-for-windows"])
+                    fix(
+                        "Git for Windows",
+                        "Updates the one you have",
+                        "Run:",
+                        run(&["git update-git-for-windows"]),
+                    )
                 } else {
-                    let winget = "winget install --id Git.Git -e --source winget";
-                    fix("Run:", &[winget])
+                    fix(
+                        "WinGet",
+                        "Comes with Windows",
+                        "Run:",
+                        run(&["winget install --id Git.Git -e --source winget"]),
+                    )
                 },
-                fix("Or download it from:", &["git-scm.com/install/windows"]),
+                fix(
+                    "Installer",
+                    "Lets you choose what's installed",
+                    "Or download it from:",
+                    open("git-scm.com/install/windows"),
+                ),
             ],
             Platform::Linux => vec![
                 if outdated {
                     fix(
+                        "Ubuntu",
+                        "Adds Git's own packages, since Ubuntu's can be older",
                         "On Ubuntu, run:",
-                        &[
+                        run(&[
                             "sudo add-apt-repository ppa:git-core/ppa",
                             "sudo apt update && sudo apt install git",
-                        ],
+                        ]),
                     )
                 } else {
-                    fix("On Ubuntu, run:", &["sudo apt install git"])
+                    fix(
+                        "Ubuntu",
+                        "From Ubuntu's own packages",
+                        "On Ubuntu, run:",
+                        run(&["sudo apt install git"]),
+                    )
                 },
-                fix("For other systems, see:", &["git-scm.com/install/linux"]),
+                fix(
+                    "Other systems",
+                    "The command for each one",
+                    "For other systems, see:",
+                    open("git-scm.com/install/linux"),
+                ),
             ],
         }
     }

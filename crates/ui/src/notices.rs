@@ -44,7 +44,7 @@ pub(crate) fn tooltip(notice: &Notice, cx: &App) -> Tooltip {
 }
 
 fn fixes(detail: &Detail) -> impl Iterator<Item = Fix> {
-    (detail.fixes.iter()).map(|fix| Fix::new(fix.how.clone(), fix.lines.clone()))
+    (detail.fixes.iter()).map(|fix| Fix::new(fix.how.clone(), fix.lines().to_vec()))
 }
 
 pub(crate) static CATEGORY: Category = Category::new("Notices", "Toasts and the badge");

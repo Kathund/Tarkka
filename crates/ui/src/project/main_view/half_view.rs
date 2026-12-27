@@ -3,11 +3,9 @@
 
 use std::{collections::HashMap, path::Path};
 
-use components::{
-    Breadcrumb, DiffStat, Icon, IconName, PanelMessage, Problem, SegmentedControl, TabBar,
-};
+use components::{Breadcrumb, DiffStat, Icon, IconName, PanelMessage, SegmentedControl, TabBar};
 use gpui::{AnyElement, App, Context, SharedString, div, prelude::*};
-use model::{Desktop, FileChange, FileKey, Load, Opened, Source, short_sha};
+use model::{FileChange, FileKey, Load, Opened, Source, short_sha};
 use strum::VariantArray;
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
@@ -18,7 +16,7 @@ use super::{
     tabs::{FileTab, Tab, TabId},
 };
 use crate::project::tab_options::{PATH_ROW, SHIFT_CLOSES, TABS, TabsMode};
-use crate::{editor::Mode, file_icon::file_icon, view_callback, view_callback_with};
+use crate::{editor::Mode, file_icon::file_icon, read_error, view_callback, view_callback_with};
 
 impl MainView {
     pub(in crate::project) fn render_main_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -212,11 +210,9 @@ impl MainView {
             Some(Load::Failed(why)) => {
                 let title = format!("Couldn't open {}", file.name());
                 let key = key.clone();
-                let problem = Problem::new("file-problem", title)
-                    .error(Desktop::global(cx).shown_in(why))
-                    .on_retry(view_callback(cx, move |this: &mut Self, _, cx| {
-                        this.open(key.clone(), cx)
-                    }));
+                let retry =
+                    view_callback(cx, move |this: &mut Self, _, cx| this.open(key.clone(), cx));
+                let problem = read_error::problem("file-problem", title, why, cx).on_retry(retry);
                 PanelMessage::problem("file-message", problem).into_any_element()
             }
             _ => half.editor.clone().into_any_element(),

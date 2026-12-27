@@ -2,14 +2,16 @@
 
 use std::collections::BTreeSet;
 
-use components::{Button, ButtonStyle, IconName, Part, RemarkCard, ReviewMark, Said, height_at};
+use components::{Button, ButtonStyle, IconName, Part, RemarkCard, Said, height_at};
 use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
 use markdown::Document;
-use model::{FullPullRequest, Remark, ReviewThread, Verdict};
+use model::{FullPullRequest, Remark, ReviewThread};
 use theme::{ActiveTheme, Typeset, dp};
 
 use super::{ReadingView, geometry::Geometry, loading::Loading, measure::Measured};
-use crate::{age::age_or_now, view_callback, view_callback_with, written::Written};
+use crate::{
+    age::age_or_now, review_mark::mark, view_callback, view_callback_with, written::Written,
+};
 
 pub(super) struct Conversation {
     /// Oldest first.
@@ -79,15 +81,6 @@ fn threads_with(person: &str, threads: &[ReviewThread]) -> usize {
         !thread.resolved && comments.any(|comment| comment.author == person)
     };
     threads.iter().filter(is_in).count()
-}
-
-pub(super) fn mark(verdict: Verdict) -> ReviewMark {
-    match verdict {
-        Verdict::Approved => ReviewMark::Approved,
-        Verdict::ChangesRequested => ReviewMark::ChangesRequested,
-        Verdict::Commented => ReviewMark::Commented,
-        Verdict::Dismissed => ReviewMark::Dismissed,
-    }
 }
 
 impl ReadingView {

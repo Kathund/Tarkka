@@ -45,7 +45,7 @@ use std::{
 use components::{SmoothScroll, draw_again};
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels,
-    Subscription, Task, WeakEntity, Window, actions, canvas, div, prelude::*,
+    SharedString, Subscription, Task, WeakEntity, Window, actions, canvas, div, prelude::*,
 };
 use model::{Document, Projects, ReviewThread, Source, SyntaxViewport, list_order};
 use theme::ActiveTheme;
@@ -156,6 +156,8 @@ pub(crate) enum ReadingEvent {
     Moved,
     /// A file's lines came on screen.
     Shown(Entity<Document>),
+    /// Goes back to the place the page was opened from.
+    Left,
 }
 
 pub(crate) struct ReadingView {
@@ -171,6 +173,8 @@ pub(crate) struct ReadingView {
     retry: Retry,
     /// What the view is in lists the files beside it, so it has no list of its own.
     listed_beside: bool,
+    /// The place it was opened from, to go back to.
+    came_from: Option<SharedString>,
     files: Vec<PageFile>,
     list: FilesList,
     lines: Lines,
@@ -248,6 +252,7 @@ impl ReadingView {
             incoming: None,
             retry: Retry::default(),
             listed_beside: false,
+            came_from: None,
             list: FilesList::new(paths, cx),
             files,
             lines: Lines::default(),
@@ -298,6 +303,14 @@ impl ReadingView {
     pub fn listed_beside(mut self) -> Self {
         self.listed_beside = true;
         self
+    }
+
+    /// Offers a way back to `place`, which sends [`ReadingEvent::Left`].
+    pub fn came_from(&mut self, place: SharedString, cx: &mut Context<Self>) {
+        if self.came_from.as_ref() != Some(&place) {
+            self.came_from = Some(place);
+            cx.notify();
+        }
     }
 
     /// `None` for a pull request until Git has said what it changes.
@@ -357,8 +370,18 @@ impl ReadingView {
         window.focus(&self.find.focus_handle(cx), cx);
     }
 
+    /// Whether [`Self::dismiss`] has something to close before it leaves the page.
+    fn has_something_open(&self, window: &Window, cx: &App) -> bool {
+        self.keys_open
+            || self.find.focus_handle(cx).is_focused(window)
+            || self.comment_list.is_open()
+            || self.writing.is_some()
+            || self.is_finding(cx)
+    }
+
     /// Closes one thing at a time. The keys go first, then the search while its field has focus,
-    /// then the comments, then what's being written, then what a search left in the list.
+    /// then the comments, then what's being written, then what a search left in the list, and then
+    /// the page if there's a place to go back to.
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         let finding = self.find.focus_handle(cx).is_focused(window);
         if self.keys_open {
@@ -372,6 +395,8 @@ impl ReadingView {
             self.cancel_writing(window, cx);
         } else if self.is_finding(cx) {
             self.stop_finding(cx);
+        } else if self.came_from.is_some() {
+            cx.emit(ReadingEvent::Left);
         } else {
             cx.propagate();
         }
@@ -406,7 +431,7 @@ impl Render for ReadingView {
         self.track(window, cx);
         self.follow_writing(window, cx);
         self.keep_pick_in_view(window, cx);
-        let title = self.title_row(cx);
+        let title = self.title_row(window, cx);
         let content = match self.instead_of_page(window, cx) {
             Some(instead) => instead,
             None => self.files_and_page(window, cx),

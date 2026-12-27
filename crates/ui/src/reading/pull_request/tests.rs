@@ -1,4 +1,4 @@
-use std::{cell::Cell, sync::Arc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui::{
     AppContext as _, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
@@ -356,4 +356,34 @@ fn choosing_a_comment_on_a_whole_file_goes_to_the_file(cx: &mut TestAppContext) 
     assert_eq!(reading(&view, cx), Some(file));
     let header = view.read_with(cx, |view, _| view.geometry.top(view.lines.header(file)));
     assert_eq!(scrolled(&view, cx), header);
+}
+
+#[gpui::test]
+fn escape_closes_whatever_is_open_before_it_leaves_the_page(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    let left = Rc::new(Cell::new(0));
+    let noted = left.clone();
+    cx.update(|window, cx| {
+        let note = move |_, event: &ReadingEvent, _: &mut App| {
+            let more = usize::from(matches!(event, ReadingEvent::Left));
+            noted.set(noted.get() + more);
+        };
+        cx.subscribe(&view, note).detach();
+        view.update(cx, |view, cx| {
+            view.came_from("All open".into(), cx);
+            window.focus(&view.focus_handle, cx);
+        });
+    });
+    let comments = cx.debug_bounds("button:Comments 9").unwrap();
+    click(cx, comments.center());
+    press(cx, "space");
+    press(cx, "?");
+    press(cx, "secondary-p");
+    cx.simulate_input("boat");
+    for open in ["the keys", "the search", "the comments"] {
+        press(cx, "escape");
+        assert_eq!(left.get(), 0, "it left instead of closing {open}");
+    }
+    press(cx, "escape");
+    assert_eq!(left.get(), 1);
 }

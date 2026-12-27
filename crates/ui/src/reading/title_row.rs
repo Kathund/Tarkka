@@ -1,11 +1,12 @@
-//! The row over the page: what's being read, and the way to every comment.
+//! The row over the page: the way back to where it was opened from, what's being read, and the way
+//! to every comment.
 
-use components::{Button, FadeText};
-use gpui::{Context, IntoElement, div, prelude::*};
+use components::{BackButton, Button, FadeText};
+use gpui::{Context, IntoElement, Window, div, prelude::*};
 use theme::{ActiveTheme, Typeset, dp};
 
-use super::ReadingView;
-use crate::view_callback;
+use super::{Dismiss, ReadingEvent, ReadingView};
+use crate::{shortcut::shortcut, view_callback};
 
 impl ReadingView {
     /// Only the number while the overview is read, which has the rest.
@@ -16,7 +17,11 @@ impl ReadingView {
         }
     }
 
-    pub(super) fn title_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn title_row(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let colors = &cx.theme().colors;
         let density = cx.density();
         let about = (!self.files.is_empty() || self.waiting() > 0).then(|| {
@@ -27,16 +32,29 @@ impl ReadingView {
                 "about-arriving",
             )
         });
+        let back = self.came_from.clone().map(|place| {
+            let closed = self.has_something_open(window, cx);
+            BackButton::new("way-back", place)
+                .keys(shortcut(&Dismiss, cx), closed)
+                .on_click(view_callback(cx, |_: &mut Self, _, cx| {
+                    cx.emit(ReadingEvent::Left)
+                }))
+        });
         div()
             .flex()
             .flex_none()
             .items_center()
             .gap_3()
             .h(density.row_height + dp(10.))
-            .pl(density.row_padding)
+            .map(|row| match back.is_some() {
+                true => row.pl(dp(6.)).border_b_1(),
+                false => row.pl(density.row_padding),
+            })
+            .border_color(colors.border_subtle)
             .pr_2()
             .typeset(density.body)
             .text_color(colors.text_muted)
+            .children(back)
             .child(
                 div()
                     .min_w_0()

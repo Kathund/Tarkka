@@ -7,9 +7,10 @@ use gpui::{AnyElement, App, Context, Div, ElementId, SharedString, div, prelude:
 use model::{Check, CheckState, Checks, FullPullRequest, PullRequest};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
-use super::{ReadingView, conversation::mark};
+use super::ReadingView;
 use crate::{
     age::{age, took},
+    review_mark::mark,
     view_callback,
 };
 

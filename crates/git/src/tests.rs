@@ -1518,6 +1518,16 @@ fn a_pull_request_reads_as_it_was_listed_after_a_force_push() {
     assert_eq!(read.unwrap().files.len(), 4);
 }
 
+#[test]
+fn a_failed_download_leads_with_what_git_said() {
+    let (repo, commits) = with_pull_request();
+    let remote = repo.dir.path().join("remote.git");
+    fs::rename(&remote, remote.with_extension("gone")).unwrap();
+    let read = GitCli::from_env().pull_request_changes(&repo.path(), Trust::Trusted, &commits);
+    let error = format!("{:#}", read.unwrap_err());
+    assert!(error.starts_with("fatal:"), "{error}");
+}
+
 /// Leaves `repo` as the sample dotfiles are on their work-setup branch, with `commits` that main,
 /// its upstream, lacks.
 fn on_work_setup(repo: &Repo, commits: &[model::fixtures::BranchCommit]) {

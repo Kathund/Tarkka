@@ -45,7 +45,7 @@ impl FakeGit {
         if !found.as_ref().is_some_and(|it| it.downloaded) {
             trust.allow_write()?;
             self.reach_remote(RemoteCall::PullRequest);
-            self.refuse_write(RefusedWrite::Fetch, worktree)?;
+            self.refuse_write(RefusedWrite::PullRequest, worktree)?;
         }
         let Some(offered) = found else {
             bail!("couldn't find remote ref {}", commits.head_ref);

@@ -1,9 +1,12 @@
 //! Downloads a pull request's commits without changing any ref, and lists what it changes.
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use model::{Comparison, PullRequestCommits, Source, remote_key, short_sha};
 
-use crate::{command::Runner, parse};
+use crate::{
+    command::{GitFailed, Runner},
+    parse,
+};
 
 /// Everything here keeps the fetch to its objects. Without a ref or `FETCH_HEAD` to write it takes
 /// no lock another fetch needs, so it can run beside one.
@@ -35,7 +38,10 @@ fn has(cli: &Runner<'_>, sha: &str) -> Result<bool> {
 /// Downloads whichever of `commits` the repository lacks.
 pub(crate) fn fetch(cli: &Runner<'_>, commits: &PullRequestCommits) -> Result<()> {
     let remote = remote_at(cli, &commits.remote)?;
-    let download = |wanted: &[&str]| cli.git(&[FETCH, &["--", &remote], wanted].concat());
+    let download = |wanted: &[&str]| {
+        let downloaded = cli.git(&[FETCH, &["--", &remote], wanted].concat());
+        downloaded.map_err(without_command)
+    };
     let head = (!has(cli, &commits.head)?).then_some(commits.head_ref.as_str());
     let base = (!has(cli, &commits.base)?).then_some(commits.base.as_str());
     let wanted: Vec<_> = head.into_iter().chain(base).collect();
@@ -49,6 +55,14 @@ pub(crate) fn fetch(cli: &Runner<'_>, commits: &PullRequestCommits) -> Result<()
         })?;
     }
     Ok(())
+}
+
+/// Only what Git said about `error`. The options in [`FETCH`] would push it out of sight.
+fn without_command(error: anyhow::Error) -> anyhow::Error {
+    match error.downcast_ref::<GitFailed>() {
+        Some(failed) if !failed.reason.is_empty() => anyhow!(failed.reason.clone()),
+        _ => error,
+    }
 }
 
 /// The name of the remote whose address is `key`, as [`remote_key`] writes it. Git fetches from a

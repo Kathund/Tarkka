@@ -3,9 +3,11 @@
 //! names.
 
 use std::{
+    error::Error,
     ffi::{OsStr, OsString},
+    fmt,
     io::{self, Read, Write as _},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     thread,
     time::{Duration, Instant},
@@ -215,6 +217,24 @@ impl<'a> Runner<'a> {
     }
 }
 
+/// A command Git ran and gave up on.
+#[derive(Debug)]
+pub(crate) struct GitFailed {
+    args: String,
+    dir: PathBuf,
+    /// What Git printed about it, which is nothing when it was killed.
+    pub(crate) reason: String,
+}
+
+impl fmt::Display for GitFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { args, dir, reason } = self;
+        write!(f, "`git {args}` failed in {}: {reason}", dir.display())
+    }
+}
+
+impl Error for GitFailed {}
+
 fn finish(
     mut child: Child,
     dir: &Path,
@@ -248,12 +268,11 @@ fn finish(
         );
     };
     if !output.status.success() {
-        bail!(
-            "`git {}` failed in {}: {}",
-            args.join(" "),
-            dir.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        bail!(GitFailed {
+            args: args.join(" "),
+            dir: dir.to_path_buf(),
+            reason: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        });
     }
     // Checked after Git's own error, which says more when Git stopped reading early.
     written.context("couldn't write to `git`")?;

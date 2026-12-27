@@ -107,6 +107,8 @@ pub enum RemoteCall {
 pub enum RefusedWrite {
     /// As when the remote wants a password Git may not ask for.
     Fetch,
+    /// Downloading a pull request's commits, for the same reason.
+    PullRequest,
     Push,
     Stash,
     /// Keeping a trust key, as on a read-only mount.
@@ -297,6 +299,9 @@ impl FakeGit {
             RefusedWrite::Fetch => bail!(
                 "`git fetch --quiet` failed in {worktree}: fatal: could not read Username for \
                  'https://github.com': terminal prompts disabled"
+            ),
+            RefusedWrite::PullRequest => bail!(
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
             ),
             RefusedWrite::Push => {
                 bail!("`git push --quiet` failed in {worktree}: ! [rejected] (fetch first)")

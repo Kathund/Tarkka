@@ -1,19 +1,8 @@
-use std::rc::Rc;
-
 use gpui::{App, Window, div, prelude::*};
-use markdown::Document;
 use theme::{Dp, dp};
 
 use super::CommentCard;
-use crate::{Part, Said};
-
-/// Comments by the people named, as they wrote them.
-pub(crate) fn said(comments: &[(&'static str, &str)]) -> Vec<Said> {
-    let said = comments
-        .iter()
-        .map(|&(author, text)| Said::new(author, Rc::new(Document::comment(text))));
-    said.collect()
-}
+use crate::{Part, Said, thread::said};
 
 const THREAD: [(&str, &str); 3] = [
     (
@@ -96,7 +85,9 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                         ),
                         (
                             "The same, closed",
-                            sample("on-file-closed", aged(), |card| card.on_file(true)),
+                            sample("on-file-closed", said(&THREAD[1..]), |card| {
+                                card.on_file(true)
+                            }),
                         ),
                     ],
                 )

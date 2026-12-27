@@ -1,0 +1,253 @@
+//! What people said to each other about one thing: the start of it on one line, or all of it once
+//! it's open. What it's drawn in decides where it goes and what's around it.
+
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, Div, ElementId, Pixels, Window, div, prelude::*};
+use theme::{ActiveTheme, ColorRole, Dp, dp};
+
+use crate::{
+    Avatar, Callback, Icon, Part, Said, child_id,
+    comment_text::{BESIDE, SaidInFull, after_name, replies},
+    natural_width,
+};
+
+/// Under what goes below everything that was said.
+const BELOW: Dp = dp(8.);
+
+#[derive(IntoElement)]
+pub struct Thread {
+    id: ElementId,
+    said: Vec<Said>,
+    width: Pixels,
+    spacing: Spacing,
+    open: bool,
+    named: bool,
+    behind: ColorRole,
+    before: Option<AnyElement>,
+    mark: Option<(Icon, &'static str)>,
+    end: Option<AnyElement>,
+    actions: Option<Actions>,
+    under: Option<AnyElement>,
+    on_turn: Option<Callback<(usize, Part)>>,
+}
+
+/// Draws them, which happens twice where they have to be measured first.
+type Actions = Rc<dyn Fn(&App) -> AnyElement>;
+
+/// The space around what was said.
+#[derive(Clone, Copy)]
+pub(crate) struct Spacing {
+    pub left: Dp,
+    pub right: Dp,
+    /// Over and under the one line of a closed one.
+    pub line: Dp,
+    /// Between the text on that line and what's after it.
+    pub after_text: Dp,
+}
+
+impl Thread {
+    /// A comment and the replies to it, in a space `width` wide.
+    pub fn new(
+        id: impl Into<ElementId>,
+        said: impl IntoIterator<Item = Said>,
+        width: Pixels,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            said: said.into_iter().collect(),
+            width,
+            spacing: ThreadCard::SPACING,
+            open: false,
+            named: true,
+            behind: |colors| colors.surface_app,
+            before: None,
+            mark: None,
+            end: None,
+            actions: None,
+            under: None,
+            on_turn: None,
+        }
+    }
+
+    pub fn open(mut self, open: bool) -> Self {
+        self.open = open;
+        self
+    }
+
+    /// Says after the first name what they did, or where.
+    pub fn mark(mut self, icon: Icon, words: &'static str) -> Self {
+        self.mark = Some((icon, words));
+        self
+    }
+
+    /// Goes under everything that was said, in line with it, once it's open.
+    pub fn under(mut self, under: impl IntoElement) -> Self {
+        self.under = Some(under.into_any_element());
+        self
+    }
+
+    /// Called with a part of one of the comments that was clicked, and which comment it's in.
+    pub fn on_turn(
+        mut self,
+        handler: impl Fn((usize, Part), &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_turn = Some(Rc::new(handler));
+        self
+    }
+
+    pub(crate) fn width(mut self, width: Pixels) -> Self {
+        self.width = width;
+        self
+    }
+
+    pub(crate) fn spacing(mut self, spacing: Spacing) -> Self {
+        self.spacing = spacing;
+        self
+    }
+
+    /// Whether its one line starts with who said it.
+    pub(crate) fn named(mut self, named: bool) -> Self {
+        self.named = named;
+        self
+    }
+
+    /// The color behind a closed one, which its text fades into.
+    pub(crate) fn behind(mut self, behind: ColorRole) -> Self {
+        self.behind = behind;
+        self
+    }
+
+    /// Goes left of the first line, in the padding.
+    pub(crate) fn before(mut self, before: impl IntoElement) -> Self {
+        self.before = Some(before.into_any_element());
+        self
+    }
+
+    /// Goes at the right of the first line.
+    pub(crate) fn end(mut self, end: impl IntoElement) -> Self {
+        self.end = Some(end.into_any_element());
+        self
+    }
+
+    /// What can be done with an open one, at the right of the first name, or under everything where
+    /// there's no room for it there.
+    pub(crate) fn actions<E: IntoElement>(mut self, actions: impl Fn(&App) -> E + 'static) -> Self {
+        self.actions = Some(Rc::new(move |cx| actions(cx).into_any_element()));
+        self
+    }
+
+    fn fits_beside_name(&self, actions: AnyElement, window: &mut Window, cx: &mut App) -> bool {
+        let name = self.said.first().map(|said| said.titled(cx));
+        let line = div().flex().gap_2().children(name).child(actions);
+        let padding = (self.spacing.left + self.spacing.right).to_pixels(window.rem_size());
+        natural_width(line, window, cx) <= self.width - padding
+    }
+
+    fn on_one_line(self, cx: &App) -> Div {
+        let Spacing {
+            left,
+            right,
+            line,
+            after_text,
+        } = self.spacing;
+        let brief = self.said.first().map(|said| {
+            let id = child_id(&self.id, "brief");
+            said.brief(id, self.named, self.behind, cx)
+        });
+        let mark = self.mark.map(|(icon, words)| after_name(icon, words, cx));
+        let age = self.said.first().and_then(|said| said.aged(cx));
+        let after: Vec<_> = [mark, replies(&self.said, cx), age]
+            .into_iter()
+            .flatten()
+            .map(IntoElement::into_any_element)
+            .chain(self.end)
+            .collect();
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(after_text)
+            .pl(left)
+            .pr(right)
+            .py(line)
+            .children(self.before.map(|before| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(line)
+                    .flex()
+                    .items_center()
+                    .h(cx.density().body.line_height)
+                    .child(before)
+            }))
+            .children(brief)
+            .when(!after.is_empty(), |line| {
+                line.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_3()
+                        .children(after),
+                )
+            })
+    }
+
+    fn in_full(self, window: &mut Window, cx: &mut App) -> Div {
+        let actions = self.actions.clone();
+        let fits = actions.is_none_or(|it| self.fits_beside_name(it(cx), window, cx));
+        let Spacing { left, right, .. } = self.spacing;
+        let actions = self.actions.map(|actions| actions(cx));
+        let (beside, below) = match fits {
+            true => (actions, None),
+            false => (None, actions),
+        };
+        // These go with the first comment only.
+        let mut before = self.before;
+        let mut mark =
+            (self.mark).map(|(icon, words)| after_name(icon, words, cx).into_any_element());
+        let mut end = self.end.into_iter().chain(beside).collect::<Vec<_>>();
+        let said = self.said.into_iter().enumerate();
+        let said = said.map(|(index, said)| {
+            let id = child_id(&self.id, index.to_string());
+            SaidInFull::new(id, said, self.width, (left, right))
+                .when(index % 2 == 1, SaidInFull::stripe)
+                .before(before.take())
+                .beside(mark.take())
+                .after(std::mem::take(&mut end))
+                .on_turn(turns(&self.on_turn, index))
+        });
+        let under = |left| div().flex().pl(left).pr(right).pb(BELOW);
+        div()
+            .children(said)
+            .children(below.map(|actions| under(left).child(actions)))
+            .children((self.under).map(|it| under(left + Avatar::SIZE + BESIDE).child(it)))
+    }
+}
+
+/// The handler for the comment at `index`.
+fn turns(handler: &Option<Callback<(usize, Part)>>, index: usize) -> Option<Callback<Part>> {
+    let handler = handler.clone()?;
+    Some(Rc::new(move |part, window, cx| {
+        handler((index, part), window, cx)
+    }))
+}
+
+impl RenderOnce for Thread {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        match self.open {
+            true => self.in_full(window, cx),
+            false => self.on_one_line(cx),
+        }
+    }
+}
+
+mod card;
+pub use card::ThreadCard;
+pub(crate) use card::edge;
+
+#[cfg(feature = "mocks")]
+mod mocks;
+#[cfg(feature = "mocks")]
+pub(crate) use mocks::{mocks, said};

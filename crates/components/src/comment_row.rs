@@ -1,34 +1,34 @@
 //! A comment's row in the list of them, which opens to all that was said.
 
-use std::rc::Rc;
-
 use gpui::{AnyElement, App, ElementId, Pixels, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, ColorRole, Dp, Typeset, dp};
 
 use crate::{
-    Callback, Checkbox, OnClick as _, Part, Said, callback, child_id,
-    comment_card::{edge, turns},
-    comment_text::{SaidInFull, replies},
+    Callback, Checkbox, OnClick as _, Part, Said, Thread, callback, child_id,
     hover::{TracksHover as _, hover_state},
+    thread::{Spacing, edge},
 };
 
-/// Between the tick and what was said.
+/// Between the tick, what was said and what's after it.
 const GAP: Dp = dp(10.);
 const PADDING: Dp = dp(18.);
+const SPACING: Spacing = Spacing {
+    left: dp(PADDING.0 + Checkbox::SIZE.0 + GAP.0),
+    right: PADDING,
+    line: dp(8.),
+    after_text: GAP,
+};
 
 #[derive(IntoElement)]
 pub struct CommentRow {
     id: ElementId,
-    said: Vec<Said>,
-    width: Pixels,
+    thread: Thread,
     place: SharedString,
-    named: bool,
     included: bool,
     stripe: bool,
     detail: Option<AnyElement>,
     on_click: Option<Callback<()>>,
     on_include: Option<Callback<()>>,
-    on_turn: Option<Callback<(usize, Part)>>,
 }
 
 impl CommentRow {
@@ -40,29 +40,27 @@ impl CommentRow {
         place: impl Into<SharedString>,
         width: Pixels,
     ) -> Self {
+        let id = id.into();
         Self {
-            id: id.into(),
-            said: said.into_iter().collect(),
-            width,
+            thread: Thread::new(id.clone(), said, width).spacing(SPACING),
+            id,
             place: place.into(),
-            named: true,
             included: true,
             stripe: false,
             detail: None,
             on_click: None,
             on_include: None,
-            on_turn: None,
         }
     }
 
     /// How wide what's under an open one is, in a list `width` wide.
     pub fn detail_width(width: Pixels, window: &Window) -> Pixels {
-        width - (PADDING * 2. + Checkbox::SIZE + GAP).to_pixels(window.rem_size())
+        width - (SPACING.left + SPACING.right).to_pixels(window.rem_size())
     }
 
     /// Whether its one line shows who said it, which a list of your own comments leaves out.
     pub fn named(mut self, named: bool) -> Self {
-        self.named = named;
+        self.thread = self.thread.named(named);
         self
     }
 
@@ -99,7 +97,7 @@ impl CommentRow {
         mut self,
         handler: impl Fn((usize, Part), &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_turn = Some(Rc::new(handler));
+        self.thread = self.thread.on_turn(handler);
         self
     }
 }
@@ -108,7 +106,6 @@ impl RenderOnce for CommentRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let hovered = hover_state(&self.id, window, cx);
         let colors = &cx.theme().colors;
-        let density = cx.density();
         let open = self.detail.is_some();
         // Known here, and not only to the row's style, since the text fades into it.
         let background: ColorRole = match (open, *hovered.read(cx), self.stripe) {
@@ -117,74 +114,26 @@ impl RenderOnce for CommentRow {
             (.., true) => |colors| colors.surface_panel,
             _ => |colors| colors.surface_app,
         };
-        let mut tick = Some(
-            Checkbox::new(child_id(&self.id, "include"), self.included)
-                .when_some(self.on_include, |tick, handler| {
-                    tick.on_click(move |window, cx| handler((), window, cx))
-                }),
-        );
+        let tick = Checkbox::new(child_id(&self.id, "include"), self.included)
+            .when_some(self.on_include, |tick, handler| {
+                tick.on_click(move |window, cx| handler((), window, cx))
+            });
         let place = div()
             .flex_none()
             .text_color(colors.text_muted)
             .child(self.place);
-        let rows: Vec<AnyElement> = match open {
-            true => {
-                let mut place = Some(place.into_any_element());
-                let said = self.said.into_iter().enumerate();
-                said.map(|(index, said)| {
-                    let id = child_id(&self.id, index.to_string());
-                    let left = PADDING + Checkbox::SIZE + GAP;
-                    let tick = tick.take().map(|tick| {
-                        // Centered on the line with the name.
-                        div().pl(PADDING).pt(dp(2.)).child(tick).into_any_element()
-                    });
-                    SaidInFull::new(id, said, self.width, (left, PADDING))
-                        .when(index % 2 == 1, SaidInFull::stripe)
-                        .before(tick)
-                        .after(place.take())
-                        .on_turn(turns(&self.on_turn, index))
-                        .into_any_element()
-                })
-                .collect()
-            }
-            false => {
-                let replies = replies(&self.said, cx);
-                let id = child_id(&self.id, "brief");
-                let brief = self
-                    .said
-                    .first()
-                    .map(|said| said.brief(id, self.named, background, cx));
-                let line = div()
-                    .flex()
-                    .gap(GAP)
-                    .px(PADDING)
-                    .py_2()
-                    .text_color(match self.included {
-                        true => colors.text,
-                        false => colors.text_faint,
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .w(Checkbox::SIZE)
-                            .h(density.body.line_height)
-                            .children(tick),
-                    )
-                    .children(brief)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .gap_3()
-                            .text_color(colors.text_muted)
-                            .children(replies)
-                            .child(place),
-                    );
-                vec![line.into_any_element()]
-            }
-        };
+        let thread = self
+            .thread
+            .open(open)
+            .behind(background)
+            .before(
+                div()
+                    .pl(PADDING)
+                    // Centered on the line with the name.
+                    .when(open, |tick| tick.pt(dp(2.)))
+                    .child(tick),
+            )
+            .end(place);
         div()
             .id(self.id)
             .debug_selector(move || match open {
@@ -193,7 +142,11 @@ impl RenderOnce for CommentRow {
             })
             .relative()
             .w_full()
-            .typeset(density.body)
+            .typeset(cx.density().body)
+            .text_color(match open || self.included {
+                true => colors.text,
+                false => colors.text_faint,
+            })
             .whitespace_nowrap()
             .bg(background(colors))
             .track_hover(hovered)
@@ -201,13 +154,11 @@ impl RenderOnce for CommentRow {
                 row.border_y_1().border_color(colors.border).pb_3()
             })
             .on_click_callback(self.on_click)
-            .children(rows)
-            .children(self.detail.map(|detail| {
-                div()
-                    .pl(PADDING + Checkbox::SIZE + GAP)
-                    .pr(PADDING)
-                    .child(detail)
-            }))
+            .child(thread)
+            .children(
+                self.detail
+                    .map(|detail| div().pl(SPACING.left).pr(SPACING.right).child(detail)),
+            )
             .when(open, |row| row.child(edge(cx)))
     }
 }

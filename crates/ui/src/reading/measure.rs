@@ -142,8 +142,8 @@ impl ReadingView {
             RowKind::Note(why) if why.blocks() => blocked,
             RowKind::Note(_) => line,
             RowKind::Comment(id) => {
-                let height = self.comments.get(*id).and_then(|comment| comment.height);
-                height.map_or(Pixels::ZERO, |(_, height)| height)
+                let comment = self.comments.get(*id);
+                comment.map_or(Pixels::ZERO, |comment| comment.state.height())
             }
             RowKind::Writing => (self.writing.as_ref()).map_or(Pixels::ZERO, Writing::height),
             RowKind::Code(editor::Row::Fold { .. }) => fold,

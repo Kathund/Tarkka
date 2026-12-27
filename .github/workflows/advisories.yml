@@ -4,7 +4,8 @@ name: Advisories
 # dependencies.
 on:
   # Advisories are published without anything changing here, so check master every day too. When a
-  # scheduled run fails, GitHub notifies whoever last changed the `cron` line.
+  # scheduled run fails, GitHub notifies whoever last changed the `cron` line. It doesn't mark the
+  # commit on master as failed, so anyone else has to look at this workflow's page.
   schedule:
     - cron: "17 13 * * *"
   pull_request:

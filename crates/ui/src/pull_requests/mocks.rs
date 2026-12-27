@@ -1,13 +1,14 @@
 //! The pull request list in the sample project's window, on invented pull requests.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use components::IconName;
 use gpui::{AnyView, App, AppContext, Context, Entity, Window};
 use mock::Mock;
 use model::{
-    ForgeProblem, PullRequestList, PullRequests, Unread,
-    fixtures::{TARKKA, as_of, just_read, pull_requests},
+    ForgeCli, ForgeProblem, PtyBackend, PullRequestList, PullRequests, Terminals, TokenSource,
+    Unread,
+    fixtures::{FakePty, TARKKA, as_of, just_read, pull_requests},
 };
 
 use theme::{DensityPreset, Theme};
@@ -182,6 +183,65 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let lost = list.stopped(Unread::Problem(ForgeProblem::Offline));
             with_filters(lost, |_, _, _| {}, window, cx)
         }),
+        mock_window::mock("pull_requests", "limited_with_a_list", |window, cx| {
+            let list = PullRequestList::read_whole(pull_requests::busy(), as_of());
+            with_filters(
+                list.stopped(limited(Some("vera"))),
+                |_, _, _| {},
+                window,
+                cx,
+            )
+        }),
+        mock_window::mock("pull_requests", "limited_partway", |window, cx| {
+            let list = PullRequestList::partly_read(pull_requests::busy(), READ);
+            with_filters(
+                list.stopped(limited(Some("vera"))),
+                |_, _, _| {},
+                window,
+                cx,
+            )
+        }),
+        mock_window::mock("pull_requests", "not_on_github", |window, cx| {
+            unread(Unread::NotOnForge, window, cx)
+        }),
+        mock_window::mock("pull_requests", "sign_in", |window, cx| {
+            let cli = ForgeCli::Installed;
+            unread(Unread::Problem(ForgeProblem::NoToken { cli }), window, cx)
+        }),
+        mock_window::mock("pull_requests", "install_gh", |window, cx| {
+            let install = Some("brew install gh");
+            let cli = ForgeCli::Missing { install };
+            unread(Unread::Problem(ForgeProblem::NoToken { cli }), window, cx)
+        }),
+        mock_window::mock("pull_requests", "install_gh_from_its_site", |window, cx| {
+            let cli = ForgeCli::Missing { install: None };
+            unread(Unread::Problem(ForgeProblem::NoToken { cli }), window, cx)
+        }),
+        mock_window::mock("pull_requests", "variable_refused", |window, cx| {
+            let token = TokenSource::Variable("GH_TOKEN");
+            unread(Unread::Problem(ForgeProblem::Refused { token }), window, cx)
+        }),
+        mock_window::mock("pull_requests", "sign_in_refused", |window, cx| {
+            let token = TokenSource::Cli;
+            unread(Unread::Problem(ForgeProblem::Refused { token }), window, cx)
+        }),
+        mock_window::mock("pull_requests", "hidden", |window, cx| {
+            let (me, token) = ("vera".into(), TokenSource::Cli);
+            unread(
+                Unread::Problem(ForgeProblem::Hidden { me, token }),
+                window,
+                cx,
+            )
+        }),
+        mock_window::mock("pull_requests", "limited", |window, cx| {
+            unread(limited(Some("vera")), window, cx)
+        }),
+        mock_window::mock("pull_requests", "too_many_requests", |window, cx| {
+            unread(limited(None), window, cx)
+        }),
+        mock_window::mock("pull_requests", "offline", |window, cx| {
+            unread(Unread::Problem(ForgeProblem::Offline), window, cx)
+        }),
         mock_window::mock("pull_requests", "small_repository", |window, cx| {
             unfiltered(pull_requests::small(), window, cx)
         }),
@@ -199,6 +259,22 @@ pub(crate) fn mocks() -> Vec<Mock> {
         })
         .size(980., 720.),
     ]
+}
+
+fn limited(me: Option<&'static str>) -> Unread {
+    Unread::Problem(ForgeProblem::RateLimited {
+        until: as_of() + Duration::from_secs(23 * 60),
+        me: me.map(Into::into),
+    })
+}
+
+/// Nothing of the list was read, because of `unread`.
+fn unread(unread: Unread, window: &mut Window, cx: &mut App) -> AnyView {
+    let backend: Arc<dyn PtyBackend> = Arc::new(FakePty::default());
+    let terminals = cx.new(|_| Terminals::new(Some(backend)));
+    Terminals::set_global(terminals, cx);
+    let list = PullRequestList::unread_of("gitlab.com/harborline/ferry", unread);
+    with_filters(list, |_, _, _| {}, window, cx)
 }
 
 type Setup = fn(&mut Page, &mut Window, &mut Context<Page>);

@@ -1,6 +1,6 @@
 //! The worktree's terminals in the main view: showing one in its tab, starting one and ending one.
 
-use gpui::{App, AppContext, Context, Entity, Focusable, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable, SharedString, Window};
 use model::{GridSize, Terminal, Terminals};
 
 use super::{MainView, tabs::Tab};
@@ -38,6 +38,21 @@ impl MainView {
         let worktree = self.worktree.path.clone();
         let terminal = Terminals::global(cx).update(cx, |terminals, cx| {
             terminals.open(&worktree, STARTING_SIZE, cx)
+        });
+        if let Some(terminal) = terminal {
+            self.show_terminal(terminal, window, cx);
+        }
+    }
+
+    pub(crate) fn run_in_terminal(
+        &mut self,
+        command: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let worktree = self.worktree.path.clone();
+        let terminal = Terminals::global(cx).update(cx, |terminals, cx| {
+            terminals.open_typing(&worktree, command, STARTING_SIZE, cx)
         });
         if let Some(terminal) = terminal {
             self.show_terminal(terminal, window, cx);

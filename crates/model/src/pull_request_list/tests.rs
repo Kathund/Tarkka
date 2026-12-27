@@ -130,3 +130,39 @@ fn a_repository_elsewhere_has_no_list(cx: &mut TestAppContext) {
         assert!(list.pulls().is_none() && !list.is_reading());
     });
 }
+
+#[gpui::test]
+fn coming_back_waits_out_a_rate_limit(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    let until = as_of() + Duration::from_secs(60);
+    forge.fail(Some(ForgeProblem::RateLimited { until, me: None }));
+    read(&list, as_of(), cx);
+    forge.fail(None);
+    let come_back = |now: SystemTime, cx: &mut TestAppContext| {
+        list.update(cx, |list, cx| list.read_if_old(now, cx));
+        cx.run_until_parked();
+        list.read_with(cx, |list, _| list.is_whole())
+    };
+    assert!(!come_back(until - Duration::from_secs(1), cx));
+    assert!(come_back(until, cx));
+}
+
+#[gpui::test]
+fn a_host_is_named_once_and_a_folder_not_at_all(cx: &mut TestAppContext) {
+    let remotes = [
+        "https://gitlab.com/ferry/ferry.git",
+        "git@gitlab.com:vera/ferry.git",
+        "ssh://git@git.example.com:2222/ferry/ferry",
+        "/srv/git/ferry.git",
+        "../ferry",
+        r"C:\srv\ferry",
+        "D:/srv/ferry",
+    ];
+    let remotes = remotes.map(crate::remote_key);
+    let mut lists = PullRequestLists::new(Some(Arc::new(FakeForge::default())));
+    let list = cx.update(|cx| lists.of(&remotes, cx)).unwrap();
+    list.read_with(cx, |list, _| {
+        assert_eq!(list.hosts(), ["git.example.com", "gitlab.com"]);
+    });
+}

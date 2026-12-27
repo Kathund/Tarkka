@@ -1,6 +1,7 @@
-//! Reads what Tarkka shows about this computer: the folders it has names for, how it writes paths and
-//! the file manager's name.
+//! Reads what Tarkka shows about this computer: the folders it has names for, how it writes paths,
+//! the file manager's name and the time zone.
 
+use jiff::tz::TimeZone;
 use model::Desktop;
 
 /// It runs a command on Linux, so the app calls it off the UI thread.
@@ -11,6 +12,7 @@ pub fn read() -> Desktop {
         windows: cfg!(windows),
         app_data: std::env::var_os("APPDATA").map(Into::into),
         file_manager: file_manager().map_or(default.file_manager, Into::into),
+        time_zone: TimeZone::system(),
     }
 }
 

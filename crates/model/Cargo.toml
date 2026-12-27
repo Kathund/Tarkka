@@ -15,6 +15,7 @@ futures.workspace = true
 gpui.workspace = true
 imara-diff.workspace = true
 indexmap = { version = "2", features = ["serde"] }
+jiff.workspace = true
 language.workspace = true
 serde.workspace = true
 serde_json.workspace = true

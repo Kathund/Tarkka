@@ -1,0 +1,123 @@
+use model::TokenSource;
+
+use super::*;
+use crate::test_support::{TOKEN, api, ok, tokens};
+
+/// What a query fails with when GitHub sends back `reply`, and says the token is vera's.
+fn failure(reply: Reply) -> anyhow::Error {
+    let api = api(move |request| {
+        Ok(match request {
+            Request::Query(_) => reply.clone(),
+            Request::Me => ok(json!({ "login": "vera" })),
+        })
+    });
+    let answer = api.ask::<Value>("{ viewer { login } }", Value::Null);
+    answer.unwrap_err()
+}
+
+fn problem(reply: Reply) -> ForgeProblem {
+    let error = failure(reply);
+    error.downcast().expect("the person can do something")
+}
+
+fn refusal(status: u16, message: &str) -> Reply {
+    Reply {
+        status,
+        body: json!({ "message": message }).to_string(),
+        remaining: Some(4_000),
+        reset: Some(1_900_000_000),
+        ..Reply::default()
+    }
+}
+
+#[test]
+fn a_token_github_refuses_says_where_it_came_from() {
+    let token = TokenSource::Variable("GH_TOKEN");
+    let refused = problem(refusal(401, "Bad credentials"));
+    assert_eq!(refused, ForgeProblem::Refused { token });
+}
+
+#[test]
+fn the_hours_limit_ends_when_github_says_whatever_status_it_comes_with() {
+    let message = "API rate limit exceeded";
+    let error = json!({ "type": "RATE_LIMITED", "message": message });
+    let limited = ForgeProblem::RateLimited {
+        until: UNIX_EPOCH + Duration::from_secs(1_900_000_000),
+        me: Some("vera".into()),
+    };
+    for reply in [
+        ok(json!({ "errors": [error] })),
+        refusal(403, message),
+        refusal(429, message),
+    ] {
+        let used_up = Reply {
+            remaining: Some(0),
+            reset: Some(1_900_000_000),
+            ..reply
+        };
+        assert_eq!(problem(used_up), limited);
+    }
+}
+
+#[test]
+fn a_burst_waits_as_long_as_github_asks_or_a_minute() {
+    let waits = |retry_after| {
+        let refused = Reply {
+            retry_after,
+            ..refusal(403, "You have exceeded a secondary rate limit.")
+        };
+        let ForgeProblem::RateLimited { until, .. } = problem(refused) else {
+            panic!("it isn't about a limit");
+        };
+        let left = until.duration_since(SystemTime::now()).unwrap();
+        left.as_secs_f32().round() as u64
+    };
+    assert_eq!(waits(Some(300)), 300);
+    assert_eq!(waits(None), 60);
+}
+
+#[test]
+fn a_refusal_that_isnt_about_a_limit_gives_githubs_reason() {
+    let error = failure(refusal(403, "Your account is suspended"));
+    assert!(!error.is::<ForgeProblem>());
+    assert!(error.to_string().contains("Your account is suspended"));
+}
+
+#[test]
+fn what_the_token_can_see_is_read_without_the_rest() {
+    let api = api(|_| {
+        let error = json!({ "type": "NOT_FOUND", "path": ["b"], "message": "No such repository" });
+        Ok(ok(
+            json!({ "data": { "a": 1, "b": null }, "errors": [error] }),
+        ))
+    });
+    let answer: Value = api.ask("{ a b }", Value::Null).unwrap();
+    assert_eq!(answer, json!({ "a": 1, "b": null }));
+}
+
+#[test]
+fn a_null_github_couldnt_explain_isnt_read_as_an_answer() {
+    let error = json!({ "message": "Something went wrong" });
+    let error = failure(ok(json!({ "data": { "a": null }, "errors": [error] })));
+    assert!(error.to_string().contains("Something went wrong"));
+}
+
+#[test]
+fn a_server_that_isnt_there_is_offline() {
+    // Nothing listens on this port of this machine.
+    let api = Api::new(tokens(), Http::at("https://127.0.0.1:1"));
+    let error = api.ask::<Value>("{ a }", Value::Null).unwrap_err();
+    assert_eq!(error.downcast_ref(), Some(&ForgeProblem::Offline));
+}
+
+#[test]
+fn a_token_that_cant_be_sent_stays_out_of_the_error_and_debug() {
+    let broken = format!("{TOKEN}\u{7}");
+    let cli = crate::cli::Cli::looking_in(Vec::new());
+    let tokens = Tokens::new(|_| Some(broken.clone()), cli);
+    let api = Api::new(tokens, Http::at("https://127.0.0.1:1"));
+    let error = api.ask::<Value>("{ a }", Value::Null).unwrap_err();
+    for shown in [format!("{error:?}"), format!("{api:?}")] {
+        assert!(!shown.contains(TOKEN), "{shown}");
+    }
+}

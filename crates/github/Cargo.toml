@@ -12,6 +12,9 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = { workspace = true, features = ["gzip"] }
 
 [dev-dependencies]
 tempfile.workspace = true

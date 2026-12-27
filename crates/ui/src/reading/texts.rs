@@ -11,6 +11,14 @@ pub(super) struct Texts {
 }
 
 impl Texts {
+    pub fn new(old: Rope, new: Rope) -> Self {
+        Self { old, new }
+    }
+
+    pub fn into_sides(self) -> (Rope, Rope) {
+        (self.old, self.new)
+    }
+
     pub fn of(document: &Document) -> Self {
         Self {
             old: document.base_snapshot().rope().clone(),

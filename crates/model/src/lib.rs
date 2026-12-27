@@ -77,10 +77,10 @@ pub use notices::{Held, Notices};
 pub use package_file::{PACKAGE_FILE, PackageFile, PackageManager};
 pub use project_file::{PROJECT_FILE, ProjectFile, Rename, RunConfig, RunKind};
 pub use projects::{
-    Amended, Branch, ConflictDocuments, ConflictedFile, Discarded, Finished, GitWork, Head, Opened,
-    Opening, Operation, PROJECT_THEMES, Project, ProjectId, Projects, ProjectsEvent, RemoteBranch,
-    ServerChoices, Tracking, Trust, TrustedRepositories, UNDO_FOR, UnsavedWorktree, Work, WorkKind,
-    Worktree, WorktreeState, skipped_conflicted,
+    Amended, Branch, CommentedCode, ConflictDocuments, ConflictedFile, Discarded, Finished,
+    GitWork, Head, Opened, Opening, Operation, PROJECT_THEMES, Project, ProjectId, Projects,
+    ProjectsEvent, RemoteBranch, ServerChoices, Tracking, Trust, TrustedRepositories, UNDO_FOR,
+    UnsavedWorktree, UnsentComment, Work, WorkKind, Worktree, WorktreeState, skipped_conflicted,
 };
 pub use pty::{Exit, GridSize, Pty, PtyBackend, PtyEvent, PtyProcess};
 pub use pull_request::{

@@ -193,7 +193,7 @@ impl ReadingView {
         self.leave_writing(pick, window, cx);
     }
 
-    /// What's been typed, with the lines it's on, for [`Self::keep_draft`].
+    /// What's been typed, with the lines it's on, for [`Self::end_writing`].
     pub(super) fn draft(&self, cx: &App) -> Option<Draft> {
         let writing = self.writing.as_ref()?;
         let pick = writing.pick;
@@ -231,10 +231,17 @@ impl ReadingView {
             return;
         }
         self.put_away = Some(writing.input.focus_handle(cx));
-        let was = self.writing.take().and_then(|writing| writing.was);
+        self.end_writing(draft);
+    }
+
+    /// Makes `draft` a comment, or puts back the one that was being changed when nothing is typed.
+    pub(super) fn end_writing(&mut self, draft: Option<Draft>) {
+        let Some(Writing { pick, was, .. }) = self.writing.take() else {
+            return;
+        };
         match draft.filter(|draft| !draft.text.is_empty()) {
             Some(it) => {
-                (self.comments).write(file, it.path, it.lines, it.code, it.text);
+                (self.comments).write(pick.file, it.path, it.lines, it.code, it.text);
             }
             None => {
                 if let Some(was) = was {

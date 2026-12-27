@@ -9,8 +9,8 @@ use anyhow::Result;
 use gpui::SharedString;
 
 use crate::{
-    Branch, Changes, ConflictSide, FileChange, FileVersions, Loss, RemoteBranch, Source, TomlFile,
-    Trust, Unmerged, Version, Worktree, WorktreeFiles,
+    Branch, Changes, ConflictSide, FileChange, FileVersions, ForgeRepository, Loss, PullRequest,
+    RemoteBranch, Source, TomlFile, Trust, Unmerged, Version, Worktree, WorktreeFiles,
 };
 
 /// Calls block, so models run them off the UI thread. Each call that runs Git takes the
@@ -321,6 +321,17 @@ pub struct PullRequestCommits {
     pub head: String,
     /// The ref on the remote that leads to `head`, unless it moved since.
     pub head_ref: String,
+}
+
+impl PullRequestCommits {
+    pub fn new(repository: &ForgeRepository, pull: &PullRequest) -> Self {
+        Self {
+            remote: repository.remote.clone(),
+            base: pull.base_commit.clone(),
+            head: pull.head_commit.clone(),
+            head_ref: pull.head_ref.clone(),
+        }
+    }
 }
 
 /// The files that differ between two commits.

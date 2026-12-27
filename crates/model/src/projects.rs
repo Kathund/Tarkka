@@ -9,6 +9,7 @@ mod documents;
 mod language_servers;
 mod operations;
 mod popped;
+mod pull_request;
 mod recent;
 mod removal;
 mod saves;
@@ -40,9 +41,9 @@ pub use trust::{Trust, TrustedRepositories};
 pub use writes::skipped_conflicted;
 
 use crate::{
-    Backend, Changes, Claims, Failure, FileKey, GitBackend, Load, Origin, PackageFile, Popped,
-    RecentProject, Repository, RunConfig, TomlFile, Unmerged, Version, WorktreeFiles, clock,
-    generation::Generation, queue::Queue,
+    Backend, Changes, Claims, Failure, FileChange, FileKey, GitBackend, Load, Origin, PackageFile,
+    Popped, RecentProject, Repository, RunConfig, Source, TomlFile, Unmerged, Version,
+    WorktreeFiles, clock, generation::Generation, queue::Queue,
 };
 
 /// A repository Tarkka has opened.
@@ -232,6 +233,8 @@ pub struct WorktreeState {
     /// How many of the base's commits the changes are read with.
     earlier: usize,
     files: Option<Arc<WorktreeFiles>>,
+    /// What each pull request read here changes.
+    compared: HashMap<Source, Vec<FileChange>>,
     /// Files open as documents, or being read as one.
     documents: HashMap<FileKey, documents::Entry>,
     /// Discards that can still be undone, oldest first.
@@ -278,6 +281,14 @@ impl WorktreeState {
     /// The files in the worktree, once read. Shared, as the changes are.
     pub fn files(&self) -> Option<&Arc<WorktreeFiles>> {
         self.files.as_ref()
+    }
+
+    /// What `source` changes, as last read.
+    fn changed_files(&self, source: &Source) -> &[FileChange] {
+        if let Some(files) = self.compared.get(source) {
+            return files;
+        }
+        self.changes().map_or(&[], |changes| changes.files(source))
     }
 
     /// Whether the changes show something Git hasn't written yet, so what's on disk may be from

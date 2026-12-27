@@ -733,22 +733,25 @@ fn popped_onto(ours: Option<&Version>, theirs: Option<&Version>) -> Version {
 }
 
 /// What `to` changes against `from`, as each path, the path a rename came from, and its status.
-/// With `renames`, a deleted file pairs with an added one when at least half their lines match,
-/// as Git pairs them.
+/// With `renames`, a deleted file pairs with an added one that's the same, or else with one when at
+/// least half their lines match, as Git pairs them.
 pub(super) fn tree_changes(
     from: &Tree,
     to: &Tree,
     renames: bool,
 ) -> Vec<(PathBuf, Option<PathBuf>, FileStatus)> {
     let mut deleted: Vec<&PathBuf> = from.keys().filter(|it| !to.contains_key(*it)).collect();
+    let find = |deleted: &[&PathBuf], matches: &dyn Fn(&Version) -> bool| {
+        let mut deleted = deleted.iter();
+        deleted.position(|old| renames && matches(&from[*old]))
+    };
     let mut changes = Vec::new();
     for (path, new) in to {
         let (renamed_from, status) = match from.get(path) {
             Some(old) if old == new => continue,
             Some(_) => (None, FileStatus::Modified),
-            None => match deleted
-                .iter()
-                .position(|old| renames && similar(&from[*old], new))
+            None => match find(&deleted, &|old| old == new)
+                .or_else(|| find(&deleted, &|old| similar(old, new)))
             {
                 Some(at) => (Some(deleted.remove(at).clone()), FileStatus::Renamed),
                 None => (None, FileStatus::Added),

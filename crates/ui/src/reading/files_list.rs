@@ -228,7 +228,7 @@ impl ReadingView {
         });
         // Seen from the code too, where the checks and the conversation aren't.
         let ends_with = self.overview.as_ref().map(|overview| {
-            let said = overview.conversation.len();
+            let said = overview.conversation.entries.len();
             div()
                 .flex()
                 .items_center()

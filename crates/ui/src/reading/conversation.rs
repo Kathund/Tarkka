@@ -2,14 +2,21 @@
 
 use std::collections::BTreeSet;
 
-use components::{Button, ButtonStyle, IconName, Part, RemarkCard, ReviewMark, Said};
-use gpui::{AnyElement, Context, Div, Pixels, div, prelude::*};
+use components::{Button, ButtonStyle, IconName, Part, RemarkCard, ReviewMark, Said, height_at};
+use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
 use markdown::Document;
 use model::{FullPullRequest, Remark, ReviewThread, Verdict};
 use theme::{ActiveTheme, Typeset, dp};
 
-use super::{ReadingView, loading::Loading};
+use super::{ReadingView, geometry::Geometry, loading::Loading, measure::Measured};
 use crate::{age::age, view_callback, view_callback_with, written::Written};
+
+pub(super) struct Conversation {
+    /// Oldest first.
+    pub entries: Vec<Entry>,
+    /// Where each is on the page, the space above it included.
+    places: Geometry,
+}
 
 pub(super) struct Entry {
     remark: Remark,
@@ -19,10 +26,33 @@ pub(super) struct Entry {
     folded: bool,
     /// How many unresolved threads its author is in, for someone's last review.
     line_comments: usize,
+    /// How tall its card is, and what that was measured from. `None` once the card has changed.
+    height: Option<(Measured, Pixels)>,
 }
 
-/// `issues` is what the address of a number such as `#12` starts with.
-pub(super) fn entries(full: &FullPullRequest, issues: &str) -> Vec<Entry> {
+impl Conversation {
+    /// `issues` is what the address of a number such as `#12` starts with.
+    pub fn new(full: &FullPullRequest, issues: &str) -> Self {
+        Self {
+            entries: entries(full, issues),
+            places: Geometry::default(),
+        }
+    }
+
+    /// Puts the cards under each other, the first of them `above` down. Returns where they end.
+    pub fn place(&mut self, above: Pixels) -> Pixels {
+        let heights = self.entries.iter().map(|entry| entry.height);
+        let heights = heights.map(|height| height.map_or(Pixels::ZERO, |(_, height)| height));
+        self.places = Geometry::under(above, heights);
+        self.places.height()
+    }
+
+    fn height(&self) -> Pixels {
+        self.places.height() - self.places.top(0)
+    }
+}
+
+fn entries(full: &FullPullRequest, issues: &str) -> Vec<Entry> {
     let is_last_review = |at: usize| {
         let after = &full.remarks[at + 1..];
         let of = &full.remarks[at];
@@ -38,6 +68,7 @@ pub(super) fn entries(full: &FullPullRequest, issues: &str) -> Vec<Entry> {
             false => 0,
         },
         remark: remark.clone(),
+        height: None,
     };
     full.remarks.iter().enumerate().map(entry).collect()
 }
@@ -60,16 +91,16 @@ pub(super) fn mark(verdict: Verdict) -> ReviewMark {
 }
 
 impl ReadingView {
-    /// `entries` in a space `width` wide, with a way to the newest when they're `long`.
-    pub(super) fn draw_conversation(
+    /// What goes over the cards, with a way to the newest when they don't fit on the page.
+    pub(super) fn conversation_title(
         &self,
-        entries: &[Entry],
-        long: bool,
-        width: Pixels,
+        conversation: &Conversation,
         cx: &Context<Self>,
     ) -> Div {
         let colors = &cx.theme().colors;
         let density = cx.density();
+        let page = self.bounds.get().map(|page| page.size.height);
+        let long = page.is_some_and(|page| conversation.height() > page);
         let newest = long.then(|| {
             Button::new("newest-remark", "Newest")
                 .icon(IconName::ArrowDown)
@@ -79,10 +110,11 @@ impl ReadingView {
                     this.go_to_newest(window, cx);
                 }))
         });
-        let title = div()
+        div()
             .flex()
             .items_center()
             .gap_2()
+            .mt(dp(6.))
             // As tall without the button.
             .h(density.row_height)
             .child(
@@ -95,18 +127,58 @@ impl ReadingView {
                 div()
                     .flex_1()
                     .text_color(colors.text_muted)
-                    .child(entries.len().to_string()),
+                    .child(conversation.entries.len().to_string()),
             )
-            .children(newest);
-        let cards = entries.iter().enumerate();
-        let cards = cards.map(|(at, entry)| self.remark_card(at, entry, width, cx));
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .pt(dp(6.))
-            .child(title)
-            .children(cards)
+            .children(newest)
+    }
+
+    /// Only drawing a card tells how tall it is. Skips those that were measured as they are now.
+    /// Returns whether any wasn't. Only for while the page draws.
+    pub(super) fn measure_remarks(
+        &mut self,
+        measured: Measured,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(overview) = &self.overview else {
+            return false;
+        };
+        let entries = overview.conversation.entries.iter().enumerate();
+        let changed = entries.filter(|(_, entry)| {
+            let known = entry.height;
+            known.is_none_or(|(from, _)| from != measured)
+        });
+        let cards = changed.map(|(at, entry)| (at, self.remark_card(at, entry, width, cx)));
+        let cards: Vec<_> = cards.collect();
+        let any = !cards.is_empty();
+        for (at, card) in cards {
+            let height = height_at(width, card, window, cx);
+            if let Some(overview) = &mut self.overview {
+                overview.conversation.entries[at].height = Some((measured, height));
+            }
+        }
+        any
+    }
+
+    /// The cards that show between `top` and `bottom`, each with where it goes.
+    pub(super) fn remarks_between(
+        &self,
+        conversation: &Conversation,
+        (top, bottom): (Pixels, Pixels),
+        width: Pixels,
+        cx: &Context<Self>,
+    ) -> Vec<(Pixels, AnyElement)> {
+        let Conversation { entries, places } = conversation;
+        if entries.is_empty() || bottom < places.top(0) {
+            return Vec::new();
+        }
+        let shown = places.row_at(top)..=places.row_at(bottom);
+        let cards = shown.map(|at| {
+            let card = self.remark_card(at, &entries[at], width, cx);
+            (places.top(at), card)
+        });
+        cards.collect()
     }
 
     fn remark_card(
@@ -122,6 +194,7 @@ impl ReadingView {
             turned,
             folded,
             line_comments,
+            height: _,
         } = entry;
         let age = age(self.projects.read(cx).now(), remark.at);
         let age = match age.is_empty() {
@@ -132,7 +205,7 @@ impl ReadingView {
         let said = Said::new(remark.author.clone(), written.document.clone())
             .look(written.look.clone())
             .turned(turned.clone());
-        RemarkCard::new(("remark", at), said, age, width)
+        let card = RemarkCard::new(("remark", at), said, age, width)
             .review(remark.verdict.map(mark))
             .folded(*folded)
             .when(remark.by_bot, |card| {
@@ -153,8 +226,8 @@ impl ReadingView {
             ))
             .when(*line_comments > 0, |card| {
                 card.under(self.line_comments(at, &remark.author, *line_comments, cx))
-            })
-            .into_any_element()
+            });
+        div().pt_2().child(card).into_any_element()
     }
 
     /// Lists the threads `person` is in.
@@ -182,11 +255,10 @@ impl ReadingView {
         change: impl FnOnce(&mut Entry),
         cx: &mut Context<Self>,
     ) {
-        if let Some(overview) = &mut self.overview {
-            if let Some(entry) = overview.conversation.get_mut(at) {
-                change(entry);
-            }
-            overview.measure_again();
+        let overview = self.overview.as_mut();
+        if let Some(entry) = overview.and_then(|it| it.conversation.entries.get_mut(at)) {
+            change(entry);
+            entry.height = None;
         }
         cx.notify();
     }

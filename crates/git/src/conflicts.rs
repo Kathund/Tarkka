@@ -53,7 +53,7 @@ pub(crate) fn sides(cli: &Runner<'_>, path: &Path) -> Result<ConflictSides> {
         bail!("{} has no conflict in the index", path.display());
     }
     let side = |side| match entries.iter().find(|entry| entry.side == side) {
-        Some(parse::Conflicting { id, .. }) => blobs(cli, &[Blob { id, path }]).remove(0),
+        Some(parse::Conflicting { id, path, .. }) => blobs(cli, &[Blob { id, path }]).remove(0),
         None => Ok(Version::Missing),
     };
     Ok(ConflictSides {

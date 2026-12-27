@@ -402,6 +402,25 @@ fn a_worktree_added_through_a_symlink_is_where_git_lists_it() {
     assert_eq!(repo.read().checked_out("feat"), Some(added.as_path()));
 }
 
+/// Windows needs a privilege to make a symlink.
+#[cfg(unix)]
+#[test]
+fn a_folder_opened_through_a_symlink_is_in_the_worktree_it_leads_to() {
+    let repo = Repo::new();
+    repo.commit_all_empty("on main");
+    repo.run(&["worktree", "add", "-q", "../code/feat"]);
+    let at = |path: &str| repo.dir.path().join(path);
+    fs::create_dir(at("code/feat/src")).unwrap();
+    std::os::unix::fs::symlink(at("code/feat"), at("to worktree")).unwrap();
+    std::os::unix::fs::symlink(at("code"), at("to parent")).unwrap();
+    let repository = repo.read();
+    let feat = repository.checked_out("feat").unwrap();
+    for opened in ["to worktree", "to parent/feat", "to parent/feat/src"] {
+        let found = GitCli::from_env().worktree_at(&repository, &at(opened));
+        assert_eq!(found, feat, "{opened}");
+    }
+}
+
 #[test]
 fn a_merge_marks_the_files_it_brought_in_and_no_others() {
     let repo = Repo::new();

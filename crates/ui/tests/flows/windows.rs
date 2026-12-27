@@ -1,7 +1,7 @@
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use gpui::TestAppContext;
-use model::fixtures::{HARBOR, HARBOR_ROOT, TARKKA, TARKKA_ROOT};
+use model::fixtures::{FakeGit, HARBOR, HARBOR_ROOT, TARKKA, TARKKA_ROOT};
 
 use crate::driver::{App, Key, Window};
 
@@ -130,6 +130,20 @@ fn open_folder_on_a_linked_worktree_shows_that_worktree(cx: &mut TestAppContext)
     let mut window = App::new(cx).open(TARKKA);
     window.press(Key::OpenFolder);
     window.pick_folder("~/code/harbor-wt/tooltip-clip");
+    assert!(window.shows("project:harbor"));
+    assert!(window.shows("branch:fix/tooltip-clip"));
+}
+
+#[gpui::test]
+fn open_folder_through_a_symlink_shows_the_worktree_it_leads_to(cx: &mut TestAppContext) {
+    let git = FakeGit::default();
+    git.link(
+        Path::new("~/current"),
+        Path::new("~/code/harbor-wt/tooltip-clip"),
+    );
+    let mut window = App::on_git(git, cx).open(TARKKA);
+    window.press(Key::OpenFolder);
+    window.pick_folder("~/current");
     assert!(window.shows("project:harbor"));
     assert!(window.shows("branch:fix/tooltip-clip"));
 }

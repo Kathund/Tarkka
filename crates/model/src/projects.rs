@@ -327,31 +327,39 @@ impl Projects {
         }
     }
 
-    /// Adds the repository that contains `path`. Opening one that's already here reads it again.
-    pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Task<Result<ProjectId>> {
+    /// Adds the repository that contains `path`, resolving to its project and the worktree that
+    /// `path` is in. Opening one that's already here reads it again.
+    pub fn open(
+        &mut self,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(ProjectId, PathBuf)>> {
         let title = format!("Couldn't open {}", path.display());
         let read = self.call_git(
             &path,
             title,
-            |git, path, trust| git.repository(path, trust),
+            |git, path, trust| {
+                let repository = git.repository(path, trust)?;
+                let worktree = git.worktree_at(&repository, path);
+                Ok((repository, worktree))
+            },
             cx,
         );
         cx.spawn(async move |this, cx| {
-            let repository = read.await?;
+            let (repository, worktree) = read.await?;
             this.update(cx, |this, cx| {
                 let (root, opened) = (repository.root.clone(), clock::now());
                 let id = this.change_trust(|this| this.add(repository, opened), cx);
-                let worktree = this.worktree_for(id, &path);
                 this.remember(
                     RecentProject {
                         root,
-                        worktree,
+                        worktree: worktree.clone(),
                         opened,
                     },
                     cx,
                 );
                 cx.notify();
-                id
+                (id, worktree)
             })
         })
     }

@@ -60,7 +60,7 @@ impl Projects {
     ) -> Task<Result<ProjectId>> {
         cx.spawn(async move |this, cx| {
             made.await?;
-            let project = this.update(cx, |this, cx| this.open(path, cx))?.await?;
+            let (project, _) = this.update(cx, |this, cx| this.open(path, cx))?.await?;
             this.update(cx, |this, cx| this.set_trust(project, trusted, cx))?
                 .await?;
             Ok(project)

@@ -615,20 +615,13 @@ impl Tarkka {
             };
             let Ok(opened) = this.update(cx, |this, cx| {
                 this.projects
-                    .update(cx, |projects, cx| projects.open(path.clone(), cx))
+                    .update(cx, |projects, cx| projects.open(path, cx))
             }) else {
                 return;
             };
-            if let Ok(project) = opened.await {
+            if let Ok((project, worktree)) = opened.await {
                 this.update_in(cx, |this, window, cx| {
-                    let worktree = this
-                        .projects
-                        .read(cx)
-                        .project(project)
-                        .map(|it| it.repository.worktree_containing(&path).to_path_buf());
-                    if let Some(worktree) = worktree {
-                        this.show_worktree(project, worktree, window, cx);
-                    }
+                    this.show_worktree(project, worktree, window, cx);
                     this.close_palette(window, cx);
                 })
                 .ok();

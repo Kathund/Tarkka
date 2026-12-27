@@ -174,7 +174,7 @@ async fn hiding_merges_reads_the_earlier_commits_again_without_them(cx: &mut Tes
     let projects = cx.new(|_| Projects::new(Arc::new(FakeGit::default())));
     let root = PathBuf::from(fixtures::TARKKA_ROOT);
     let open = projects.update(cx, |projects, cx| projects.open(root.clone(), cx));
-    let project = open.await.unwrap();
+    let (project, _) = open.await.unwrap();
     projects.update(cx, |projects, cx| {
         projects.set_earlier(root.clone(), usize::MAX, cx)
     });
@@ -201,7 +201,7 @@ async fn a_base_picked_while_the_first_read_runs_is_read_against(cx: &mut TestAp
     let projects = cx.new(|_| Projects::new(Arc::new(FakeGit::default())));
     let root = PathBuf::from(fixtures::TARKKA_ROOT);
     let open = projects.update(cx, |projects, cx| projects.open(root.clone(), cx));
-    let project = open.await.unwrap();
+    let (project, _) = open.await.unwrap();
     projects.update(cx, |projects, cx| {
         projects.read_changes(root.clone(), cx).detach();
         // Checked out in the root, so it has no base of its own.

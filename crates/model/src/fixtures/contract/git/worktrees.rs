@@ -22,6 +22,18 @@ pub(super) fn lists_the_main_worktree_first(backend: &dyn GitBackend, worktree: 
     }
 }
 
+pub(super) fn a_folder_is_in_the_worktree_listed_there(backend: &dyn GitBackend, worktree: &Path) {
+    let repository = backend.repository(worktree, Trusted).unwrap();
+    for listed in &repository.worktrees {
+        assert_eq!(backend.worktree_at(&repository, &listed.path), listed.path);
+    }
+    let outside = worktree.parent().expect("the repository is in a folder");
+    for path in [worktree, outside] {
+        let found = backend.worktree_at(&repository, path);
+        assert_eq!(found, repository.root, "from {}", path.display());
+    }
+}
+
 pub(super) fn every_worktree_reads_the_project_id(backend: &dyn GitBackend, worktree: &Path) {
     let repository = backend.repository(worktree, Trusted).unwrap();
     assert!(!repository.identity.first_commits.is_empty());

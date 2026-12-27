@@ -168,13 +168,7 @@ impl Projects {
         cx: &mut Context<Self>,
     ) -> Task<Result<(ProjectId, PathBuf)>> {
         match reopen {
-            Reopen::Path(path) => {
-                let open = self.open(path.clone(), cx);
-                cx.spawn(async move |this, cx| {
-                    let project = open.await?;
-                    this.read_with(cx, |this, _| (project, this.worktree_for(project, &path)))
-                })
-            }
+            Reopen::Path(path) => self.open(path, cx),
             Reopen::Remembered(remembered) => self.reopen_remembered(remembered, cx),
         }
     }
@@ -196,18 +190,24 @@ impl Projects {
             .iter()
             .find(|known| known.repository.root == root)
         {
-            return Task::ready(Ok((known.id, self.worktree_for(known.id, &worktree))));
+            // Git gave the root as it was remembered, so it gives the worktree that way too.
+            let worktree = (known.repository).worktree_containing(&worktree, Path::to_path_buf);
+            return Task::ready(Ok((known.id, worktree.to_path_buf())));
         }
         let title = format!("Couldn't open {}", root.display());
         let read = self.call_git(
             &root,
             title,
-            |git, root, trust| git.repository(root, trust),
+            move |git, root, trust| {
+                let repository = git.repository(root, trust)?;
+                let worktree = git.worktree_at(&repository, &worktree);
+                Ok((repository, worktree))
+            },
             cx,
         );
         cx.spawn(async move |this, cx| {
-            let repository = match read.await {
-                Ok(repository) => repository,
+            let (repository, worktree) = match read.await {
+                Ok(read) => read,
                 Err(error) => {
                     this.update(cx, |this, cx| {
                         if let Some(recent) = &mut this.recent {
@@ -220,17 +220,9 @@ impl Projects {
             this.update(cx, |this, cx| {
                 let project = this.add(repository, opened);
                 cx.notify();
-                (project, this.worktree_for(project, &worktree))
+                (project, worktree)
             })
         })
-    }
-
-    /// `project`'s worktree that holds `path`, or its root when none does.
-    pub(super) fn worktree_for(&self, project: ProjectId, path: &Path) -> PathBuf {
-        self.project(project).map_or_else(
-            || path.to_path_buf(),
-            |known| known.repository.worktree_containing(path).to_path_buf(),
-        )
     }
 }
 

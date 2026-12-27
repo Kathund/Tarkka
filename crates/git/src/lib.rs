@@ -116,6 +116,13 @@ impl GitBackend for GitCli {
         })
     }
 
+    fn worktree_at(&self, repository: &Repository, path: &Path) -> PathBuf {
+        // Windows resolves a path to its `\\?\` form, which Git never lists, so both sides are
+        // resolved and only compared.
+        let resolve = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        repository.worktree_containing(path, resolve).to_path_buf()
+    }
+
     fn set_project_id(&self, path: &Path, trust: Trust, id: &str) -> Result<()> {
         self.at(path, trust)?
             .git(&["config", "--local", PROJECT_ID, id])?;

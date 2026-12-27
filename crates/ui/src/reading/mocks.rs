@@ -220,7 +220,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         mock_window::fixed("reading", "pull_request_failed", |window, cx| {
             let git = FakeGit::default();
-            git.refuse_writes(Some(RefusedWrite::Fetch));
+            git.refuse_writes(Some(RefusedWrite::PullRequest));
             from_git(git, |_, _, _| {}, window, cx)
         })
         .size(960., 540.),

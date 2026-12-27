@@ -68,7 +68,7 @@ fn a_pull_request_reads_its_files_and_puts_its_threads_on_their_lines(cx: &mut T
 #[gpui::test]
 fn a_pull_request_that_couldn_t_be_downloaded_reads_when_tried_again(cx: &mut TestAppContext) {
     let git = Arc::new(FakeGit::default());
-    git.refuse_writes(Some(RefusedWrite::Fetch));
+    git.refuse_writes(Some(RefusedWrite::PullRequest));
     let (view, cx) = page(git.clone(), cx);
     view.read_with(cx, |view, _| {
         assert!(matches!(view.loading, Loading::Failed(_)));

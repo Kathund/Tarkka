@@ -516,11 +516,6 @@ pub fn busy() -> PullRequests {
     pulls
 }
 
-/// The one [`super::reading::everyday`] has the files of.
-pub(super) fn everyday_pull() -> PullRequest {
-    pull(418, "ragna", "Hold boats for late trains", (342, 44), 1)
-}
-
 /// `pull` before anyone says a word, with a check for each it counts and one that was skipped.
 pub fn unsaid(pull: PullRequest) -> FullPullRequest {
     const NAMES: [&str; 12] = [
@@ -631,6 +626,11 @@ pub fn discussed() -> FullPullRequest {
         ],
         ..unsaid(busy().get(902).expect("it's one of the newest").clone())
     }
+}
+
+/// The one [`super::reading::everyday`] has the files of.
+pub(super) fn everyday_pull() -> PullRequest {
+    pull(418, "ragna", "Hold boats for late trains", (342, 44), 1)
 }
 
 /// A repository with five open, two of them stacked.

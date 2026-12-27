@@ -350,9 +350,6 @@ impl ReadingView {
         let under = self.comments.rows().chain(self.writing_row());
         self.lines = Lines::new(self.files.iter().map(|file| &file.body), under);
         self.comments.put_in_order(&self.lines);
-        if let Some(overview) = &mut self.overview {
-            overview.conversation.lines_changed();
-        }
         self.current = (self.current).min(self.lines.changes.len().saturating_sub(1));
         self.measured = None;
     }
@@ -440,7 +437,6 @@ impl Render for ReadingView {
         self.measure_cards(window, cx);
         self.measure_writing(window, cx);
         self.measure_overview(window, cx);
-        self.color_line_comments(cx);
         self.measure(window, cx);
         if self.scroll_ready() {
             self.go_to_wanted(window, cx);

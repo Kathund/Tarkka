@@ -1,27 +1,22 @@
-//! A comment on a pull request's code, as a row of its author's review that opens to the code and
-//! the replies.
+//! A comment on a pull request's code, as a row of its author's review that goes to where it is.
 
-use std::collections::BTreeMap;
-
-use components::{Button, ButtonStyle, Said, ThreadRow};
-use gpui::{AnyElement, App, Context, Pixels, SharedString, Window, prelude::*};
+use components::{Said, ThreadRow};
+use gpui::{AnyElement, Context, SharedString, Window, prelude::*};
 use markdown::Document;
 use model::{DiffLine, ForgeId, ReviewPlace, ReviewThread};
 
-use super::{Conversation, review::Review};
 use crate::{
-    editor::{self, request_colors},
-    reading::{ReadingView, snippet::SnippetRow, thread_state::ThreadState},
-    view_callback, view_callback_with,
+    reading::{
+        ReadingView,
+        comments::{CommentId, Status},
+    },
+    view_callback,
 };
 
 pub(super) struct LineComment {
-    pub id: ForgeId,
-    pub resolved: bool,
-    pub state: ThreadState,
+    id: ForgeId,
     place: SharedString,
-    /// For its one line, which has the start of the first and only who wrote the others. Once it's
-    /// open, the comment on the page has the rest.
+    /// Has the start of the first and only who wrote the others.
     said: Vec<Said>,
 }
 
@@ -37,8 +32,6 @@ impl LineComment {
         });
         Some(Self {
             id: thread.on_forge.as_ref()?.id.clone(),
-            resolved: thread.resolved,
-            state: ThreadState::new(false),
             place: place(thread).into(),
             said: said.collect(),
         })
@@ -63,114 +56,43 @@ fn place(thread: &ReviewThread) -> String {
 }
 
 impl ReadingView {
-    /// The one at `at.1` in the review at `at.0`.
     pub(super) fn line_comment_row(
         &self,
-        at: (usize, usize),
-        review: &Review,
-        width: Pixels,
-        window: &Window,
+        line_comment: &LineComment,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let line_comment = &review.line_comments[at.1];
-        let id = SharedString::from(format!("line-comment-{}-{}", at.0, at.1));
-        let row = |said| ThreadRow::new(id, line_comment.place.clone(), said, width);
-        // These come with the files.
-        let Some(comment) = self.comments.on_forge(&line_comment.id) else {
-            return row(line_comment.said.clone()).into_any_element();
-        };
-        let toggle = view_callback(cx, move |this: &mut Self, _, cx| {
-            this.toggle_line_comment(at, cx)
-        });
-        if !line_comment.state.is_open() {
-            return row(line_comment.said.clone())
-                .resolved(line_comment.resolved)
-                .on_click(toggle)
-                .into_any_element();
-        }
-        let now = self.projects.read(cx).now();
-        let viewport = self.overview.as_ref().map(|it| &it.conversation.viewport);
-        let code = viewport.filter(|_| !comment.is_on_file());
-        let go = match comment.is_on_file() {
-            true => Some("Go to file"),
-            false => comment.lines().map(|_| "Go to line"),
-        };
-        let comment_id = comment.id;
-        let go = go.filter(|_| comment.file.is_some()).map(|label| {
-            Button::new("go-to-comment", label)
-                .style(ButtonStyle::Quiet)
-                .small()
-                .on_click(view_callback(cx, move |this: &mut Self, window, cx| {
-                    this.go_to_comment(comment_id, window, cx);
-                    window.focus(&this.focus_handle, cx);
-                }))
-        });
-        row(comment.said_by(&line_comment.state, now).collect())
-            .open(true)
-            .when_some(code, |row, viewport| {
-                row.code(self.comment_code(comment, viewport, window, cx))
-            })
-            .when_some(go, ThreadRow::end)
-            .on_click(toggle)
-            .on_turn(view_callback_with(
-                cx,
-                move |this: &mut Self, part, _, cx| {
-                    this.change_line_comment(at, |state| state.turn(part), cx)
-                },
-            ))
-            .into_any_element()
+        let LineComment { id, place, said } = line_comment;
+        // It comes with the files.
+        let comment = self.comments.on_forge(id).map(|comment| comment.id);
+        ThreadRow::new(
+            SharedString::from(id.0.clone()),
+            place.clone(),
+            said.clone(),
+        )
+        .when_some(comment, |row, id| {
+            row.on_click(view_callback(cx, move |this: &mut Self, window, cx| {
+                this.read_in_code(id, window, cx);
+            }))
+        })
+        .into_any_element()
     }
 
-    /// Asks for the colors of the code that open ones are on, while the overview shows.
-    pub(in crate::reading) fn color_line_comments(&self, cx: &mut App) {
-        let Some((overview, height)) = self.overview.as_ref().zip(self.overview_height()) else {
+    /// Goes to it in the code and opens it there. One with no line there opens in the list of
+    /// comments, which has the code it was on.
+    fn read_in_code(&mut self, id: CommentId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(comment) = self.comments.get(id) else {
             return;
         };
-        if self.scroll_top() >= height {
-            return;
-        }
-        let Conversation {
-            reviews, viewport, ..
-        } = &overview.conversation;
-        // A file's are asked for together, since asking again lets go of what was asked before.
-        let mut wanted: BTreeMap<usize, Vec<editor::Row>> = BTreeMap::new();
-        let comments = reviews.iter().flat_map(|review| &review.line_comments);
-        for open in comments.filter(|comment| comment.state.is_open()) {
-            let Some(comment) = self.comments.on_forge(&open.id) else {
-                continue;
-            };
-            let rows = self.code_of(comment).map(|(_, rows)| rows);
-            let rows = rows.into_iter().flatten().filter_map(SnippetRow::code);
-            if let Some(file) = comment.file {
-                wanted.entry(file).or_default().extend(rows);
+        let open = comment.state.is_open();
+        if comment.row(&self.lines).is_some() {
+            self.go_to_comment(id, window, cx);
+            if !open {
+                self.toggle_thread(id, cx);
             }
+        } else {
+            self.open_comments(Status::OnForge, cx);
+            self.choose_comment(Some(id), window, cx);
         }
-        for (file, rows) in wanted {
-            if let Some(document) = &self.files[file].file.document {
-                request_colors(document, viewport, &rows, &rows, cx);
-            }
-        }
-    }
-
-    pub(in crate::reading) fn toggle_line_comment(
-        &mut self,
-        at: (usize, usize),
-        cx: &mut Context<Self>,
-    ) {
-        self.change_line_comment(at, ThreadState::toggle, cx);
-    }
-
-    fn change_line_comment(
-        &mut self,
-        (review, at): (usize, usize),
-        change: impl FnOnce(&mut ThreadState),
-        cx: &mut Context<Self>,
-    ) {
-        let change = |review: &mut Review| {
-            if let Some(comment) = review.line_comments.get_mut(at) {
-                change(&mut comment.state);
-            }
-        };
-        self.change_review(review, change, cx);
+        window.focus(&self.focus_handle, cx);
     }
 }

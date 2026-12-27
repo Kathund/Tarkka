@@ -206,7 +206,7 @@ impl ReadingView {
         }
         let inside = width_inside(page.width, window);
         let shown = (scrolled, scrolled + page.height);
-        let remarks = self.remarks_between(&overview.conversation, shown, inside, window, cx);
+        let remarks = self.remarks_between(&overview.conversation, shown, inside, cx);
         let remarks = remarks.into_iter().map(|(top, card)| {
             let place = div().absolute().left(PADDING_X).top(top).w(inside);
             place.child(as_text(card, cx))

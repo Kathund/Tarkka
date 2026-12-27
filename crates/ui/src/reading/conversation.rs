@@ -7,7 +7,7 @@ mod review;
 
 use components::{Button, ButtonStyle, IconName, ThreadCard, ThreadFold, height_at};
 use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
-use model::{FullPullRequest, Remark, SyntaxViewport};
+use model::{FullPullRequest, Remark};
 use theme::{ActiveTheme, Density, Dp, Typeset, dp};
 
 use self::{entry::Entry, review::Review};
@@ -25,8 +25,6 @@ pub(super) struct Conversation {
     others_open: bool,
     /// How many things were said about the pull request as a whole.
     pub said: usize,
-    /// The code that open line comments are on gets its colors for this.
-    viewport: SyntaxViewport,
     pieces: Vec<Piece>,
     /// Where each of those is on the page, the space above it included.
     places: Geometry,
@@ -57,7 +55,6 @@ impl Conversation {
             others: others.collect(),
             others_open: false,
             said: full.remarks.len(),
-            viewport: SyntaxViewport::default(),
             pieces: Vec::new(),
             places: Geometry::default(),
             reviews,
@@ -72,11 +69,6 @@ impl Conversation {
         let reviews = self.reviews.iter_mut().map(|review| &mut review.entry);
         let entries = reviews.chain(&mut self.others);
         entries.map(|entry| &mut entry.written)
-    }
-
-    /// The code of open line comments may have more lines now, or fewer.
-    pub fn lines_changed(&mut self) {
-        self.reviews.iter_mut().for_each(Review::changed);
     }
 
     fn shown(&self) -> Vec<Piece> {
@@ -191,7 +183,7 @@ impl ReadingView {
             entry.is_some_and(|entry| !entry.state.is_measured(measured))
         });
         let cards = changed.map(|piece| {
-            let card = self.piece(conversation, piece, width, window, cx);
+            let card = self.piece(conversation, piece, width, cx);
             (piece, card)
         });
         let cards: Vec<_> = cards.collect();
@@ -212,7 +204,6 @@ impl ReadingView {
         conversation: &Conversation,
         (top, bottom): (Pixels, Pixels),
         width: Pixels,
-        window: &Window,
         cx: &Context<Self>,
     ) -> Vec<(Pixels, AnyElement)> {
         let Conversation { pieces, places, .. } = conversation;
@@ -221,7 +212,7 @@ impl ReadingView {
         }
         let shown = places.row_at(top)..=places.row_at(bottom);
         let parts = shown.map(|at| {
-            let part = self.piece(conversation, pieces[at], width, window, cx);
+            let part = self.piece(conversation, pieces[at], width, cx);
             (places.top(at), part)
         });
         parts.collect()
@@ -232,11 +223,10 @@ impl ReadingView {
         conversation: &Conversation,
         piece: Piece,
         width: Pixels,
-        window: &Window,
         cx: &Context<Self>,
     ) -> AnyElement {
         let part = match piece {
-            Piece::Review(at) => self.review_card(at, &conversation.reviews[at], width, window, cx),
+            Piece::Review(at) => self.review_card(at, &conversation.reviews[at], width, cx),
             Piece::Fold => self.others_fold(conversation, cx).into_any_element(),
             Piece::Other(at) => self
                 .entry_card(piece, &conversation.others[at], width, cx)

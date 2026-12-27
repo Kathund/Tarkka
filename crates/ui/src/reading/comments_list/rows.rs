@@ -68,11 +68,7 @@ impl ReadingView {
             items.extend(rows(file));
         }
         if self.lists_sent() {
-            let count = self
-                .comments
-                .resolved()
-                .filter(|comment| self.is_by_person(comment))
-                .count();
+            let count = self.comments.resolved().count();
             items.extend((count > 0).then_some(Item::Resolved(count)));
         }
         items.extend(rows(&resolved));

@@ -96,6 +96,9 @@ impl ReadingView {
             });
             // A suggestion may take more lines than before, or fewer.
             comment.state.rewritten();
+            if let Some(overview) = &mut self.overview {
+                overview.conversation.lines_changed();
+            }
         }
     }
 
@@ -148,7 +151,9 @@ impl ReadingView {
         let open = comment.state.is_open();
         // Closed, its line leaves the time to the text.
         let said: Vec<_> = match on_file && open {
-            true => comment.said_by(self.projects.read(cx).now()).collect(),
+            true => comment
+                .said_by(&comment.state, self.projects.read(cx).now())
+                .collect(),
             false => comment.said().collect(),
         };
         let card = CommentCard::new(("comment", id), said, width)

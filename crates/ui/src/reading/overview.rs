@@ -87,12 +87,7 @@ impl Overview {
     }
 
     fn written(&mut self) -> impl Iterator<Item = &mut Written> {
-        let said = self
-            .conversation
-            .entries
-            .iter_mut()
-            .map(|entry| &mut entry.written);
-        iter::once(&mut self.description).chain(said)
+        iter::once(&mut self.description).chain(self.conversation.written())
     }
 
     fn color(&mut self, cx: &mut Context<ReadingView>) -> Task<()> {
@@ -168,8 +163,9 @@ impl ReadingView {
         }
         if let Some(overview) = &mut self.overview {
             overview.top = Some((from, top));
-            let end = overview.conversation.place(top);
-            overview.height = Some(end + PADDING_BOTTOM.to_pixels(window.rem_size()));
+            let rem = window.rem_size();
+            let end = overview.conversation.place(top, cx.density(), rem);
+            overview.height = Some(end + PADDING_BOTTOM.to_pixels(rem));
         }
         self.measured = None;
     }
@@ -210,7 +206,7 @@ impl ReadingView {
         }
         let inside = width_inside(page.width, window);
         let shown = (scrolled, scrolled + page.height);
-        let remarks = self.remarks_between(&overview.conversation, shown, inside, cx);
+        let remarks = self.remarks_between(&overview.conversation, shown, inside, window, cx);
         let remarks = remarks.into_iter().map(|(top, card)| {
             let place = div().absolute().left(PADDING_X).top(top).w(inside);
             place.child(as_text(card, cx))
@@ -254,7 +250,7 @@ impl ReadingView {
     fn draw_said(&self, top: Div, overview: &Overview, inside: Pixels, cx: &Context<Self>) -> Div {
         let conversation = &overview.conversation;
         let conversation =
-            (!conversation.entries.is_empty()).then(|| self.conversation_title(conversation, cx));
+            (!conversation.is_empty()).then(|| self.conversation_title(conversation, cx));
         let description = match overview.description.document.blocks.is_empty() {
             true => div()
                 .text_color(cx.theme().colors.text_faint)

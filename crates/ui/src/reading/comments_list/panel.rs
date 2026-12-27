@@ -1,7 +1,7 @@
 //! Draws the list of comments over the page, and the prompt they'd be copied as.
 
 use components::{
-    Button, ButtonRow, ButtonStyle, Checkbox, IconName, SegmentedControl, Ticked, Tone, height_at,
+    Button, ButtonRow, ButtonStyle, Checkbox, SegmentedControl, Ticked, Tone, height_at,
 };
 use gpui::{AnyElement, Context, Div, Pixels, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, HAIRLINE, Shadow, Typeset, dp};
@@ -115,7 +115,6 @@ impl ReadingView {
                 SegmentedControl::new("whose-comments", options, self.comment_list.lists as usize)
                     .compact()
                     .on_select(view_callback_with(cx, |this: &mut Self, which, _, cx| {
-                        this.comment_list.person = None;
                         let status = match which {
                             0 => Status::Unsent,
                             _ => Status::OnForge,
@@ -132,16 +131,6 @@ impl ReadingView {
                 })
                 .into_any_element(),
         };
-        let person = self.comment_list.person.clone().map(|person| {
-            Button::new("only-person", person)
-                .style(ButtonStyle::Quiet)
-                .icon(IconName::X)
-                .small()
-                .on_click(view_callback(cx, |this: &mut Self, _, cx| {
-                    this.comment_list.person = None;
-                    cx.notify();
-                }))
-        });
         div()
             .flex()
             .flex_none()
@@ -161,7 +150,6 @@ impl ReadingView {
                     }))
             }))
             .child(which)
-            .children(person)
     }
 
     fn no_comments(&self, cx: &Context<Self>) -> Div {

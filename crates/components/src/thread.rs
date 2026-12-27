@@ -7,12 +7,12 @@ use gpui::{AnyElement, App, Div, ElementId, Pixels, Window, div, prelude::*};
 use theme::{ActiveTheme, ColorRole, Dp, dp};
 
 use crate::{
-    Avatar, Callback, Icon, Part, Said, child_id,
-    comment_text::{BESIDE, SaidInFull, after_name, replies},
+    Callback, Icon, Part, Said, child_id,
+    comment_text::{SaidInFull, after_name, replies},
     natural_width,
 };
 
-/// Under what goes below everything that was said.
+/// Under the buttons that go below everything that was said.
 const BELOW: Dp = dp(8.);
 
 #[derive(IntoElement)]
@@ -28,7 +28,6 @@ pub struct Thread {
     mark: Option<(Icon, &'static str)>,
     end: Option<AnyElement>,
     actions: Option<Actions>,
-    under: Option<AnyElement>,
     on_turn: Option<Callback<(usize, Part)>>,
 }
 
@@ -65,7 +64,6 @@ impl Thread {
             mark: None,
             end: None,
             actions: None,
-            under: None,
             on_turn: None,
         }
     }
@@ -78,12 +76,6 @@ impl Thread {
     /// Says after the first name what they did, or where.
     pub fn mark(mut self, icon: Icon, words: &'static str) -> Self {
         self.mark = Some((icon, words));
-        self
-    }
-
-    /// Goes under everything that was said, in line with it, once it's open.
-    pub fn under(mut self, under: impl IntoElement) -> Self {
-        self.under = Some(under.into_any_element());
         self
     }
 
@@ -218,11 +210,8 @@ impl Thread {
                 .after(std::mem::take(&mut end))
                 .on_turn(turns(&self.on_turn, index))
         });
-        let under = |left| div().flex().pl(left).pr(right).pb(BELOW);
-        div()
-            .children(said)
-            .children(below.map(|actions| under(left).child(actions)))
-            .children((self.under).map(|it| under(left + Avatar::SIZE + BESIDE).child(it)))
+        let below = below.map(|actions| div().flex().pl(left).pr(right).pb(BELOW).child(actions));
+        div().children(said).children(below)
     }
 }
 
@@ -244,8 +233,14 @@ impl RenderOnce for Thread {
 }
 
 mod card;
+mod fold;
+mod resolved_row;
+mod row;
 pub use card::ThreadCard;
 pub(crate) use card::edge;
+pub use fold::ThreadFold;
+pub use resolved_row::ResolvedRow;
+pub use row::ThreadRow;
 
 #[cfg(feature = "mocks")]
 mod mocks;

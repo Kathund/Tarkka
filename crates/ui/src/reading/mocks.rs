@@ -227,6 +227,27 @@ fn talk_long(full: &mut FullPullRequest) {
     }
 }
 
+fn open_line_comment(view: &mut ReadingView, _: &mut Window, cx: &mut Context<ReadingView>) {
+    view.toggle_line_comment((0, 0), cx);
+    view.toggle_resolved(0, cx);
+}
+
+/// Some of its comments on the code are resolved.
+fn line_comment(window: &mut Window, cx: &mut App) -> AnyView {
+    let resolve_some = |full: &mut FullPullRequest| {
+        for thread in &mut full.threads[4..=6] {
+            thread.resolved = true;
+        }
+    };
+    from_git(
+        FakeGit::default(),
+        resolve_some,
+        open_line_comment,
+        window,
+        cx,
+    )
+}
+
 /// The everyday one, `with` something about it changed, read from `git`.
 fn from_git(
     git: FakeGit,
@@ -327,21 +348,33 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::mock("reading", "pull_request_checks_failed", |window, cx| {
             from_git(FakeGit::default(), fail_checks, |_, _, _| {}, window, cx)
         }),
-        // Too long for the page, so it has a way to the newest.
+        // Everyone went on until it was approved.
         mock_window::fixed("reading", "pull_request_talk", |window, cx| {
             from_git(FakeGit::default(), talk_long, |_, _, _| {}, window, cx)
         })
         .size(1100., 800.),
-        // At the end of a long conversation.
-        mock_window::mock("reading", "pull_request_conversation", |window, cx| {
-            from_git(
-                FakeGit::default(),
-                talk_long,
-                |view, window, cx| view.go_to_newest(window, cx),
-                window,
-                cx,
-            )
-        }),
+        // A line comment and the resolved ones open.
+        mock_window::fixed("reading", "pull_request_line_comment", line_comment).size(1100., 1400.),
+        // As wide as in the smallest window.
+        mock_window::fixed("reading", "pull_request_line_comment_narrow", line_comment)
+            .size(720., 1700.),
+        // Everything besides the reviews.
+        mock_window::fixed("reading", "pull_request_others", |window, cx| {
+            let then: Then = |view, _, cx| view.toggle_others(cx);
+            from_git(FakeGit::default(), talk_long, then, window, cx)
+        })
+        .size(1100., 1400.),
+        // Comments and no review yet, too long for the page.
+        mock_window::fixed("reading", "pull_request_unreviewed", |window, cx| {
+            let unreviewed = |full: &mut FullPullRequest| {
+                talk_long(full);
+                full.pull.reviews.clear();
+                full.threads.clear();
+                full.remarks.retain(|remark| remark.verdict.is_none());
+            };
+            from_git(FakeGit::default(), unreviewed, |_, _, _| {}, window, cx)
+        })
+        .size(1100., 800.),
         // Its files are slow enough to come for a spinner.
         mock_window::fixed("reading", "pull_request_reading", |window, cx| {
             let view = opening(window, cx);
@@ -408,6 +441,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let bare = |full: &mut FullPullRequest| {
                 full.description.clear();
                 full.remarks.clear();
+                full.threads.clear();
                 full.pull.reviews.clear();
                 full.waiting_on.clear();
                 full.pull.wants_you = false;
@@ -578,9 +612,6 @@ pub(crate) fn mocks() -> Vec<Mock> {
                 window,
                 cx,
             )
-        }),
-        mock_window::fixed("reading", "comments_by", |window, cx| {
-            everyday(|view, _, cx| view.open_comments_by("jonas", cx), window, cx)
         }),
         mock_window::fixed("reading", "comments_unsent", |window, cx| {
             everyday(

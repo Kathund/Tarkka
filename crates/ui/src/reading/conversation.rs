@@ -1,46 +1,121 @@
-//! What was said about a pull request as a whole, oldest first, at the end of its overview.
+//! What was said about a pull request, at the end of its overview: where each review stands, over
+//! every other comment on it as a whole.
 
-use components::{Button, ButtonStyle, IconName, Thread, ThreadCard, height_at};
+mod entry;
+mod line_comment;
+mod review;
+
+use components::{Button, ButtonStyle, IconName, ThreadCard, ThreadFold, height_at};
 use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
-use markdown::Document;
-use model::{FullPullRequest, Remark, ReviewThread};
-use theme::{ActiveTheme, Typeset, dp};
+use model::{FullPullRequest, Remark, SyntaxViewport};
+use theme::{ActiveTheme, Density, Dp, Typeset, dp};
 
-use super::{
-    ReadingView, geometry::Geometry, loading::Loading, measure::Measured, thread_state::ThreadState,
-};
-use crate::{
-    age::age_or_now, review_mark::mark, view_callback, view_callback_with, written::Written,
-};
+use self::{entry::Entry, review::Review};
+use super::{ReadingView, geometry::Geometry, measure::Measured};
+use crate::{view_callback, view_callback_with, written::Written};
+
+/// The space over each card and over the line that folds some of them.
+const ABOVE: Dp = dp(8.);
 
 pub(super) struct Conversation {
-    /// Oldest first.
-    pub entries: Vec<Entry>,
-    /// Where each is on the page, the space above it included.
+    reviews: Vec<Review>,
+    /// What isn't in one of those, oldest first.
+    others: Vec<Entry>,
+    /// Whether they show under their line. Without reviews over them they always do.
+    others_open: bool,
+    /// How many things were said about the pull request as a whole.
+    pub said: usize,
+    /// The code that open line comments are on gets its colors for this.
+    viewport: SyntaxViewport,
+    pieces: Vec<Piece>,
+    /// Where each of those is on the page, the space above it included.
     places: Geometry,
 }
 
-pub(super) struct Entry {
-    remark: Remark,
-    pub written: Written,
-    /// A bot's is one line until it's opened.
-    state: ThreadState,
-    /// How many unresolved threads its author is in, for someone's last review.
-    line_comments: usize,
+/// What goes on the page, one under the other.
+#[derive(Clone, Copy)]
+enum Piece {
+    Review(usize),
+    /// The line the others fold into.
+    Fold,
+    Other(usize),
 }
 
 impl Conversation {
     /// `issues` is what the address of a number such as `#12` starts with.
     pub fn new(full: &FullPullRequest, issues: &str) -> Self {
+        let mut remarks: Vec<&Remark> = full.remarks.iter().collect();
+        let reviews = review::reviews(full, issues, &mut remarks);
+        let others = remarks.into_iter().map(|remark| {
+            let entry = Entry::new(remark, issues);
+            match reviews.is_empty() {
+                true => entry,
+                false => entry.folded(),
+            }
+        });
         Self {
-            entries: entries(full, issues),
+            others: others.collect(),
+            others_open: false,
+            said: full.remarks.len(),
+            viewport: SyntaxViewport::default(),
+            pieces: Vec::new(),
             places: Geometry::default(),
+            reviews,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.reviews.is_empty() && self.others.is_empty()
+    }
+
+    pub fn written(&mut self) -> impl Iterator<Item = &mut Written> {
+        let reviews = self.reviews.iter_mut().map(|review| &mut review.entry);
+        let entries = reviews.chain(&mut self.others);
+        entries.map(|entry| &mut entry.written)
+    }
+
+    /// The code of open line comments may have more lines now, or fewer.
+    pub fn lines_changed(&mut self) {
+        self.reviews.iter_mut().for_each(Review::changed);
+    }
+
+    fn shown(&self) -> Vec<Piece> {
+        let folds = !self.reviews.is_empty() && !self.others.is_empty();
+        let others = match folds && !self.others_open {
+            true => 0,
+            false => self.others.len(),
+        };
+        (0..self.reviews.len())
+            .map(Piece::Review)
+            .chain(folds.then_some(Piece::Fold))
+            .chain((0..others).map(Piece::Other))
+            .collect()
+    }
+
+    fn entry(&self, piece: Piece) -> Option<&Entry> {
+        match piece {
+            Piece::Review(at) => self.reviews.get(at).map(|review| &review.entry),
+            Piece::Other(at) => self.others.get(at),
+            Piece::Fold => None,
+        }
+    }
+
+    fn entry_mut(&mut self, piece: Piece) -> Option<&mut Entry> {
+        match piece {
+            Piece::Review(at) => self.reviews.get_mut(at).map(|review| &mut review.entry),
+            Piece::Other(at) => self.others.get_mut(at),
+            Piece::Fold => None,
         }
     }
 
     /// Puts the cards under each other, the first of them `above` down. Returns where they end.
-    pub fn place(&mut self, above: Pixels) -> Pixels {
-        let heights = self.entries.iter().map(|entry| entry.state.height());
+    pub fn place(&mut self, above: Pixels, density: &Density, rem: Pixels) -> Pixels {
+        let fold = (ABOVE + ThreadFold::height(density)).to_pixels(rem);
+        self.pieces = self.shown();
+        let heights = self.pieces.iter().map(|&piece| {
+            let entry = self.entry(piece);
+            entry.map_or(fold, |entry| entry.state.height())
+        });
         self.places = Geometry::under(above, heights);
         self.places.height()
     }
@@ -48,33 +123,6 @@ impl Conversation {
     fn height(&self) -> Pixels {
         self.places.height() - self.places.top(0)
     }
-}
-
-fn entries(full: &FullPullRequest, issues: &str) -> Vec<Entry> {
-    let is_last_review = |at: usize| {
-        let after = &full.remarks[at + 1..];
-        let of = &full.remarks[at];
-        of.verdict.is_some()
-            && !(after.iter()).any(|it| it.verdict.is_some() && it.author == of.author)
-    };
-    let entry = |(at, remark): (usize, &Remark)| Entry {
-        written: Written::new(Document::comment_in(&remark.text, issues)),
-        state: ThreadState::new(!remark.by_bot || remark.text.trim().is_empty()),
-        line_comments: match is_last_review(at) {
-            true => threads_with(&remark.author, &full.threads),
-            false => 0,
-        },
-        remark: remark.clone(),
-    };
-    full.remarks.iter().enumerate().map(entry).collect()
-}
-
-fn threads_with(person: &str, threads: &[ReviewThread]) -> usize {
-    let is_in = |thread: &&ReviewThread| {
-        let mut comments = thread.comments.iter();
-        !thread.resolved && comments.any(|comment| comment.author == person)
-    };
-    threads.iter().filter(is_in).count()
 }
 
 impl ReadingView {
@@ -86,8 +134,14 @@ impl ReadingView {
     ) -> Div {
         let colors = &cx.theme().colors;
         let density = cx.density();
+        let (title, count) = match conversation.reviews.len() {
+            0 => ("Conversation", conversation.others.len()),
+            reviews => ("Reviews", reviews),
+        };
         let page = self.bounds.get().map(|page| page.size.height);
-        let long = page.is_some_and(|page| conversation.height() > page);
+        // The line the others fold into says what's newest.
+        let long = conversation.reviews.is_empty()
+            && page.is_some_and(|page| conversation.height() > page);
         let newest = long.then(|| {
             Button::new("newest-remark", "Newest")
                 .icon(IconName::ArrowDown)
@@ -108,13 +162,13 @@ impl ReadingView {
                 div()
                     .typeset(density.title)
                     .text_color(colors.text_strong)
-                    .child("Conversation"),
+                    .child(title),
             )
             .child(
                 div()
                     .flex_1()
                     .text_color(colors.text_muted)
-                    .child(conversation.entries.len().to_string()),
+                    .child(count.to_string()),
             )
             .children(newest)
     }
@@ -131,108 +185,136 @@ impl ReadingView {
         let Some(overview) = &self.overview else {
             return false;
         };
-        let entries = overview.conversation.entries.iter().enumerate();
-        let changed = entries.filter(|(_, entry)| !entry.state.is_measured(measured));
-        let cards = changed.map(|(at, entry)| (at, self.remark_card(at, entry, width, cx)));
+        let conversation = &overview.conversation;
+        let changed = conversation.shown().into_iter().filter(|&piece| {
+            let entry = conversation.entry(piece);
+            entry.is_some_and(|entry| !entry.state.is_measured(measured))
+        });
+        let cards = changed.map(|piece| {
+            let card = self.piece(conversation, piece, width, window, cx);
+            (piece, card)
+        });
         let cards: Vec<_> = cards.collect();
         let any = !cards.is_empty();
-        for (at, card) in cards {
+        for (piece, card) in cards {
             let height = height_at(width, card, window, cx);
-            if let Some(overview) = &mut self.overview {
-                let entry = &mut overview.conversation.entries[at];
+            let overview = self.overview.as_mut();
+            if let Some(entry) = overview.and_then(|it| it.conversation.entry_mut(piece)) {
                 entry.state.measure(measured, height);
             }
         }
         any
     }
 
-    /// The cards that show between `top` and `bottom`, each with where it goes.
+    /// The parts that show between `top` and `bottom`, each with where it goes.
     pub(super) fn remarks_between(
         &self,
         conversation: &Conversation,
         (top, bottom): (Pixels, Pixels),
         width: Pixels,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Vec<(Pixels, AnyElement)> {
-        let Conversation { entries, places } = conversation;
-        if entries.is_empty() || bottom < places.top(0) {
+        let Conversation { pieces, places, .. } = conversation;
+        if pieces.is_empty() || bottom < places.top(0) {
             return Vec::new();
         }
         let shown = places.row_at(top)..=places.row_at(bottom);
-        let cards = shown.map(|at| {
-            let card = self.remark_card(at, &entries[at], width, cx);
-            (places.top(at), card)
+        let parts = shown.map(|at| {
+            let part = self.piece(conversation, pieces[at], width, window, cx);
+            (places.top(at), part)
         });
-        cards.collect()
+        parts.collect()
     }
 
-    fn remark_card(
+    fn piece(
         &self,
-        at: usize,
+        conversation: &Conversation,
+        piece: Piece,
+        width: Pixels,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let part = match piece {
+            Piece::Review(at) => self.review_card(at, &conversation.reviews[at], width, window, cx),
+            Piece::Fold => self.others_fold(conversation, cx).into_any_element(),
+            Piece::Other(at) => self
+                .entry_card(piece, &conversation.others[at], width, cx)
+                .into_any_element(),
+        };
+        let part = div()
+            .debug_selector(move || match piece {
+                Piece::Review(_) => "review".into(),
+                Piece::Fold => "others".into(),
+                Piece::Other(_) => "remark".into(),
+            })
+            .child(part);
+        div().pt(ABOVE).child(part).into_any_element()
+    }
+
+    fn others_fold(&self, conversation: &Conversation, cx: &Context<Self>) -> ThreadFold {
+        let now = self.projects.read(cx).now();
+        let label = match conversation.others.len() {
+            1 => "1 other comment".into(),
+            count => format!("{count} other comments"),
+        };
+        let last = conversation.others.last();
+        let last = last.filter(|_| !conversation.others_open);
+        let toggle = view_callback(cx, |this: &mut Self, _, cx| this.toggle_others(cx));
+        ThreadFold::new("others", label, last.map(|entry| entry.said(now)), toggle)
+    }
+
+    pub(super) fn toggle_others(&mut self, cx: &mut Context<Self>) {
+        if let Some(overview) = &mut self.overview {
+            let conversation = &mut overview.conversation;
+            conversation.others_open = !conversation.others_open;
+            overview.measure_again();
+        }
+        cx.notify();
+    }
+
+    fn entry_card(
+        &self,
+        piece: Piece,
         entry: &Entry,
         width: Pixels,
         cx: &Context<Self>,
-    ) -> AnyElement {
-        let Entry {
-            remark,
-            written,
-            state,
-            line_comments,
-        } = entry;
-        let said = (state.said(0, remark.author.clone(), written))
-            .age(age_or_now(self.projects.read(cx).now(), remark.at));
-        let thread = Thread::new(("remark", at), [said], width)
-            .open(state.is_open())
-            .when_some(remark.verdict.map(mark), |thread, mark| {
-                thread.mark(mark.icon(&cx.theme().colors), mark.deed())
-            })
+    ) -> ThreadCard {
+        let id = match piece {
+            Piece::Review(at) => ("review", at),
+            Piece::Fold => ("others", 0),
+            Piece::Other(at) => ("remark", at),
+        };
+        let now = self.projects.read(cx).now();
+        let counts = matches!(piece, Piece::Review(_));
+        let thread = entry
+            .thread(id, counts, now, width, cx)
             .on_turn(view_callback_with(
                 cx,
                 move |this: &mut Self, part, _, cx| {
-                    this.change_remark(at, |state| state.turn(part), cx)
+                    this.change_entry(piece, |entry| entry.state.turn(part), cx)
                 },
-            ))
-            .when(*line_comments > 0, |thread| {
-                thread.under(self.line_comments(at, &remark.author, *line_comments, cx))
-            });
-        let card = ThreadCard::new(thread).when(remark.by_bot, |card| {
+            ));
+        ThreadCard::new(thread).when(entry.folds, |card| {
             card.on_click(view_callback(cx, move |this: &mut Self, _, cx| {
-                this.change_remark(at, ThreadState::toggle, cx)
+                this.change_entry(piece, |entry| entry.state.toggle(), cx)
             }))
-        });
-        let card = div().debug_selector(|| "remark".into()).child(card);
-        div().pt_2().child(card).into_any_element()
+        })
     }
 
-    /// Lists the threads `person` is in.
-    fn line_comments(&self, at: usize, person: &str, count: usize, cx: &Context<Self>) -> Button {
-        let label = match count {
-            1 => "1 line comment".into(),
-            count => format!("{count} line comments"),
-        };
-        let person = person.to_string();
-        Button::new(("line-comments", at), label)
-            .icon(IconName::MessageSquare)
-            .style(ButtonStyle::Quiet)
-            .small()
-            // They come with the files.
-            .disabled(!matches!(self.loading, Loading::Done { .. }))
-            .on_click(view_callback(cx, move |this: &mut Self, window, cx| {
-                this.open_comments_by(person.clone(), cx);
-                window.focus(&this.focus_handle, cx);
-            }))
-    }
-
-    fn change_remark(
+    fn change_entry(
         &mut self,
-        at: usize,
-        change: impl FnOnce(&mut ThreadState),
+        piece: Piece,
+        change: impl FnOnce(&mut Entry),
         cx: &mut Context<Self>,
     ) {
         let overview = self.overview.as_mut();
-        if let Some(entry) = overview.and_then(|it| it.conversation.entries.get_mut(at)) {
-            change(&mut entry.state);
+        if let Some(entry) = overview.and_then(|it| it.conversation.entry_mut(piece)) {
+            change(entry);
         }
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -280,12 +280,18 @@ fn listing_the_checks_moves_the_files_down_and_folding_them_moves_them_back(
     assert_eq!(turned(), listed);
 }
 
+fn unreviewed(full: &mut FullPullRequest) {
+    full.pull.reviews.clear();
+    full.threads.clear();
+}
+
 #[gpui::test]
 fn newest_goes_to_the_end_of_a_conversation_too_long_for_the_page(cx: &mut TestAppContext) {
     let (_, cx) = page(Arc::new(FakeGit::default()), cx);
     assert!(cx.debug_bounds("button:Newest").is_none());
 
     let talk = |full: &mut FullPullRequest| {
+        unreviewed(full);
         let more = (0..20).map(|age| reading::remark("wanda", None, age, "Still waiting."));
         full.remarks.extend(more);
     };
@@ -302,6 +308,7 @@ fn newest_goes_to_the_end_of_a_conversation_too_long_for_the_page(cx: &mut TestA
 #[gpui::test]
 fn a_bot_s_remark_opens_and_folds_when_it_s_clicked(cx: &mut TestAppContext) {
     let only_a_bot = |full: &mut FullPullRequest| {
+        unreviewed(full);
         let text = "Coverage went up.\n\nBy a lot.\n\nIn every file.";
         full.remarks = vec![reading::remark("coverage-bot", None, 5, text)];
     };
@@ -319,20 +326,46 @@ fn a_bot_s_remark_opens_and_folds_when_it_s_clicked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_review_counts_the_threads_its_button_lists(cx: &mut TestAppContext) {
-    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
-    for (button, count) in [
-        ("button:5 line comments", "5"),
-        ("button:6 line comments", "6"),
-    ] {
-        let button = cx.debug_bounds(button).unwrap();
-        click(cx, button.center());
+fn other_comments_show_under_the_reviews_once_their_line_is_clicked(cx: &mut TestAppContext) {
+    // So the line is on screen.
+    let fewer = |full: &mut FullPullRequest| full.threads.clear();
+    let (view, cx) = page_with(Arc::new(FakeGit::default()), fewer, cx);
+    let mut turned = || {
+        let fold = cx.debug_bounds("thread-fold").unwrap();
+        click(cx, fold.center());
         settle(cx);
-        let listed = view.read_with(cx, |view, _| view.comment_steps().unwrap().count);
-        assert_eq!(listed[1], count);
-        view.update_in(cx, |view, window, cx| view.close_comments(true, window, cx));
+        let shown = cx.debug_bounds("remark").is_some();
+        let height = view.read_with(cx, |view, _| view.overview_height().unwrap());
+        (shown, height)
+    };
+    let (open, folded) = (turned(), turned());
+    assert!(open.0 && !folded.0);
+    assert!(open.1 > folded.1);
+    assert_eq!(turned(), open);
+}
+
+#[gpui::test]
+fn a_line_comment_opens_in_its_review_and_goes_to_its_line(cx: &mut TestAppContext) {
+    let only_one = |full: &mut FullPullRequest| full.threads.truncate(1);
+    let (view, cx) = page_with(Arc::new(FakeGit::default()), only_one, cx);
+    let mut turned = || {
+        let row = cx.debug_bounds("thread-row").unwrap();
+        click(cx, row.center());
         settle(cx);
-    }
+        view.read_with(cx, |view, _| view.overview_height().unwrap())
+    };
+    let (open, folded) = (turned(), turned());
+    assert!(open > folded);
+    assert_eq!(turned(), open);
+    let go = cx.debug_bounds("button:Go to line").unwrap();
+    click(cx, go.center());
+    settle(cx);
+    view.read_with(cx, |view, _| {
+        let comment = view.comments.unresolved().next().unwrap();
+        let picked = view.pick.map(|pick| (pick.from, pick.to));
+        assert_eq!(picked, comment.lines());
+        assert_eq!(view.current_file(), comment.file);
+    });
 }
 
 #[gpui::test]

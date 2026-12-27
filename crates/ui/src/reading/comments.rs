@@ -5,7 +5,7 @@ use std::{rc::Rc, time::SystemTime};
 use components::{CodeLook, Said};
 use gpui::{App, Task};
 use markdown::Document;
-use model::{DiffLine, ReviewComment, ReviewPlace, ReviewThread};
+use model::{DiffLine, ForgeId, ReviewComment, ReviewPlace, ReviewThread};
 
 use super::{
     follow::Followed,
@@ -120,15 +120,18 @@ impl Comment {
     }
 
     pub fn said(&self) -> impl Iterator<Item = Said> {
-        let comments = self.thread.comments.iter().zip(&self.written).enumerate();
-        comments.map(|(index, (comment, written))| {
-            self.state.said(index, comment.author.clone(), written)
-        })
+        self.said_in(&self.state)
     }
 
-    /// The same with how long before `now` each was said, where the forge knows it.
-    pub fn said_by(&self, now: SystemTime) -> impl Iterator<Item = Said> {
-        let comments = self.thread.comments.iter().zip(self.said());
+    fn said_in(&self, state: &ThreadState) -> impl Iterator<Item = Said> {
+        let comments = self.thread.comments.iter().zip(&self.written).enumerate();
+        comments
+            .map(|(index, (comment, written))| state.said(index, comment.author.clone(), written))
+    }
+
+    /// As it shows in `state`, with how long before `now` each was said, where the forge knows it.
+    pub fn said_by(&self, state: &ThreadState, now: SystemTime) -> impl Iterator<Item = Said> {
+        let comments = self.thread.comments.iter().zip(self.said_in(state));
         comments.map(move |(comment, said)| match &comment.on_forge {
             Some(known) => said.age(age_or_now(now, known.at)),
             None => said,
@@ -166,11 +169,6 @@ impl Comment {
             .collect();
         texts.join("\n")
     }
-
-    pub fn is_by(&self, person: &str) -> bool {
-        let mut comments = self.thread.comments.iter();
-        comments.any(|comment| comment.author == person)
-    }
 }
 
 #[derive(Default)]
@@ -191,6 +189,14 @@ impl Comments {
 
     pub fn get_mut(&mut self, id: CommentId) -> Option<&mut Comment> {
         self.place(id).map(|at| &mut self.all[at])
+    }
+
+    pub fn on_forge(&self, id: &ForgeId) -> Option<&Comment> {
+        let known = |comment: &&Comment| {
+            let on_forge = comment.thread.on_forge.as_ref();
+            on_forge.is_some_and(|on_forge| on_forge.id == *id)
+        };
+        self.all.iter().find(known)
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Comment> {

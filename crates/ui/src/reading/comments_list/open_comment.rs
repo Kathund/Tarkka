@@ -3,10 +3,8 @@
 use std::iter;
 
 use components::{Button, ButtonRow, DiffRow, LineKind, ScrollBox};
-use gpui::{
-    AnyElement, App, Context, Div, IntoElement, Pixels, TextStyle, Window, div, prelude::*,
-};
-use model::ReviewPlace;
+use gpui::{AnyElement, App, Context, Div, Entity, IntoElement, Pixels, Window, div, prelude::*};
+use model::{Document, ReviewPlace, SyntaxViewport};
 use theme::{ActiveTheme, Typeset};
 
 use super::{
@@ -66,29 +64,40 @@ impl ReadingView {
             changes.into_iter().flatten(),
         );
         div()
-            .child(self.comment_code(comment, window, cx).mt_1p5().mb_2p5())
+            .child(
+                self.comment_code(comment, &self.viewport, window, cx)
+                    .mt_1p5()
+                    .mb_2p5(),
+            )
             .child(buttons)
     }
 
-    fn comment_code(&self, comment: &Comment, window: &Window, cx: &App) -> Div {
+    /// The code it's on, with the colors it has for `viewport`.
+    pub(in crate::reading) fn comment_code(
+        &self,
+        comment: &Comment,
+        viewport: &SyntaxViewport,
+        window: &Window,
+        cx: &App,
+    ) -> Div {
         let theme = cx.theme();
         let style = code_style(window, cx);
+        let style = LineStyle {
+            viewport,
+            text: &style,
+            wrap: None,
+        };
         let rows: Vec<AnyElement> = match &comment.thread.place {
             ReviewPlace::Outdated(diff) => diff.lines().map(outdated_line).collect(),
             ReviewPlace::File => Vec::new(),
             ReviewPlace::Lines { .. } => {
-                let document = comment
-                    .file
-                    .and_then(|file| self.files[file].file.document.as_ref());
-                let rows = self.comment_rows(comment).zip(document);
-                rows.map(|(rows, document)| {
+                let code = self.code_of(comment).map(|(document, rows)| {
                     let document = document.read(cx);
-                    shortened(snippet(&self.lines, rows))
-                        .iter()
-                        .map(|row| self.snippet_line(row, document, &style, cx))
+                    let rows = rows.iter();
+                    rows.map(|row| snippet_line(row, document, &style, cx))
                         .collect()
-                })
-                .unwrap_or_default()
+                });
+                code.unwrap_or_default()
             }
         };
         let code = div()
@@ -103,31 +112,30 @@ impl ReadingView {
         div().child(code)
     }
 
-    fn snippet_line(
+    /// The lines to show of the code it's on, and the file they're in.
+    pub(in crate::reading) fn code_of(
         &self,
-        row: &SnippetRow,
-        document: &model::Document,
-        text: &TextStyle,
-        cx: &App,
-    ) -> AnyElement {
-        let style = LineStyle {
-            viewport: &self.viewport,
-            text,
-            wrap: None,
-        };
-        let line = |row| match style.draw(document, row, cx) {
-            Some(line) => line.into_any_element(),
-            None => div().into_any_element(),
-        };
-        match row {
-            SnippetRow::Line(row) => line(row),
-            SnippetRow::Above(row) => div().opacity(0.65).child(line(row)).into_any_element(),
-            SnippetRow::Cut(count) => {
-                let cut = div()
-                    .text_color(cx.theme().colors.text_faint)
-                    .child(format!("{count} more lines"));
-                DiffRow::new(LineKind::Context, None, cut).into_any_element()
-            }
+        comment: &Comment,
+    ) -> Option<(&Entity<Document>, Vec<SnippetRow>)> {
+        let document = self.files[comment.file?].file.document.as_ref()?;
+        let rows = self.comment_rows(comment)?;
+        Some((document, shortened(snippet(&self.lines, rows))))
+    }
+}
+
+fn snippet_line(row: &SnippetRow, document: &Document, style: &LineStyle, cx: &App) -> AnyElement {
+    let line = |row| match style.draw(document, row, cx) {
+        Some(line) => line.into_any_element(),
+        None => div().into_any_element(),
+    };
+    match row {
+        SnippetRow::Line(row) => line(row),
+        SnippetRow::Above(row) => div().opacity(0.65).child(line(row)).into_any_element(),
+        SnippetRow::Cut(count) => {
+            let cut = div()
+                .text_color(cx.theme().colors.text_faint)
+                .child(format!("{count} more lines"));
+            DiffRow::new(LineKind::Context, None, cut).into_any_element()
         }
     }
 }

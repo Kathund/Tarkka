@@ -23,22 +23,21 @@ use super::{
 use crate::{
     editor::{Mode, SAVE, SaveMode},
     mock_window,
-    pull_requests::{self, Finder},
+    pull_requests::{Finder, Page},
 };
 
 impl ProjectView {
+    /// Shows what `finder` finds without reading its list, so it stays as it is.
     pub(crate) fn set_pull_requests(
         &mut self,
         finder: Entity<Finder>,
         cx: &mut Context<Self>,
-    ) -> Entity<pull_requests::Page> {
-        let projects = self.worktree.projects.clone();
-        let (panel, page) = pull_requests::views(finder.clone(), projects, cx);
+    ) -> Entity<Page> {
+        self.make_pull_requests(finder.clone(), cx);
         finder.update(cx, |finder, cx| finder.set_branch_files(branch_files(), cx));
-        (self.rail).update(cx, |rail, _| rail.set_pull_requests(panel.into()));
-        self.pull_requests = Some(page.clone().into());
-        self.show_panel(Panel::PullRequests, cx);
-        page
+        (self.rail).update(cx, |rail, cx| rail.show(Panel::PullRequests, cx));
+        let shown = self.pull_requests.as_ref();
+        shown.expect("it was just made").page.clone()
     }
 
     pub fn show_not_wired(&mut self, control: Control, cx: &mut Context<Self>) {

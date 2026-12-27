@@ -12,6 +12,7 @@ mod files_panel;
 mod main_view;
 #[cfg(feature = "mocks")]
 mod mocks;
+mod pull_request_page;
 mod rail;
 mod resolving;
 mod selected_file;
@@ -26,8 +27,8 @@ use std::path::{Path, PathBuf};
 
 use components::IconName;
 use gpui::{
-    AnyView, App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString,
-    Subscription, Window, actions, div, prelude::*,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Window,
+    actions, div, prelude::*,
 };
 use model::{Checkout, FileKey, Finished, Load, Notice, ProjectId, Projects, Source};
 use strum::VariantArray;
@@ -38,6 +39,7 @@ use self::{
     changes_panel::{ChangesEvent, ChangesPanel},
     files_panel::{FilesEvent, FilesPanel, new_file::NewFile},
     main_view::MainViewEvent,
+    pull_request_page::PullRequestPage,
     rail::{PanelRail, RailEvent},
     resolving::Resolving,
     selected_file::SelectedFile,
@@ -140,8 +142,8 @@ pub struct ProjectView {
     files_panel: Entity<FilesPanel>,
     main_view: Entity<MainView>,
     rail: Entity<PanelRail>,
-    /// The page in place of the main view while Pull requests shows, once there are any.
-    pull_requests: Option<AnyView>,
+    /// In place of the main view while Pull requests shows, once it has.
+    pull_requests: Option<PullRequestPage>,
     resolving: Option<Resolving>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 10],
@@ -230,6 +232,7 @@ impl ProjectView {
                     projects.refresh(this.worktree.project, worktree.clone(), cx)
                 });
                 background_fetch::fetch(&this.worktree.projects, &worktree, cx);
+                this.catch_up_pull_requests(cx);
             }
         });
         let mut view = Self {
@@ -351,7 +354,7 @@ impl ProjectView {
         self.new_file(window, cx);
     }
 
-    /// A panel with nothing in it yet answers with a notice instead.
+    /// Pull requests answer with a notice instead where there's no forge to read them from.
     pub fn show_panel(&mut self, panel: Panel, cx: &mut Context<Self>) {
         self.leave_conflicts(cx);
         match panel {
@@ -359,13 +362,7 @@ impl ProjectView {
                 self.rail.update(cx, |rail, cx| rail.show(panel, cx));
                 (self.main_view).update(cx, |main_view, cx| main_view.follow_panel(cx));
             }
-            Panel::PullRequests if self.pull_requests.is_some() => {
-                self.rail.update(cx, |rail, cx| rail.show(panel, cx));
-                cx.notify();
-            }
-            Panel::PullRequests => self
-                .rail
-                .update(cx, |rail, cx| rail.answer_unwired(panel, cx)),
+            Panel::PullRequests => self.show_pull_requests(cx),
         }
     }
 
@@ -568,8 +565,10 @@ impl Render for ProjectView {
             .min_h_0()
             .child(self.rail.clone())
             .child(match &self.pull_requests {
-                Some(page) if self.panel(cx) == Panel::PullRequests => page.clone(),
-                _ => self.main_view.clone().into(),
+                Some(shown) if self.panel(cx) == Panel::PullRequests => {
+                    shown.page.clone().into_any_element()
+                }
+                _ => self.main_view.clone().into_any_element(),
             })
             .children(self.closed_terminals(cx))
             .into_any_element()

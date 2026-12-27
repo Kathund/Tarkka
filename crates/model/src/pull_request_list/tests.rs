@@ -1,0 +1,132 @@
+use gpui::TestAppContext;
+
+use super::*;
+use crate::{
+    PullRequest,
+    fixtures::{FakeForge, as_of, pull_requests::busy},
+};
+
+const REMOTE: &str = "github.com/ferry/ferry";
+
+fn list_of(
+    remote: &str,
+    forge: &Arc<FakeForge>,
+    cx: &mut TestAppContext,
+) -> Entity<PullRequestList> {
+    let mut lists = PullRequestLists::new(Some(forge.clone()));
+    let list = cx.update(|cx| lists.of(&[remote.into()], cx));
+    list.expect("there's a forge")
+}
+
+fn read(list: &Entity<PullRequestList>, now: SystemTime, cx: &mut TestAppContext) {
+    list.update(cx, |list, cx| list.read(now, cx));
+    cx.run_until_parked();
+}
+
+/// Reads the list and calls `then` once its first part is in.
+fn read_with_first_part(
+    list: &Entity<PullRequestList>,
+    then: impl FnOnce(&PullRequestList) + 'static,
+    cx: &mut TestAppContext,
+) {
+    let mut then = Some(then);
+    let watching = cx.update(|cx| {
+        cx.observe(list, move |list, cx| {
+            let list = list.read(cx);
+            if list.progress().is_some()
+                && let Some(then) = then.take()
+            {
+                then(list);
+            }
+        })
+    });
+    read(list, as_of(), cx);
+    drop(watching);
+}
+
+fn open(list: &Entity<PullRequestList>, cx: &mut TestAppContext) -> Vec<PullRequest> {
+    list.read_with(cx, |list, _| list.pulls().unwrap().open.clone())
+}
+
+#[gpui::test]
+fn a_lost_connection_keeps_what_was_read_and_reading_goes_on_from_there(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    let losing = forge.clone();
+    let lose = move |_: &PullRequestList| losing.fail(Some(ForgeProblem::Offline));
+    read_with_first_part(&list, lose, cx);
+    let some = open(&list, cx);
+    list.read_with(cx, |list, _| {
+        assert_eq!(list.unread(), Some(&Unread::Problem(ForgeProblem::Offline)));
+        assert!(!list.is_reading() && list.read_at().is_none());
+        assert!(some.len() < list.total());
+    });
+
+    forge.fail(None);
+    list.update(cx, |list, cx| {
+        list.read(as_of(), cx);
+        assert_eq!(list.progress(), Some(some.len()), "it starts over");
+    });
+    cx.run_until_parked();
+    assert_eq!(open(&list, cx), busy().open);
+    list.read_with(cx, |list, _| assert_eq!(list.unread(), None));
+}
+
+#[gpui::test]
+fn one_updated_while_the_rest_are_read_is_not_missed(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    let mut later = busy();
+    let mut moved: Vec<_> = later.open.drain(100..130).collect();
+    for pull in &mut moved {
+        pull.updated = as_of();
+    }
+    later.open.splice(0..0, moved);
+    let serving = (forge.clone(), later.clone());
+    read_with_first_part(&list, move |_| serving.0.serve(serving.1), cx);
+    // More moved than fit in one part.
+    assert_eq!(open(&list, cx), later.open);
+}
+
+#[gpui::test]
+fn reading_again_keeps_the_list_whole_and_drops_the_closed_ones_at_its_end(
+    cx: &mut TestAppContext,
+) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    read(&list, as_of(), cx);
+    let mut later = busy();
+    later.open.retain(|pull| pull.number % 2 == 0);
+    forge.serve(later.clone());
+    let whole = busy().open.len();
+    let kept = move |list: &PullRequestList| assert_eq!(list.pulls().unwrap().open.len(), whole);
+    read_with_first_part(&list, kept, cx);
+    assert_eq!(open(&list, cx), later.open);
+}
+
+#[gpui::test]
+fn coming_back_reads_the_list_again_once_it_is_old(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    let come_back = |after: u64, cx: &mut TestAppContext| {
+        let now = as_of() + Duration::from_secs(after);
+        list.update(cx, |list, cx| list.read_if_old(now, cx));
+        cx.run_until_parked();
+        list.read_with(cx, |list, _| list.read_at())
+    };
+    assert_eq!(come_back(0, cx), Some(as_of()));
+    assert_eq!(come_back(60, cx), Some(as_of()), "it took many parts");
+    let hour = Duration::from_secs(60 * 60);
+    assert_eq!(come_back(60 * 60, cx), Some(as_of() + hour));
+}
+
+#[gpui::test]
+fn a_repository_elsewhere_has_no_list(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of("git.example.com/ferry/ferry", &forge, cx);
+    read(&list, as_of(), cx);
+    list.read_with(cx, |list, _| {
+        assert_eq!(list.unread(), Some(&Unread::NotOnForge));
+        assert!(list.pulls().is_none() && !list.is_reading());
+    });
+}

@@ -1,0 +1,317 @@
+//! A repository's open pull requests as they're read from its forge, a part at a time, and kept
+//! until Tarkka quits.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+
+use anyhow::{Error, Result};
+use gpui::{App, AppContext, AsyncApp, Context, Entity, Global, SharedString, Task, WeakEntity};
+
+use crate::{
+    Backend, Failure, ForgeBackend, ForgeProblem, ForgeRepository, NextPart, Origin,
+    PullRequestPart, PullRequests,
+};
+
+/// How long a list goes for each part it took to read, before it's old enough to read again
+/// unasked. GitHub allows 5,000 points an hour and a part takes up to 6, so one repository uses at
+/// most 720 of them this way, however many pull requests it has.
+const FRESH_PER_PART: Duration = Duration::from_secs(30);
+/// How long the shortest list goes.
+const FRESH_AT_LEAST: Duration = Duration::from_secs(60);
+
+/// Every repository's list, once something asks for it.
+#[derive(Default)]
+pub struct PullRequestLists {
+    /// None where there's no forge to read.
+    backend: Option<Backend<dyn ForgeBackend>>,
+    /// By the repository's remotes, which its worktrees have in common.
+    lists: HashMap<Vec<String>, Entity<PullRequestList>>,
+}
+
+struct GlobalLists(Entity<PullRequestLists>);
+
+impl Global for GlobalLists {}
+
+impl PullRequestLists {
+    pub fn new(backend: Option<Arc<dyn ForgeBackend>>) -> Self {
+        Self {
+            backend: backend.map(|backend| Backend::new(backend, Origin::Forge)),
+            lists: HashMap::new(),
+        }
+    }
+
+    /// The app's lists, made with no forge on first use.
+    pub fn global(cx: &mut App) -> Entity<Self> {
+        if let Some(lists) = cx.try_global::<GlobalLists>() {
+            return lists.0.clone();
+        }
+        let lists = cx.new(|_| Self::default());
+        Self::set_global(lists.clone(), cx);
+        lists
+    }
+
+    pub fn set_global(lists: Entity<Self>, cx: &mut App) {
+        cx.set_global(GlobalLists(lists));
+    }
+
+    /// The list of the repository with `remotes`, each as [`crate::remote_key`] writes it, or
+    /// `None` with no forge to read. Nothing is read until the list is told to.
+    pub fn of(&mut self, remotes: &[String], cx: &mut App) -> Option<Entity<PullRequestList>> {
+        let backend = self.backend.as_ref()?;
+        let list = self.lists.entry(remotes.to_vec()).or_insert_with(|| {
+            let (backend, remotes) = (backend.clone(), remotes.to_vec());
+            cx.new(|_| PullRequestList::new(backend, remotes))
+        });
+        Some(list.clone())
+    }
+}
+
+/// Why a list couldn't be read, or only in part.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// No forge Tarkka knows has the repository.
+    NotOnForge,
+    Problem(ForgeProblem),
+    /// Any other failure, worded as its notice is.
+    Failed(SharedString),
+}
+
+impl From<Error> for Unread {
+    fn from(error: Error) -> Self {
+        match error.downcast() {
+            Ok(problem) => Self::Problem(problem),
+            Err(error) => Self::Failed(format!("{error:#}").into()),
+        }
+    }
+}
+
+/// One repository's open pull requests. It's read in rounds, each of which goes over every part.
+/// What was read before stays until a round ends, and one that's stopped goes on where it was.
+pub struct PullRequestList {
+    backend: Backend<dyn ForgeBackend>,
+    remotes: Vec<String>,
+    repository: Option<ForgeRepository>,
+    /// `None` until the first part is read.
+    pulls: Option<PullRequests>,
+    total: usize,
+    /// The last round to end.
+    ended: Option<Ended>,
+    /// The round that's running, or that stopped partway.
+    round: Option<Round>,
+    reading: Option<Task<()>>,
+    unread: Option<Unread>,
+}
+
+struct Ended {
+    started: SystemTime,
+    parts: usize,
+}
+
+struct Round {
+    started: SystemTime,
+    /// The numbers of the ones read so far.
+    read: HashSet<usize>,
+    parts: usize,
+    next: Option<NextPart>,
+    /// When the newest one in the first part was updated. One updated later has moved up from a
+    /// part that wasn't read yet.
+    newest: Option<SystemTime>,
+    /// Whether every part was read, and now those that moved up are.
+    catching_up: bool,
+}
+
+impl Round {
+    fn new(started: SystemTime) -> Self {
+        Self {
+            started,
+            read: HashSet::new(),
+            parts: 0,
+            next: None,
+            newest: None,
+            catching_up: false,
+        }
+    }
+
+    /// Notes that `part` was read, and returns whether it was the last.
+    fn note(&mut self, part: &PullRequestPart) -> bool {
+        if self.parts == 0 {
+            self.newest = part.pulls.first().map(|pull| pull.updated);
+        }
+        self.parts += 1;
+        self.read.extend(part.pulls.iter().map(|pull| pull.number));
+        self.next = part.next.clone();
+        if self.catching_up {
+            let oldest = part.pulls.last().map(|pull| pull.updated);
+            return self.next.is_none() || oldest <= self.newest;
+        }
+        self.catching_up = self.next.is_none();
+        self.catching_up && self.parts == 1
+    }
+}
+
+impl PullRequestList {
+    fn new(backend: Backend<dyn ForgeBackend>, remotes: Vec<String>) -> Self {
+        Self {
+            backend,
+            remotes,
+            repository: None,
+            pulls: None,
+            total: 0,
+            ended: None,
+            round: None,
+            reading: None,
+            unread: None,
+        }
+    }
+
+    /// The repository on the forge, once it's found.
+    pub fn repository(&self) -> Option<&ForgeRepository> {
+        self.repository.as_ref()
+    }
+
+    /// The ones read so far, or `None` until the first of them are.
+    pub fn pulls(&self) -> Option<&PullRequests> {
+        self.pulls.as_ref()
+    }
+
+    /// How many are open, counting those that aren't read yet.
+    pub fn total(&self) -> usize {
+        self.total
+    }
+
+    /// When the forge was last asked for a list that was then read to its end. Until there is
+    /// one, [`Self::pulls`] can lack some.
+    pub fn read_at(&self) -> Option<SystemTime> {
+        Some(self.ended.as_ref()?.started)
+    }
+
+    pub fn is_reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// How many of [`Self::total`] this round has read, or `None` before its first part and while
+    /// none runs.
+    pub fn progress(&self) -> Option<usize> {
+        let round = self.round.as_ref().filter(|round| round.parts > 0)?;
+        self.is_reading().then(|| round.read.len().min(self.total))
+    }
+
+    /// Why the last round stopped, until the next one starts.
+    pub fn unread(&self) -> Option<&Unread> {
+        self.unread.as_ref()
+    }
+
+    /// Reads the list again from `now`, or the rest of it when that stopped partway. Does nothing
+    /// while it's being read. A failure shows in [`Self::unread`], so its notice never toasts.
+    pub fn read(&mut self, now: SystemTime, cx: &mut Context<Self>) {
+        if self.is_reading() {
+            return;
+        }
+        self.unread = None;
+        self.round.get_or_insert_with(|| Round::new(now));
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            let read = read_parts(&this, cx).await;
+            this.update(cx, |this, cx| this.end_round(read, cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    /// [`Self::read`], unless what's read is recent enough or trying again can't help yet, for
+    /// when someone comes back to the list.
+    pub fn read_if_old(&mut self, now: SystemTime, cx: &mut Context<Self>) {
+        let old = match (&self.unread, &self.ended) {
+            (Some(Unread::NotOnForge), _) => false,
+            (Some(Unread::Problem(ForgeProblem::RateLimited { until, .. })), _) => now >= *until,
+            (Some(_), _) | (None, None) => true,
+            (None, Some(Ended { started, parts })) => {
+                let parts = u32::try_from(*parts).unwrap_or(u32::MAX);
+                let fresh = FRESH_AT_LEAST.max(FRESH_PER_PART.saturating_mul(parts));
+                now.duration_since(*started).is_ok_and(|age| age >= fresh)
+            }
+        };
+        if old {
+            self.read(now, cx);
+        }
+    }
+
+    /// Looks again until something is read, since signing in can change the answer.
+    fn find(&mut self, cx: &mut Context<Self>) -> Task<Result<Option<ForgeRepository>>> {
+        if let Some(known) = self.repository.clone().filter(|_| self.pulls.is_some()) {
+            return Task::ready(Ok(Some(known)));
+        }
+        let remotes = self.remotes.clone();
+        self.call(move |forge| forge.find(&remotes), cx)
+    }
+
+    fn next_part(
+        &mut self,
+        repository: ForgeRepository,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<PullRequestPart>> {
+        self.repository = Some(repository.clone());
+        let next = self.round.as_ref().and_then(|round| round.next.clone());
+        self.call(
+            move |forge| forge.open_pull_requests(&repository, next.as_ref()),
+            cx,
+        )
+    }
+
+    fn call<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&(dyn ForgeBackend + 'static)) -> Result<T> + Send + 'static,
+        cx: &mut App,
+    ) -> Task<Result<T>> {
+        let failure = Failure::quiet("Couldn't read pull requests");
+        self.backend.call(failure, work, cx)
+    }
+
+    /// Returns whether `part` was the last.
+    fn take(&mut self, part: PullRequestPart, cx: &mut Context<Self>) -> bool {
+        let round = self.round.as_mut();
+        let last = round.is_none_or(|round| round.note(&part));
+        self.total = part.total;
+        self.pulls.get_or_insert_default().add(part);
+        cx.notify();
+        last
+    }
+
+    fn end_round(&mut self, read: Result<(), Unread>, cx: &mut Context<Self>) {
+        self.reading = None;
+        match read {
+            Ok(()) => {
+                if let (Some(round), Some(pulls)) = (self.round.take(), &mut self.pulls) {
+                    pulls.keep(&round.read);
+                    self.ended = Some(Ended {
+                        started: round.started,
+                        parts: round.parts,
+                    });
+                }
+            }
+            Err(unread) => {
+                // The forge may have refused where the next part starts, so that's not kept.
+                let goes_on = matches!(unread, Unread::Problem(_));
+                self.round.take_if(|round| !goes_on || round.parts == 0);
+                self.unread = Some(unread);
+            }
+        }
+        cx.notify();
+    }
+}
+
+async fn read_parts(this: &WeakEntity<PullRequestList>, cx: &mut AsyncApp) -> Result<(), Unread> {
+    let found = this.update(cx, |this, cx| this.find(cx))?.await?;
+    let repository = found.ok_or(Unread::NotOnForge)?;
+    loop {
+        let part = this.update(cx, |this, cx| this.next_part(repository.clone(), cx))?;
+        let part = part.await?;
+        if this.update(cx, |this, cx| this.take(part, cx))? {
+            return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

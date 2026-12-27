@@ -1,9 +1,12 @@
 use std::{sync::Arc, time::Duration};
 
-use gpui::{Modifiers, ScrollDelta, TestAppContext, VisualTestContext, point};
+use gpui::{Bounds, Modifiers, ScrollDelta, TestAppContext, VisualTestContext, point};
 use model::{
-    ForgeProblem, PullRequestList, PullRequestLists,
-    fixtures::{self, FakeForge, as_of, just_read, pull_requests::busy},
+    ForgeProblem, PullRequestList, PullRequestLists, PullRequests,
+    fixtures::{
+        self, FakeForge, as_of, just_read,
+        pull_requests::{branch_files, busy},
+    },
 };
 
 use super::*;
@@ -355,4 +358,128 @@ fn an_open_menu_holds_still_while_more_are_read(cx: &mut TestAppContext) {
     press(cx, "filter:Author");
     press(cx, "filter:Author");
     assert_ne!(author_choices(&page, cx), filled);
+}
+
+/// A page with room for a few rows, of a list that `becomes` changes.
+fn short_page(
+    pulls: PullRequests,
+    cx: &mut TestAppContext,
+) -> (Entity<Page>, &mut VisualTestContext) {
+    let list = cx.new(|_| PullRequestList::read_whole(pulls, as_of()));
+    let (page, cx) = page_of(list, cx);
+    let rem = cx.update(|window, _| window.rem_size());
+    cx.simulate_resize(gpui::size(dp(1200.), dp(420.)).map(|side| side.to_pixels(rem)));
+    (page, cx)
+}
+
+fn becomes(page: &Entity<Page>, pulls: PullRequests, cx: &mut VisualTestContext) {
+    let list = page.read_with(cx, |page, cx| page.finder.read(cx).list().clone());
+    list.update(cx, |list, cx| {
+        *list = PullRequestList::read_whole(pulls, as_of());
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+fn glide(page: &Entity<Page>, cx: &mut VisualTestContext) -> SmoothScroll {
+    page.read_with(cx, |page, cx| match page.lists_groups(cx) {
+        true => page.groups_glide.clone(),
+        false => page.lists[&page.place].glide.clone(),
+    })
+}
+
+fn scroll_down(page: &Entity<Page>, cx: &mut VisualTestContext) -> Pixels {
+    let glide = glide(page, cx);
+    glide.jump_to(-dp(150.).to_pixels(cx.update(|window, _| window.rem_size())));
+    page.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    let top = glide.handle().offset().y;
+    assert!(top < Pixels::ZERO, "there's nothing to scroll");
+    top
+}
+
+fn row(number: usize, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.debug_bounds(format!("pull:{number}").leak())
+        .unwrap_or_else(|| panic!("no row for {number}"))
+}
+
+/// The rows wholly in sight, from the top.
+fn in_sight(page: &Entity<Page>, cx: &mut VisualTestContext) -> Vec<usize> {
+    let within = glide(page, cx).handle().bounds();
+    let mut rows: Vec<_> = (busy().open.iter())
+        .filter_map(|pull| {
+            let row = cx.debug_bounds(format!("pull:{}", pull.number).leak())?;
+            (row.top() >= within.top() && row.bottom() <= within.bottom())
+                .then_some((row.top(), pull.number))
+        })
+        .collect();
+    rows.sort_by_key(|(top, _)| *top);
+    rows.into_iter().map(|(_, number)| number).collect()
+}
+
+fn first(read: usize) -> PullRequests {
+    let mut pulls = busy();
+    pulls.open.truncate(read);
+    pulls
+}
+
+#[gpui::test]
+fn rows_that_come_and_go_leave_the_ones_in_sight(cx: &mut TestAppContext) {
+    let (page, cx) = short_page(first(50), cx);
+    page.update(cx, |page, cx| page.sort_by(Sort::Lines, cx));
+    let scrolled = scroll_down(&page, cx);
+    let rows = in_sight(&page, cx);
+    let was = row(rows[0], cx);
+    becomes(&page, busy(), cx);
+    assert!(
+        glide(&page, cx).handle().offset().y < scrolled,
+        "none came in above"
+    );
+    assert_eq!(row(rows[0], cx), was);
+
+    let pointed_at = in_sight(&page, cx)[2];
+    let was = row(pointed_at, cx);
+    cx.simulate_mouse_move(was.center(), None, Modifiers::none());
+    let mut fewer = busy();
+    fewer
+        .open
+        .retain(|pull| pull.number == pointed_at || pull.number % 2 == 0);
+    becomes(&page, fewer, cx);
+    assert_eq!(row(pointed_at, cx), was);
+}
+
+#[gpui::test]
+fn a_group_that_comes_in_leaves_the_rows_in_sight(cx: &mut TestAppContext) {
+    let mut none_wanted = busy();
+    none_wanted.open.retain(|pull| !pull.wants_you);
+    let (page, cx) = short_page(none_wanted.clone(), cx);
+    page.update(cx, |page, cx| {
+        page.finder.update(cx, |finder, cx| {
+            finder.show(Place::ForYou, cx);
+            finder.set_branch_files(branch_files(), cx);
+        })
+    });
+    cx.run_until_parked();
+    becomes(&page, busy(), cx);
+    let top = glide(&page, cx).handle().offset().y;
+    assert_eq!(top, Pixels::ZERO, "the new group is out of sight");
+
+    becomes(&page, none_wanted, cx);
+    scroll_down(&page, cx);
+    let number = in_sight(&page, cx)[0];
+    let was = row(number, cx);
+    becomes(&page, busy(), cx);
+    assert_eq!(row(number, cx), was);
+}
+
+#[gpui::test]
+fn another_repositorys_list_starts_at_its_top(cx: &mut TestAppContext) {
+    let (page, cx) = short_page(busy(), cx);
+    scroll_down(&page, cx);
+    let other = cx.update(|_, cx| just_read(busy(), cx));
+    page.update(cx, |page, cx| {
+        (page.finder).update(cx, |finder, cx| finder.set_list(other, cx))
+    });
+    cx.run_until_parked();
+    assert_eq!(glide(&page, cx).handle().offset().y, Pixels::ZERO);
 }

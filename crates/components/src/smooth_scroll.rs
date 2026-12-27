@@ -229,6 +229,20 @@ impl<T: Scrollable> SmoothScroll<T> {
         self.0.target.set_position(self.clamp(to));
     }
 
+    /// Moves the page by `by`, and any glide with it, to make up for content that came or went above
+    /// what's in sight. The next layout keeps it within the content, whose size changed too.
+    pub fn shift(&self, by: Pixels) {
+        let glide = self.glide();
+        let target = &self.0.target;
+        target.set_position((target.position() + by).min(Pixels::ZERO));
+        self.0.glide.set(glide.map(|glide| Glide {
+            from: glide.from + by,
+            to: glide.to + by,
+            at: target.position(),
+            ..glide
+        }));
+    }
+
     /// Ends any glide where the page is, as before moving the page some other way.
     pub fn stop(&self) {
         self.0.glide.set(None);

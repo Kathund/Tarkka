@@ -138,3 +138,16 @@ fn a_glide_stops_at_the_end(cx: &mut TestAppContext) {
     assert!(most > px(0.));
     assert_eq!(top(&rows, cx), -most);
 }
+
+#[gpui::test]
+fn shifting_mid_glide_moves_where_it_ends(cx: &mut TestAppContext) {
+    let (rows, cx) = rows(cx);
+    wheel(ScrollDelta::Lines(point(0., -3.)), cx);
+    run_frames(cx, WHEEL_GLIDE / 3);
+    let scroll = rows.read_with(cx, |rows, _| rows.scroll.clone());
+    let (at, headed) = (top(&rows, cx), scroll.headed());
+    scroll.shift(px(-200.));
+    assert_eq!(top(&rows, cx), at - px(200.));
+    run_frames(cx, WHEEL_GLIDE * 2);
+    assert_eq!(top(&rows, cx), headed - px(200.));
+}

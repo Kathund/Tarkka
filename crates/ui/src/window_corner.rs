@@ -15,4 +15,8 @@ pub(crate) fn window_corner(window: &Window) -> Option<Pixels> {
 }
 
 #[cfg(target_os = "macos")]
+#[expect(
+    unsafe_code,
+    reason = "it subclasses NSView and calls AppKit by name, which Rust can't check"
+)]
 mod appkit;

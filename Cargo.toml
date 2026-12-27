@@ -7,6 +7,11 @@ edition = "2024"
 license = "FSL-1.1-ALv2"
 repository = "https://github.com/Pensive-Software/Tarkka"
 
+# Every crate inherits these with `[lints] workspace = true`. A module that needs unsafe code says
+# why in an `#[expect(unsafe_code)]`, which `forbid` wouldn't let it do.
+[workspace.lints.rust]
+unsafe_code = "deny"
+
 [workspace.dependencies]
 assets = { path = "crates/assets" }
 components = { path = "crates/components" }

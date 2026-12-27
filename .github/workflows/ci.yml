@@ -88,7 +88,12 @@ jobs:
       # dev-dependency asks for it. This builds their tests without it.
       - if: runner.os == 'Linux'
         run: cargo clippy -p ui -p components --all-targets
+      # Also fails on Cargo's own lints, which RUSTFLAGS doesn't reach. One catches a crate that
+      # doesn't inherit the workspace's lints. Clippy above can't, since `demo` leaves `tarkka`'s
+      # backends unused.
       - run: cargo build
+        env:
+          CARGO_BUILD_WARNINGS: deny
       - if: runner.os != 'Windows'
         run: cargo test
       - if: always() && runner.os == 'Linux'

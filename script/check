@@ -23,7 +23,9 @@ step() {
 step fmt cargo fmt --check
 step inline-code script/inline-code
 step clippy cargo clippy --all-targets --all-features -- -D warnings
-step no-features cargo clippy --workspace -- -D warnings
+# Also fails on Cargo's own lints, which `-D warnings` doesn't reach. One catches a crate that doesn't
+# inherit the workspace's lints. The step above can't, since `demo` leaves `tarkka`'s backends unused.
+step no-features env CARGO_BUILD_WARNINGS=deny cargo clippy --workspace -- -D warnings
 step no-mocks cargo clippy -p ui -p components --all-targets -- -D warnings
 step web cargo clippy -p tarkka --target wasm32-unknown-unknown --features demo -- -D warnings
 if [ ${#failed[@]} -eq 0 ]; then

@@ -9,6 +9,8 @@ pub enum Key {
     OpenFolder,
     SwitchBranch,
     GoToLine,
+    /// In a terminal, stops what runs.
+    Interrupt,
     ZoomIn,
     ZoomOut,
     ResetZoom,
@@ -71,6 +73,7 @@ impl Key {
             Key::OpenFolder => "secondary-o",
             Key::SwitchBranch => "secondary-b",
             Key::GoToLine => "ctrl-g",
+            Key::Interrupt => "ctrl-c",
             Key::ZoomIn => "secondary-=",
             Key::ZoomOut => "secondary--",
             Key::ResetZoom => "secondary-0",

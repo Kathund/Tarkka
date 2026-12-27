@@ -1,10 +1,13 @@
 //! The worktree's terminals in the main view: showing one in its tab, starting one and ending one.
 
-use gpui::{App, AppContext, Context, Entity, Focusable, SharedString, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable, Window};
 use model::{GridSize, Terminal, Terminals};
 
 use super::{MainView, tabs::Tab};
-use crate::terminal::TerminalView;
+use crate::{
+    sign_in::{SignIn, Step},
+    terminal::TerminalView,
+};
 
 /// The size a shell starts at, until the main view lays it out.
 const STARTING_SIZE: GridSize = GridSize { rows: 24, cols: 80 };
@@ -44,17 +47,25 @@ impl MainView {
         }
     }
 
-    pub(crate) fn run_in_terminal(
+    /// Runs `step` in a terminal of its own, in place of the last step's once that has ended.
+    pub(crate) fn run_step(
         &mut self,
-        command: SharedString,
+        step: Step,
+        sign_in: &Entity<SignIn>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let last = sign_in.read(cx).terminal().cloned();
+        if let Some(last) = last.filter(|last| !last.read(cx).is_running()) {
+            self.end_terminal(&last, cx);
+        }
         let worktree = self.worktree.path.clone();
         let terminal = Terminals::global(cx).update(cx, |terminals, cx| {
-            terminals.open_typing(&worktree, command, STARTING_SIZE, cx)
+            terminals.open_running(&worktree, step.command().into(), STARTING_SIZE, cx)
         });
         if let Some(terminal) = terminal {
+            sign_in.update(cx, |sign_in, cx| sign_in.follow(step, terminal.clone(), cx));
+            self.sign_in = Some(sign_in.clone());
             self.show_terminal(terminal, window, cx);
         }
     }
@@ -68,7 +79,10 @@ impl MainView {
         Terminals::global(cx).update(cx, |terminals, cx| terminals.used(&terminal, cx));
         let view = match self.terminal_tab(&terminal, cx) {
             Some(view) => view,
-            None => cx.new(|cx| TerminalView::new(terminal, window, cx)),
+            None => {
+                let sign_in = self.sign_in.clone();
+                cx.new(|cx| TerminalView::new(terminal, window, cx).signing_in(sign_in))
+            }
         };
         self.open_tab(view.clone(), cx);
         window.focus(&view.focus_handle(cx), cx);

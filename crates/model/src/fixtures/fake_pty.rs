@@ -1,7 +1,8 @@
 //! A PTY backend whose shell is a script, so tests and mocks run one with no process. It echoes
 //! what's typed as a terminal does, other control keys as `^G` and the like, and knows `echo`,
 //! `pwd`, `stty size` and `exit`. It prints a sample run with a failing test for `cargo test`, and
-//! for `cargo run` an app that keeps running, or panics with `--features demo`.
+//! for `cargo run` an app that keeps running, or panics with `--features demo`. `brew install gh`
+//! works, and `gh auth login` signs in once Enter is pressed, or fails on Ctrl C.
 
 use std::{
     path::{Path, PathBuf},
@@ -63,6 +64,26 @@ called `Option::unwrap()` on a `None` value\r
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\r
 ";
 
+/// What `gh auth login` prints before it waits for Enter.
+const SIGN_IN: &str = "\
+\x1b[32m?\x1b[0m Where do you use GitHub? \x1b[36mGitHub.com\x1b[0m\r
+\x1b[32m?\x1b[0m What is your preferred protocol for Git operations on this host? \x1b[36mHTTPS\x1b[0m\r
+\x1b[32m?\x1b[0m Authenticate Git with your GitHub credentials? \x1b[36mYes\x1b[0m\r
+\x1b[32m?\x1b[0m How would you like to authenticate GitHub CLI? \x1b[36mLogin with a web browser\x1b[0m\r
+\r
+\x1b[33m!\x1b[0m First copy your one-time code: \x1b[1mB7F2-9KQD\x1b[0m\r
+\x1b[1mPress Enter\x1b[0m to open https://github.com/login/device in your browser... ";
+
+const SIGNED_IN: &str = "\r
+\x1b[32m✓\x1b[0m Authentication complete.\r
+\x1b[32m✓\x1b[0m Logged in as \x1b[1mvera\x1b[0m\r
+";
+
+const INSTALL: &str = "\
+\x1b[34m==>\x1b[0m \x1b[1mFetching downloads for: gh\x1b[0m\r
+\x1b[34m==>\x1b[0m \x1b[1mPouring gh--2.106.1.arm64_tahoe.bottle.tar.gz\x1b[0m\r
+";
+
 /// Starts shells only in the folders it knows, the sample main worktrees unless it's made with
 /// others. Every folder has its worktree until [`Self::delete_worktree`].
 #[derive(Debug)]
@@ -120,6 +141,7 @@ impl PtyBackend for FakePty {
         let (mut shell, events) = self.start(folder, size)?;
         let (output, outcome) = shell.answer(command.trim());
         shell.print(&output);
+        shell.signing_in = matches!(outcome, Outcome::SignsIn);
         if let Outcome::Exits(code) | Outcome::ExitsShell(code) = outcome {
             shell.exit(Exit { code, signal: None });
         }
@@ -149,6 +171,7 @@ impl FakePty {
             folder: folder.to_path_buf(),
             size,
             line: String::new(),
+            signing_in: false,
             events: Some(events),
             running: self.running.clone(),
         };
@@ -208,12 +231,16 @@ enum Outcome {
     ExitsShell(u32),
     /// As a server or an app does, until it's stopped.
     KeepsRunning,
+    /// Once it's told to go on.
+    SignsIn,
 }
 
 struct Shell {
     folder: PathBuf,
     size: GridSize,
     line: String,
+    /// Whether it runs `gh auth login`, which waits for Enter.
+    signing_in: bool,
     /// None once it has exited.
     events: Option<mpsc::UnboundedSender<PtyEvent>>,
     /// The count of its backend's shells that haven't ended, which it leaves when it exits.
@@ -223,6 +250,20 @@ struct Shell {
 impl Shell {
     fn typed(&mut self, char: char) {
         match char {
+            '\r' if self.signing_in => {
+                self.print(SIGNED_IN);
+                self.exit(Exit {
+                    code: 0,
+                    signal: None,
+                });
+            }
+            '\x03' if self.signing_in => {
+                self.print("^C\r\n");
+                self.exit(Exit {
+                    code: 2,
+                    signal: None,
+                });
+            }
             '\r' => {
                 self.print("\r\n");
                 let line = std::mem::take(&mut self.line);
@@ -276,10 +317,12 @@ impl Shell {
                 (format!("{CARGO_RUN}{DEMO_PANIC}"), Outcome::Exits(101))
             }
             "cargo" if rest.starts_with("run") => (CARGO_RUN.into(), Outcome::KeepsRunning),
+            "gh" if rest == "auth login" => (SIGN_IN.into(), Outcome::SignsIn),
+            "brew" if rest == "install gh" => (INSTALL.into(), Outcome::Exits(0)),
             _ => {
                 let unknown = format!(
                     "{name}: the sample shell only knows echo, pwd, stty size, cargo test, cargo \
-                     run and exit\r\n"
+                     run, gh auth login, brew install gh and exit\r\n"
                 );
                 (unknown, Outcome::Exits(127))
             }

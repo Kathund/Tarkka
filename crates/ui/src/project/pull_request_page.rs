@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     pull_requests::{self, FiltersPanel, Finder, Page},
-    sign_in::{SignIn, Step},
+    sign_in::{Ask, SignIn, StepEnded},
     view_callback_with,
 };
 
@@ -26,11 +26,12 @@ pub(super) struct PullRequestPage {
     pub finder: Entity<Finder>,
     pub filters: Entity<FiltersPanel>,
     pub page: Entity<Page>,
+    pub sign_in: Entity<SignIn>,
     /// In place of the page, with the filters away.
     pub open: Option<OpenPullRequest>,
     /// Until the forge's limit ends.
     waiting: Option<Waiting>,
-    _following: [Subscription; 3],
+    _following: [Subscription; 4],
 }
 
 struct Waiting {
@@ -72,11 +73,11 @@ impl ProjectView {
 
     pub(super) fn make_pull_requests(&mut self, finder: Entity<Finder>, cx: &mut Context<Self>) {
         let projects = self.worktree.projects.clone();
-        let run = Rc::new(view_callback_with(cx, Self::run_in_terminal));
-        let sign_in = cx.new(|_| SignIn::new(run));
+        let ask = Rc::new(view_callback_with(cx, Self::follow_sign_in));
+        let sign_in = cx.new(|_| SignIn::new(ask));
         let open = Rc::new(view_callback_with(cx, Self::open_pull_request));
         let (filters, page) =
-            pull_requests::views(finder.clone(), projects.clone(), sign_in, open, cx);
+            pull_requests::views(finder.clone(), projects.clone(), sign_in.clone(), open, cx);
         let beside = Some(filters.clone().into());
         (self.rail).update(cx, |rail, cx| rail.set_filters(beside, cx));
         let following = [
@@ -86,11 +87,15 @@ impl ProjectView {
                 view.follow_limit(cx);
                 view.name_way_back(cx);
             }),
+            cx.subscribe(&sign_in, |view, _, _: &StepEnded, cx| {
+                view.catch_up_pull_requests(cx)
+            }),
         ];
         self.pull_requests = Some(PullRequestPage {
             finder,
             filters,
             page,
+            sign_in,
             open: None,
             waiting: None,
             _following: following,
@@ -99,12 +104,30 @@ impl ProjectView {
         self.follow_limit(cx);
     }
 
-    /// Leaves the page for the terminal, which is in the main view.
-    fn run_in_terminal(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_panel(Panel::Files, cx);
-        (self.main_view).update(cx, |main_view, cx| {
-            main_view.run_in_terminal(step.command().into(), window, cx)
-        });
+    /// The terminal is in the main view, so running or showing one leaves the page.
+    pub(super) fn follow_sign_in(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shown) = &self.pull_requests else {
+            return;
+        };
+        let sign_in = shown.sign_in.clone();
+        match ask {
+            Ask::Run(step) => {
+                self.show_panel(Panel::Files, cx);
+                (self.main_view).update(cx, |main_view, cx| {
+                    main_view.run_step(step, &sign_in, window, cx)
+                });
+            }
+            Ask::ShowTerminal => {
+                if let Some(terminal) = sign_in.read(cx).terminal().cloned() {
+                    self.show_panel(Panel::Files, cx);
+                    self.reopen_terminal(terminal, window, cx);
+                }
+            }
+            Ask::GoBack => {
+                self.show_panel(Panel::PullRequests, cx);
+                window.focus(&self.focus_handle, cx);
+            }
+        }
     }
 
     /// Counts down on the page while the forge takes no more requests, then reads the list.

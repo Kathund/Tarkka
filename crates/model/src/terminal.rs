@@ -33,10 +33,6 @@ pub struct Terminal {
     process: Option<Box<dyn PtyProcess>>,
     /// What was typed before the shell started, which it gets once it does.
     typed: Vec<u8>,
-    /// A command typed for the person once the shell first prints, which names the terminal until a
-    /// program sets a title.
-    first_command: Option<SharedString>,
-    printed: bool,
     _running: Task<()>,
 }
 
@@ -49,20 +45,6 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::starting(backend, folder, None, size, cx)
-    }
-
-    /// Starts a shell in `folder` that `command` is typed into, so it's still there after.
-    pub(crate) fn typing(
-        backend: Backend<dyn PtyBackend>,
-        folder: PathBuf,
-        command: SharedString,
-        size: GridSize,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        Self {
-            first_command: Some(command),
-            ..Self::new(backend, folder, size, cx)
-        }
     }
 
     /// Has the shell run `command` in `folder`, with a screen of `size`.
@@ -93,8 +75,6 @@ impl Terminal {
             program: None,
             process: None,
             typed: Vec::new(),
-            first_command: None,
-            printed: false,
             _running: Task::ready(()),
         };
         terminal.start(cx);
@@ -109,6 +89,14 @@ impl Terminal {
         &self.status
     }
 
+    /// Whether the shell runs or is starting.
+    pub fn is_running(&self) -> bool {
+        matches!(
+            self.status,
+            TerminalStatus::Starting | TerminalStatus::Running
+        )
+    }
+
     pub fn screen(&self) -> &vt100::Screen {
         self.emulator.screen()
     }
@@ -118,12 +106,12 @@ impl Terminal {
         self.program.as_ref()
     }
 
-    /// The title the program set, or else the command it started with or the program's name, such
-    /// as zsh. None while it starts.
+    /// The title the program set, or else the command the shell runs or the program's name, such
+    /// as zsh. None while a shell that waits for typing starts.
     pub fn title(&self) -> Option<SharedString> {
         let title = self.emulator.title().cloned();
         title
-            .or_else(|| self.first_command.clone())
+            .or_else(|| self.command.clone().map(SharedString::from))
             .or_else(|| self.program.clone())
     }
 
@@ -167,7 +155,6 @@ impl Terminal {
     /// Starts the shell again on an empty screen, stopping it first if it still runs.
     pub fn restart(&mut self, cx: &mut Context<Self>) {
         self.end(cx);
-        self.first_command = None;
         self.start(cx);
     }
 
@@ -186,7 +173,6 @@ impl Terminal {
         self.emulator = Emulator::new(self.size);
         self.status = TerminalStatus::Starting;
         self.program = None;
-        self.printed = false;
         let (folder, command, size) = (self.folder.clone(), self.command.clone(), self.size);
         let failure = match &command {
             Some(command) => format!("Couldn't run {command}"),
@@ -253,15 +239,6 @@ impl Terminal {
         Some(events)
     }
 
-    /// Waits for the shell to print, since what's typed before its prompt shows twice.
-    fn type_first_command(&mut self) {
-        if !mem::replace(&mut self.printed, true)
-            && let (Some(command), Some(process)) = (&self.first_command, &self.process)
-        {
-            process.write(format!("{command}\r").as_bytes()).ok();
-        }
-    }
-
     fn shown(&mut self, event: PtyEvent) {
         match event {
             PtyEvent::Output(bytes) => {
@@ -269,7 +246,6 @@ impl Terminal {
                 if let Some(process) = self.process.as_ref().filter(|_| !answers.is_empty()) {
                     process.write(&answers).ok();
                 }
-                self.type_first_command();
             }
             PtyEvent::Exited(exit) => {
                 self.process = None;

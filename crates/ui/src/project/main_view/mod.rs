@@ -45,6 +45,7 @@ use super::{
 use crate::{
     editor::{Editor, Mode, OpenDefinition, Place},
     popover::Popover,
+    sign_in::SignIn,
     terminal::RunLogView,
 };
 
@@ -95,6 +96,8 @@ pub(crate) struct MainView {
     /// Whether the user closed every tab, which leaves the main view empty until they select a
     /// file, rather than showing the uncommitted changes.
     emptied: bool,
+    /// Set once one of its steps has run here.
+    sign_in: Option<Entity<SignIn>>,
     rail: Entity<PanelRail>,
     modes: Modes,
     /// The changes whose uncommitted files their page shows, or is reading.
@@ -141,6 +144,7 @@ impl MainView {
             tab_menu: Popover::default(),
             unsaved_close: Popover::default(),
             emptied: false,
+            sign_in: None,
             rail,
             modes: Modes::default(),
             followed: Arc::default(),

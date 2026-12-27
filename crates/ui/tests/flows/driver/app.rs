@@ -350,6 +350,19 @@ impl App {
         })
     }
 
+    /// Types `text` in the worktree's terminals from outside the window, as if what they run went on
+    /// by itself.
+    pub fn type_behind(&mut self, worktree: &str, text: &str) {
+        self.cx.update(|cx| {
+            let terminals = Terminals::try_global(cx).expect("the app has a shell");
+            let terminals = terminals.read(cx).in_worktree(Path::new(worktree)).to_vec();
+            for terminal in terminals {
+                terminal.update(cx, |terminal, cx| terminal.write(text.as_bytes(), cx));
+            }
+        });
+        self.cx.run_until_parked();
+    }
+
     pub fn shells_running(&self) -> usize {
         self.shells.as_ref().expect("the app has a shell").running()
     }

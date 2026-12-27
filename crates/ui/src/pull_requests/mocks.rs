@@ -21,7 +21,12 @@ use super::{
     page::{Menu, Page},
     row::RowId,
 };
-use crate::{mock_window, popover::PopoverHost};
+use crate::{
+    mock_window,
+    popover::PopoverHost,
+    root::Tarkka,
+    sign_in::{Ask, Step},
+};
 
 /// Its index in `look::COLORS`.
 const PURPLE: usize = 6;
@@ -255,6 +260,22 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let why = "`gh` is too old to share its sign-in, so update it to 2.17 or newer";
             unread(Unread::Failed(why.into()), window, cx)
         }),
+        mock_window::mock("pull_requests", "signing_in", |window, cx| {
+            stepping(Step::SignIn, "", Ask::GoBack, window, cx)
+        }),
+        mock_window::mock("pull_requests", "sign_in_terminal", |window, cx| {
+            stepping(Step::SignIn, "", Ask::ShowTerminal, window, cx)
+        }),
+        mock_window::mock("pull_requests", "signed_in_terminal", |window, cx| {
+            stepping(Step::SignIn, "\r", Ask::ShowTerminal, window, cx)
+        }),
+        mock_window::mock("pull_requests", "sign_in_failed", |window, cx| {
+            stepping(Step::SignIn, "\x03", Ask::ShowTerminal, window, cx)
+        }),
+        mock_window::mock("pull_requests", "installed_terminal", |window, cx| {
+            let install = Step::Install("brew install gh");
+            stepping(install, "", Ask::ShowTerminal, window, cx)
+        }),
         mock_window::mock("pull_requests", "limited", |window, cx| {
             unread(limited(Some("vera")), window, cx)
         }),
@@ -297,6 +318,24 @@ fn unread(unread: Unread, window: &mut Window, cx: &mut App) -> AnyView {
     Terminals::set_global(terminals, cx);
     let list = PullRequestList::unread_of("gitlab.com/harborline/ferry", unread);
     with_filters(list, |_, _, _| {}, window, cx)
+}
+
+/// `step` ran in a terminal, where `typed` was typed, and then `ask` was asked for.
+fn stepping(
+    step: Step,
+    typed: &'static str,
+    ask: Ask,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let cli = ForgeCli::Installed;
+    let tarkka = unread(Unread::Problem(ForgeProblem::NoToken { cli }), window, cx);
+    let tarkka = tarkka.downcast::<Tarkka>().expect("it is one");
+    let view = tarkka.read(cx).project_view();
+    view.expect("a project is open").update(cx, |view, cx| {
+        view.run_and_ask(step, typed, ask, window, cx)
+    });
+    tarkka.into()
 }
 
 type Setup = fn(&mut Page, &mut Window, &mut Context<Page>);

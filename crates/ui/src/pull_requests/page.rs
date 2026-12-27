@@ -128,6 +128,7 @@ impl Page {
         let find = input("Find", cx);
         cx.observe(&finder, |page, _, cx| page.follow_finder(cx))
             .detach();
+        cx.observe(&sign_in, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&search, |page, search, _: &Changed, cx| {
             let text = search.read(cx).text().clone();
             page.narrow(|filter| filter.text = text, cx);

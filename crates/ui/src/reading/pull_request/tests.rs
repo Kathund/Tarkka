@@ -5,7 +5,7 @@ use gpui::{
     size,
 };
 use model::{
-    CheckState, ForgeProblem, FullPullRequest, Source,
+    CheckState, ForgeProblem, FullPullRequest, ReviewPlace, Source,
     fixtures::{FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
 };
 
@@ -344,27 +344,52 @@ fn other_comments_show_under_the_reviews_once_their_line_is_clicked(cx: &mut Tes
     assert_eq!(turned(), open);
 }
 
-#[gpui::test]
-fn a_line_comment_opens_in_its_review_and_goes_to_its_line(cx: &mut TestAppContext) {
-    let only_one = |full: &mut FullPullRequest| full.threads.truncate(1);
-    let (view, cx) = page_with(Arc::new(FakeGit::default()), only_one, cx);
-    let mut turned = || {
-        let row = cx.debug_bounds("thread-row").unwrap();
-        click(cx, row.center());
-        settle(cx);
-        view.read_with(cx, |view, _| view.overview_height().unwrap())
-    };
-    let (open, folded) = (turned(), turned());
-    assert!(open > folded);
-    assert_eq!(turned(), open);
-    let go = cx.debug_bounds("button:Go to line").unwrap();
-    click(cx, go.center());
+/// Clicks the only line comment on the overview.
+fn click_line_comment(
+    with: fn(&mut FullPullRequest),
+    cx: &mut TestAppContext,
+) -> (Entity<ReadingView>, &mut VisualTestContext) {
+    let (view, cx) = page_with(Arc::new(FakeGit::default()), with, cx);
+    let row = cx.debug_bounds("thread-row").unwrap();
+    click(cx, row.center());
     settle(cx);
-    view.read_with(cx, |view, _| {
+    (view, cx)
+}
+
+#[gpui::test]
+fn a_line_comment_opens_on_its_line_in_the_code(cx: &mut TestAppContext) {
+    let (view, cx) = click_line_comment(|full| full.threads.truncate(1), cx);
+    let page = view.read_with(cx, |view, _| {
         let comment = view.comments.unresolved().next().unwrap();
         let picked = view.pick.map(|pick| (pick.from, pick.to));
         assert_eq!(picked, comment.lines());
         assert_eq!(view.current_file(), comment.file);
+        assert!(comment.state.is_open());
+        assert!(!view.comment_list.is_open());
+        view.bounds.get().unwrap()
+    });
+    let card = cx.debug_bounds("comment-card").unwrap();
+    assert!(page.contains(&card.origin));
+}
+
+#[gpui::test]
+fn a_line_comment_on_old_code_opens_in_the_list_which_goes_back_to_the_overview(
+    cx: &mut TestAppContext,
+) {
+    let outdated = |full: &mut FullPullRequest| {
+        full.threads.truncate(1);
+        full.threads[0].place = ReviewPlace::Outdated("-let id = 1;".into());
+    };
+    let (view, cx) = click_line_comment(outdated, cx);
+    view.read_with(cx, |view, _| {
+        let comment = view.comments.unresolved().next().unwrap();
+        assert_eq!(view.comment_list.chosen(), Some(comment.id));
+        assert!(view.comment_list.is_open());
+    });
+    press(cx, "escape");
+    press(cx, "escape");
+    view.read_with(cx, |view, _| {
+        assert!(!view.comment_list.is_open() && view.reads_overview());
     });
 }
 

@@ -234,12 +234,10 @@ impl RenderOnce for Thread {
 
 mod card;
 mod fold;
-mod resolved_row;
 mod row;
 pub use card::ThreadCard;
 pub(crate) use card::edge;
 pub use fold::ThreadFold;
-pub use resolved_row::ResolvedRow;
 pub use row::ThreadRow;
 
 #[cfg(feature = "mocks")]

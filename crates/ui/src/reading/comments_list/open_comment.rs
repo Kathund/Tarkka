@@ -3,8 +3,8 @@
 use std::iter;
 
 use components::{Button, ButtonRow, DiffRow, LineKind, ScrollBox};
-use gpui::{AnyElement, App, Context, Div, Entity, IntoElement, Pixels, Window, div, prelude::*};
-use model::{Document, ReviewPlace, SyntaxViewport};
+use gpui::{AnyElement, App, Context, Div, IntoElement, Pixels, Window, div, prelude::*};
+use model::{Document, ReviewPlace};
 use theme::{ActiveTheme, Typeset};
 
 use super::{
@@ -64,26 +64,15 @@ impl ReadingView {
             changes.into_iter().flatten(),
         );
         div()
-            .child(
-                self.comment_code(comment, &self.viewport, window, cx)
-                    .mt_1p5()
-                    .mb_2p5(),
-            )
+            .child(self.comment_code(comment, window, cx).mt_1p5().mb_2p5())
             .child(buttons)
     }
 
-    /// The code it's on, with the colors it has for `viewport`.
-    pub(in crate::reading) fn comment_code(
-        &self,
-        comment: &Comment,
-        viewport: &SyntaxViewport,
-        window: &Window,
-        cx: &App,
-    ) -> Div {
+    fn comment_code(&self, comment: &Comment, window: &Window, cx: &App) -> Div {
         let theme = cx.theme();
         let style = code_style(window, cx);
         let style = LineStyle {
-            viewport,
+            viewport: &self.viewport,
             text: &style,
             wrap: None,
         };
@@ -91,13 +80,18 @@ impl ReadingView {
             ReviewPlace::Outdated(diff) => diff.lines().map(outdated_line).collect(),
             ReviewPlace::File => Vec::new(),
             ReviewPlace::Lines { .. } => {
-                let code = self.code_of(comment).map(|(document, rows)| {
+                let document = comment
+                    .file
+                    .and_then(|file| self.files[file].file.document.as_ref());
+                let rows = self.comment_rows(comment).zip(document);
+                rows.map(|(rows, document)| {
                     let document = document.read(cx);
-                    let rows = rows.iter();
-                    rows.map(|row| snippet_line(row, document, &style, cx))
+                    shortened(snippet(&self.lines, rows))
+                        .iter()
+                        .map(|row| snippet_line(row, document, &style, cx))
                         .collect()
-                });
-                code.unwrap_or_default()
+                })
+                .unwrap_or_default()
             }
         };
         let code = div()
@@ -110,16 +104,6 @@ impl ReadingView {
         let code = ScrollBox::new(("comment-code", comment.id), code)
             .background(|colors| colors.surface_app);
         div().child(code)
-    }
-
-    /// The lines to show of the code it's on, and the file they're in.
-    pub(in crate::reading) fn code_of(
-        &self,
-        comment: &Comment,
-    ) -> Option<(&Entity<Document>, Vec<SnippetRow>)> {
-        let document = self.files[comment.file?].file.document.as_ref()?;
-        let rows = self.comment_rows(comment)?;
-        Some((document, shortened(snippet(&self.lines, rows))))
     }
 }
 

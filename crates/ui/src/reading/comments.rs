@@ -120,18 +120,15 @@ impl Comment {
     }
 
     pub fn said(&self) -> impl Iterator<Item = Said> {
-        self.said_in(&self.state)
-    }
-
-    fn said_in(&self, state: &ThreadState) -> impl Iterator<Item = Said> {
         let comments = self.thread.comments.iter().zip(&self.written).enumerate();
-        comments
-            .map(|(index, (comment, written))| state.said(index, comment.author.clone(), written))
+        comments.map(|(index, (comment, written))| {
+            self.state.said(index, comment.author.clone(), written)
+        })
     }
 
-    /// As it shows in `state`, with how long before `now` each was said, where the forge knows it.
-    pub fn said_by(&self, state: &ThreadState, now: SystemTime) -> impl Iterator<Item = Said> {
-        let comments = self.thread.comments.iter().zip(self.said_in(state));
+    /// The same with how long before `now` each was said, where the forge knows it.
+    pub fn said_by(&self, now: SystemTime) -> impl Iterator<Item = Said> {
+        let comments = self.thread.comments.iter().zip(self.said());
         comments.map(move |(comment, said)| match &comment.on_forge {
             Some(known) => said.age(age_or_now(now, known.at)),
             None => said,
@@ -143,7 +140,7 @@ impl Comment {
     }
 
     /// The row it goes under. `None` when its lines don't show.
-    fn row(&self, lines: &Lines) -> Option<usize> {
+    pub fn row(&self, lines: &Lines) -> Option<usize> {
         let file = self.file?;
         if self.is_on_file() {
             return Some(lines.header(file));

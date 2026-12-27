@@ -225,7 +225,12 @@ impl ReadingView {
     }
 
     /// Brings the comment's lines into view beside the list, or its file.
-    fn choose_comment(&mut self, id: Option<CommentId>, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_comment(
+        &mut self,
+        id: Option<CommentId>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let list = &mut self.comment_list;
         list.chosen = id;
         list.prompt_open = false;

@@ -27,15 +27,6 @@ pub(super) enum SnippetRow {
     Cut(usize),
 }
 
-impl SnippetRow {
-    pub fn code(self) -> Option<editor::Row> {
-        match self {
-            Self::Above(row) | Self::Line(row) => Some(row),
-            Self::Cut(_) => None,
-        }
-    }
-}
-
 /// The code in `rows` and what's above it, down to the nearest fold.
 pub(super) fn snippet(lines: &Lines, rows: RangeInclusive<usize>) -> Vec<SnippetRow> {
     let code = |row: usize| match &lines.rows[row].kind {

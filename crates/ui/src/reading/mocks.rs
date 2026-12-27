@@ -227,27 +227,6 @@ fn talk_long(full: &mut FullPullRequest) {
     }
 }
 
-fn open_line_comment(view: &mut ReadingView, _: &mut Window, cx: &mut Context<ReadingView>) {
-    view.toggle_line_comment((0, 0), cx);
-    view.toggle_resolved(0, cx);
-}
-
-/// Some of its comments on the code are resolved.
-fn line_comment(window: &mut Window, cx: &mut App) -> AnyView {
-    let resolve_some = |full: &mut FullPullRequest| {
-        for thread in &mut full.threads[4..=6] {
-            thread.resolved = true;
-        }
-    };
-    from_git(
-        FakeGit::default(),
-        resolve_some,
-        open_line_comment,
-        window,
-        cx,
-    )
-}
-
 /// The everyday one, `with` something about it changed, read from `git`.
 fn from_git(
     git: FakeGit,
@@ -353,11 +332,6 @@ pub(crate) fn mocks() -> Vec<Mock> {
             from_git(FakeGit::default(), talk_long, |_, _, _| {}, window, cx)
         })
         .size(1100., 800.),
-        // A line comment and the resolved ones open.
-        mock_window::fixed("reading", "pull_request_line_comment", line_comment).size(1100., 1400.),
-        // As wide as in the smallest window.
-        mock_window::fixed("reading", "pull_request_line_comment_narrow", line_comment)
-            .size(720., 1700.),
         // Everything besides the reviews.
         mock_window::fixed("reading", "pull_request_others", |window, cx| {
             let then: Then = |view, _, cx| view.toggle_others(cx);

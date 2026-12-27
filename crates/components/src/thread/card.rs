@@ -63,11 +63,6 @@ impl RenderOnce for ThreadCard {
                 .border_color(colors.border_subtle)
                 .child(row)
         });
-        // A click on one of them isn't for the card.
-        let rows = div()
-            .id("rows")
-            .on_click_callback(Some(callback(|_, _| {})))
-            .children(rows);
         div()
             .id(self.thread.id.clone())
             .relative()
@@ -84,7 +79,7 @@ impl RenderOnce for ThreadCard {
             })
             .on_click_callback(self.on_click)
             .child(self.thread.width(inside))
-            .child(rows)
+            .children(rows)
             .when(self.current, |card| {
                 card.child(edge(cx).rounded_l(density.radius_md))
             })

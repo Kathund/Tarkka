@@ -68,9 +68,11 @@ fn an_open_line_comment_shows_even_when_its_author_has_no_review(cx: &mut TestAp
 
 /// GitHub counts a reply to a line comment as a review.
 #[gpui::test]
-fn someone_who_only_replied_has_no_card(cx: &mut TestAppContext) {
+fn a_review_without_words_shows_only_if_its_author_started_a_line_comment(cx: &mut TestAppContext) {
     let replied = [("jonas", Verdict::Commented), ("mira", Verdict::Commented)];
-    let it = conversation(cx, &replied, Vec::new(), |_| {});
+    let it = conversation(cx, &replied, Vec::new(), |full| {
+        full.threads[0].resolved = true
+    });
     let authors: Vec<_> = it
         .reviews
         .iter()

@@ -1,7 +1,7 @@
 use gpui::TestAppContext;
 use model::fixtures::TARKKA;
 
-use crate::driver::{App, Window};
+use crate::driver::{App, Window, joined};
 
 /// Where the palette clones from. The sample Git clones any URL as an empty repository.
 const CLONE_URL: &str = "https://github.com/pensive/tarkka-copy";
@@ -77,12 +77,13 @@ fn a_new_repository_opens_trusted_or_says_why_git_refused(cx: &mut TestAppContex
     assert!(!window.shows("restricted"));
 
     // The same folder again has a repository in it.
-    let refused = "notice-tooltip:Couldn't create ~/Projects/lantern-docs";
-    assert!(!window.shows(refused));
+    let path = joined("~/Projects/lantern-docs");
+    let refused = format!("notice-tooltip:Couldn't create {path}");
+    assert!(!window.shows(&refused));
     create(&mut window);
-    assert!(window.shows(refused));
+    assert!(window.shows(&refused));
     // Only the window that asked says so.
-    assert!(!other.shows(refused));
+    assert!(!other.shows(&refused));
 }
 
 #[gpui::test]
@@ -93,5 +94,6 @@ fn a_refused_create_toasts_while_another_window_is_the_active_one(cx: &mut TestA
     let mut other = app.open_landing();
     other.activate();
     create(&mut window);
-    assert!(window.shows("toast:Couldn't create ~/Projects/lantern-docs"));
+    let path = joined("~/Projects/lantern-docs");
+    assert!(window.shows(&format!("toast:Couldn't create {path}")));
 }

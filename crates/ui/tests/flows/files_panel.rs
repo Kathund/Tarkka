@@ -6,7 +6,7 @@ use model::{
     fixtures::{TARKKA, TARKKA_ROOT},
 };
 
-use crate::driver::{App, Area, Key, Window};
+use crate::driver::{App, Area, Key, Window, joined};
 
 /// The folder of palette.rs, the file the tarkka sample's Changes panel opens on.
 const FOLDER: &str = "crates/components/src";
@@ -99,7 +99,7 @@ fn the_tree_menu_names_a_new_file_in_the_folder_clicked_or_beside_the_file(
 
     window.pick_in_menu("row:colors.rs", "New file");
     assert!(
-        window.shows("new-file-in:crates/theme/src"),
+        window.shows(&format!("new-file-in:{}", joined("crates/theme/src"))),
         "from the file"
     );
 }
@@ -110,8 +110,8 @@ fn copy_path_copies_the_path_of_the_row_right_clicked(cx: &mut TestAppContext) {
     files_panel_at_colors(&mut window);
     window.pick_in_menu("row:colors.rs", "Copy path");
     assert_eq!(
-        window.clipboard().as_deref(),
-        Some("crates/theme/src/colors.rs")
+        window.clipboard(),
+        Some(joined("crates/theme/src/colors.rs"))
     );
     assert!(!window.shows("menu-item:Copy path"), "the menu stayed open");
 }

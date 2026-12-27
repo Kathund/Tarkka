@@ -1,11 +1,11 @@
-//! What the panel and the page share: the open pull requests, the filters and which one shows. A
-//! filter keeps the changes made to it until they're saved or undone.
+//! What the panel and the page share: the list of open pull requests, the filters and which one
+//! shows. A filter keeps the changes made to it until they're saved or undone.
 
-use std::time::SystemTime;
+use std::{collections::HashSet, path::PathBuf};
 
 use components::IconName;
-use gpui::{Context, SharedString};
-use model::{PullRequest, PullRequests};
+use gpui::{App, Context, Entity, SharedString, Subscription};
+use model::{PullRequest, PullRequestList, PullRequests};
 
 use super::{
     filter::{Filter, Reviewed, Size, State, Value},
@@ -67,10 +67,13 @@ impl Entry {
 }
 
 pub struct Finder {
-    /// `None` until they're read the first time.
-    pulls: Option<PullRequests>,
-    /// When `pulls` was read, while GitHub can't be reached to read them again.
-    stale: Option<SystemTime>,
+    /// Shared with the project's other worktrees.
+    list: Entity<PullRequestList>,
+    _following: Subscription,
+    /// The files the worktree's branch changes.
+    branch_files: HashSet<PathBuf>,
+    /// Other people's that change one of `branch_files`, by number, with the file's name.
+    nearby: Vec<(usize, SharedString)>,
     place: Place,
     /// What narrows All open, which is never saved.
     all: Filter,
@@ -79,10 +82,12 @@ pub struct Finder {
 }
 
 impl Finder {
-    pub fn new(pulls: Option<PullRequests>) -> Self {
+    pub fn new(list: Entity<PullRequestList>, cx: &mut Context<Self>) -> Self {
         let mut finder = Self {
-            pulls,
-            stale: None,
+            _following: cx.observe(&list, |finder, _, cx| finder.find_nearby(cx)),
+            list,
+            branch_files: HashSet::new(),
+            nearby: Vec::new(),
             place: Place::All,
             all: Filter::default(),
             entries: Vec::new(),
@@ -127,27 +132,64 @@ impl Finder {
         id
     }
 
-    pub fn pulls(&self) -> Option<&PullRequests> {
-        self.pulls.as_ref()
+    pub fn list(&self) -> &Entity<PullRequestList> {
+        &self.list
     }
 
-    pub fn open(&self) -> &[PullRequest] {
-        self.pulls.as_ref().map_or(&[], |pulls| &pulls.open)
+    pub fn set_branch_files(&mut self, files: HashSet<PathBuf>, cx: &mut Context<Self>) {
+        if self.branch_files != files {
+            self.branch_files = files;
+            self.find_nearby(cx);
+        }
     }
 
-    pub fn stale(&self) -> Option<SystemTime> {
-        self.stale
+    fn find_nearby(&mut self, cx: &mut Context<Self>) {
+        let nearby = self.pulls(cx).map(|pulls| {
+            let nearby = pulls.nearby(&self.branch_files).into_iter();
+            let named = nearby.filter_map(|(pull, path)| {
+                let file = path.file_name()?.to_string_lossy().into_owned();
+                Some((pull.number, file.into()))
+            });
+            named.collect()
+        });
+        self.nearby = nearby.unwrap_or_default();
+        cx.notify();
+    }
+
+    /// Other people's that change a file the worktree's branch changes too, each with the name of
+    /// the first such file. The one with the most in common comes first.
+    pub fn nearby<'a>(
+        &'a self,
+        cx: &'a App,
+    ) -> impl Iterator<Item = (&'a PullRequest, &'a SharedString)> {
+        let pulls = self.pulls(cx);
+        let nearby = self.nearby.iter();
+        nearby.filter_map(move |(number, file)| Some((pulls?.get(*number)?, file)))
+    }
+
+    /// `None` until some are read.
+    pub fn pulls<'a>(&self, cx: &'a App) -> Option<&'a PullRequests> {
+        self.list.read(cx).pulls()
+    }
+
+    pub fn open<'a>(&self, cx: &'a App) -> &'a [PullRequest] {
+        self.pulls(cx).map_or(&[], |pulls| &pulls.open)
     }
 
     pub fn place(&self) -> Place {
         self.place
     }
 
-    /// In the panel's order. Leaves out the suggested ones when there are few pull requests.
+    /// In the panel's order.
     pub fn entries(&self, kind: Kind) -> impl Iterator<Item = &Entry> {
-        let few = kind == Kind::Suggested
-            && (self.pulls.as_ref()).is_some_and(|pulls| pulls.open.len() < WORTH_SUGGESTING);
-        (self.entries.iter()).filter(move |entry| entry.kind == kind && !few)
+        (self.entries.iter()).filter(move |entry| entry.kind == kind)
+    }
+
+    /// None when there are few pull requests.
+    pub fn suggestions(&self, cx: &App) -> impl Iterator<Item = &Entry> {
+        let list = self.list.read(cx);
+        let few = list.pulls().is_some() && list.total() < WORTH_SUGGESTING;
+        self.entries(Kind::Suggested).filter(move |_| !few)
     }
 
     /// `None` while All open or For you shows.
@@ -185,8 +227,8 @@ impl Finder {
         }
     }
 
-    pub fn count(&self, filter: &Filter) -> usize {
-        self.open()
+    pub fn count(&self, filter: &Filter, cx: &App) -> usize {
+        self.open(cx)
             .iter()
             .filter(|pull| filter.matches(pull))
             .count()

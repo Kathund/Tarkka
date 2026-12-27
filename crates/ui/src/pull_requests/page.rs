@@ -7,7 +7,7 @@ use gpui::{
     App, Context, Div, Entity, FocusHandle, Focusable, Pixels, ScrollEvent, SharedString,
     UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
-use model::Projects;
+use model::{Projects, Unread};
 use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::{
@@ -20,6 +20,7 @@ use super::{
 use crate::{
     popover::{self, Popover, PopoverHost},
     text_input::{Changed, TextInput},
+    view_callback,
 };
 
 pub(super) const CONTEXT: &str = "PullRequests";
@@ -168,6 +169,27 @@ impl Page {
         self.projects.read(cx).now()
     }
 
+    /// Reads the list again, or the rest of it.
+    pub(super) fn read(&mut self, cx: &mut Context<Self>) {
+        let (list, now) = (self.finder.read(cx).list().clone(), self.now(cx));
+        list.update(cx, |list, cx| list.read(now, cx));
+    }
+
+    /// Shows in place of a list with nothing read of it.
+    fn nothing_read(&self, cx: &Context<Self>) -> Div {
+        let failed = |why: SharedString| {
+            PanelMessage::failed("pull-requests-unread", "Couldn't read pull requests", why)
+                .on_retry(view_callback(cx, |page: &mut Self, _, cx| page.read(cx)))
+        };
+        let message = match self.finder.read(cx).list().read(cx).unread() {
+            None => PanelMessage::loading("reading-pull-requests", "Reading pull requests"),
+            Some(Unread::NotOnForge) => return nothing("This project isn't on GitHub", cx),
+            Some(Unread::Problem(problem)) => failed(problem.to_string().into()),
+            Some(Unread::Failed(why)) => failed(why.clone()),
+        };
+        div().flex_1().min_h_0().child(message)
+    }
+
     /// For you shows groups instead of one list.
     pub fn lists_groups(&self, cx: &App) -> bool {
         self.finder.read(cx).place() == Place::ForYou
@@ -175,7 +197,7 @@ impl Page {
 
     fn update_listed(&mut self, cx: &mut Context<Self>) {
         let finder = self.finder.read(cx);
-        let open = finder.open();
+        let open = finder.open(cx);
         let moved = finder.place() != self.place;
         self.place = finder.place();
         let list = self.lists.entry(self.place).or_default();
@@ -226,7 +248,7 @@ impl Page {
     }
 
     fn rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Div> {
-        let open = self.finder.read(cx).open();
+        let open = self.finder.read(cx).open(cx);
         range
             .filter_map(|at| {
                 let pull = &open[*self.listed.get(at)?];
@@ -293,8 +315,8 @@ impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = Dp::from_pixels(window.viewport_size().width, window.rem_size());
         self.columns.fit(Fit::of(width, cx.density()));
-        let read = self.finder.read(cx).pulls().is_some();
-        let none = read && self.finder.read(cx).open().is_empty();
+        let read = self.finder.read(cx).pulls(cx).is_some();
+        let none = read && self.finder.read(cx).open(cx).is_empty();
         let groups = self.lists_groups(cx);
         let page = div()
             .id("pull-requests")
@@ -308,7 +330,8 @@ impl Render for Page {
             .min_w_0()
             .bg(cx.theme().colors.surface_app)
             .child(centered().child(self.header(window, cx)));
-        let page = match groups || none {
+        let failed = !read && self.finder.read(cx).list().read(cx).unread().is_some();
+        let page = match groups || none || failed {
             true => page,
             false => page
                 .child(centered().child(self.filter_bar(window, cx)))
@@ -324,10 +347,7 @@ impl Render for Page {
                 ),
         };
         match (read, groups) {
-            (false, _) => page.child(div().flex_1().min_h_0().child(PanelMessage::loading(
-                "reading-pull-requests",
-                "Reading pull requests",
-            ))),
+            (false, _) => page.child(self.nothing_read(cx)),
             (true, true) => page.child(self.groups(cx)),
             (true, false) if none => page.child(nothing("No open pull requests", cx)),
             (true, false) => page.child(self.list(cx)),

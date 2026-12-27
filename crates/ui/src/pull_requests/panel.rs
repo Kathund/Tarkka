@@ -4,10 +4,7 @@ use components::{Icon, IconName, ListRow};
 use gpui::{AnyElement, Context, Div, ElementId, Entity, FontWeight, Window, div, prelude::*};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
-use super::{
-    filter::Filter,
-    finder::{Entry, Finder, Kind, Place},
-};
+use super::finder::{Entry, Finder, Kind, Place};
 use crate::view_callback_with;
 
 pub(crate) struct FiltersPanel {
@@ -38,7 +35,7 @@ impl FiltersPanel {
                 panel.finder.update(cx, |finder, cx| finder.show(place, cx))
             }));
         // Nothing is counted until the list is read.
-        match count.filter(|_| finder.pulls().is_some()) {
+        match count.filter(|_| finder.pulls(cx).is_some()) {
             Some(count) => row.trailing(
                 div()
                     .typeset(cx.density().body)
@@ -54,7 +51,7 @@ impl FiltersPanel {
     }
 
     fn entry(&self, entry: &Entry, cx: &Context<Self>) -> AnyElement {
-        let count = self.finder.read(cx).count(entry.saved());
+        let count = self.finder.read(cx).count(entry.saved(), cx);
         self.row(Place::Filter(entry.id), Some(count), cx)
     }
 
@@ -101,12 +98,12 @@ impl Render for FiltersPanel {
                 .text_color(colors.text_strong)
                 .child(name)
         };
-        let entries = |kind| -> Vec<_> {
-            (finder.entries(kind).map(|entry| self.entry(entry, cx))).collect()
-        };
-        let everything = finder.count(&Filter::default());
-        let wanted = finder.pulls().map_or(0, |pulls| pulls.wanted().count());
-        let suggested = entries(Kind::Suggested);
+        let own = finder.entries(Kind::Own).map(|entry| self.entry(entry, cx));
+        let everything = finder.open(cx).len();
+        let wanted = finder.pulls(cx).map_or(0, |pulls| pulls.wanted().count());
+        let suggested: Vec<_> = (finder.suggestions(cx))
+            .map(|entry| self.entry(entry, cx))
+            .collect();
         div()
             .id("pull-requests-panel")
             .flex()
@@ -123,7 +120,7 @@ impl Render for FiltersPanel {
                 section()
                     .when(suggested.is_empty(), |section| section.border_b(dp(0.)))
                     .child(heading("Your filters"))
-                    .children(entries(Kind::Own))
+                    .children(own)
                     .child(self.new_filter(cx)),
             )
             .when(!suggested.is_empty(), |panel| {

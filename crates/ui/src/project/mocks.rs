@@ -9,7 +9,7 @@ use gpui::{AnyView, App, Context, Entity, Window};
 use mock::Mock;
 use model::{
     FileKey, Notice, Notices, ProjectId, Projects, RunKind, Source,
-    fixtures::{self, DOTFILES, FailingRead, HARBOR, TARKKA},
+    fixtures::{self, DOTFILES, FailingRead, HARBOR, TARKKA, pull_requests::branch_files},
 };
 use theme::DensityPreset;
 
@@ -33,7 +33,8 @@ impl ProjectView {
         cx: &mut Context<Self>,
     ) -> Entity<pull_requests::Page> {
         let projects = self.worktree.projects.clone();
-        let (panel, page) = pull_requests::views(finder, projects, cx);
+        let (panel, page) = pull_requests::views(finder.clone(), projects, cx);
+        finder.update(cx, |finder, cx| finder.set_branch_files(branch_files(), cx));
         (self.rail).update(cx, |rail, _| rail.set_pull_requests(panel.into()));
         self.pull_requests = Some(page.clone().into());
         self.show_panel(Panel::PullRequests, cx);

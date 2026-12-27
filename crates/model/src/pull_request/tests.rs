@@ -83,11 +83,10 @@ fn nearby_ones_share_a_file_with_the_branch_and_are_someone_elses() {
     let two = changing(3, "noor", &["a.rs", "b.rs", "c.rs"]);
     let mut pulls = PullRequests::default();
     pulls.add(part("vera", vec![one.clone(), elsewhere, own]));
-    pulls.set_branch_files(["b.rs", "c.rs"].map(PathBuf::from).into());
     pulls.add(part("vera", vec![two.clone()]));
-    let nearby: Vec<_> = pulls.nearby().collect();
+    let files = ["b.rs", "c.rs"].map(PathBuf::from).into();
     assert_eq!(
-        nearby,
+        pulls.nearby(&files),
         [(&two, Path::new("b.rs")), (&one, Path::new("b.rs"))]
     );
 }

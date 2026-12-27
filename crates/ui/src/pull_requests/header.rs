@@ -4,6 +4,7 @@ use components::{
     Button, ButtonStyle, FadeText, Icon, IconName, IconPicker, OpensMenu as _, callback, fade_cut,
 };
 use gpui::{AnyElement, App, Context, Div, Focusable as _, Window, div, prelude::*};
+use model::{ForgeProblem, Unread};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
 use super::{
@@ -38,7 +39,7 @@ impl Page {
             Some(entry) if entry.kind != Kind::New => entry.changed(),
             _ => finder.filter().is_some_and(|filter| !filter.is_empty()),
         };
-        let count = finder.filter().filter(|_| finder.pulls().is_some());
+        let count = finder.filter().filter(|_| finder.pulls(cx).is_some());
         let count = count.map(|_| match (self.listed.len(), narrowed) {
             (count, true) => format!("{count} match"),
             (count, false) => count.to_string(),
@@ -156,9 +157,11 @@ impl Page {
             .into_any_element()
     }
 
-    /// `None` while GitHub can be reached.
+    /// Says why the list isn't up to date, or `None` while it is or there's no list.
     fn stale(&self, cx: &Context<Self>) -> Option<Div> {
-        let read = self.finder.read(cx).stale()?;
+        let list = self.finder.read(cx).list().read(cx);
+        let unread = list.unread().filter(|_| list.pulls().is_some())?;
+        let read = list.read_at()?;
         let colors = &cx.theme().colors;
         let warning = Icon::new(IconName::TriangleAlert)
             .size(IconSize::Medium)
@@ -188,13 +191,14 @@ impl Page {
                         .child(
                             div()
                                 .min_w_0()
-                                .child(format!("Can't reach GitHub, showing the list from {from}")),
+                                .child(format!("{}, showing the list from {from}", title(unread))),
                         ),
                 )
                 .child(
                     Button::new("try-again", "Try again")
                         .icon(IconName::RefreshCw)
-                        .small(),
+                        .small()
+                        .on_click(view_callback(cx, |page: &mut Self, _, cx| page.read(cx))),
                 ),
         )
     }
@@ -243,6 +247,14 @@ impl Page {
                 Kind::Own => Vec::new(),
             },
         }
+    }
+}
+
+/// Such as "Can't reach GitHub", to follow with what that leaves.
+fn title(unread: &Unread) -> &'static str {
+    match unread {
+        Unread::Problem(ForgeProblem::Offline) => "Can't reach GitHub",
+        _ => "Couldn't read pull requests",
     }
 }
 

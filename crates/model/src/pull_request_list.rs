@@ -313,5 +313,7 @@ async fn read_parts(this: &WeakEntity<PullRequestList>, cx: &mut AsyncApp) -> Re
     }
 }
 
+#[cfg(any(test, feature = "fixtures"))]
+pub(crate) mod samples;
 #[cfg(test)]
 mod tests;

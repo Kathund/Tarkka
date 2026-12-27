@@ -1,5 +1,5 @@
 use gpui::{Modifiers, ScrollDelta, TestAppContext, VisualTestContext, point};
-use model::fixtures::{self, pull_requests::busy};
+use model::fixtures::{self, just_read, pull_requests::busy};
 
 use super::*;
 use crate::{
@@ -13,7 +13,8 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         let projects = fixtures::projects(cx);
         cx.new(|_| projects)
     });
-    let finder = cx.new(|_| Finder::new(Some(busy())));
+    let list = cx.update(|cx| just_read(busy(), cx));
+    let finder = cx.new(|cx| Finder::new(list, cx));
     let (page, cx) = cx.add_window_view(|_, cx| Page::new(finder, projects, cx));
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
@@ -66,7 +67,7 @@ fn a_menu_with_no_room_leaves_its_button_in_sight_and_scrolls(cx: &mut TestAppCo
     let (page, cx) = page(cx);
     let rem = cx.update(|window, _| window.rem_size());
     let last = page.read_with(cx, |page, cx| {
-        let authors = Value::choices(By::Author, page.finder.read(cx).open());
+        let authors = Value::choices(By::Author, page.finder.read(cx).open(cx));
         authors[9].clone()
     });
     let item: &'static str = format!("menu-item:{}", last.label()).leak();
@@ -117,8 +118,9 @@ fn a_filter_that_cant_narrow_shows_only_while_its_set(cx: &mut TestAppContext) {
             pull.base = "main".into();
             pull.labels.clear();
         }
+        let list = just_read(pulls, cx);
         page.finder.update(cx, |finder, cx| {
-            *finder = Finder::new(Some(pulls));
+            *finder = Finder::new(list, cx);
             finder.change(|filter| filter.set(Value::Base("main".into())), cx);
             finder.change(|filter| filter.set(Value::Label("Bug".into())), cx);
         })

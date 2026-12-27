@@ -3,6 +3,7 @@
 
 use std::{
     collections::HashSet,
+    path::PathBuf,
     time::{Duration, SystemTime},
 };
 
@@ -15,7 +16,7 @@ use crate::{
 
 const ME: &str = "vera";
 
-/// The files the person's own branch changes, in [`busy`].
+/// The files in [`branch_files`].
 const CALENDAR: &str = "crates/berths/src/calendar.rs";
 const SEATS: &str = "crates/app/src/seats.rs";
 
@@ -512,8 +513,12 @@ pub fn busy() -> PullRequests {
         &[&[884, 891, 899, 906], &[897, 904]],
     );
     pulls.unread = HashSet::from([911, 889]);
-    pulls.set_branch_files(HashSet::from([CALENDAR.into(), SEATS.into()]));
     pulls
+}
+
+/// The files the person's own branch changes, which some of [`busy`]'s change too.
+pub fn branch_files() -> HashSet<PathBuf> {
+    HashSet::from([CALENDAR.into(), SEATS.into()])
 }
 
 /// `pull` before anyone says a word, with a check for each it counts and one that was skipped.

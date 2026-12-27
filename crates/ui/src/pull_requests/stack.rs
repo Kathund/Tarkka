@@ -106,7 +106,7 @@ fn badge(place: SharedString, fill: Hsla, background: Hsla) -> Div {
 
 impl Page {
     fn stacked<'a>(&self, number: usize, cx: &'a Context<Self>) -> Option<Stacked<'a>> {
-        let pulls = self.finder.read(cx).pulls()?;
+        let pulls = self.finder.read(cx).pulls(cx)?;
         let stack = pulls.stack(number)?;
         Some(Stacked {
             pulls,

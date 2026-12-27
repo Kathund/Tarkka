@@ -20,13 +20,11 @@ struct Group<'a> {
 
 impl Page {
     fn grouped<'a>(&self, cx: &'a Context<Self>) -> Vec<Group<'a>> {
-        let Some(pulls) = self.finder.read(cx).pulls() else {
+        let finder = self.finder.read(cx);
+        let Some(pulls) = finder.pulls(cx) else {
             return Vec::new();
         };
-        let nearby = pulls.nearby().filter_map(|(pull, path)| {
-            let file = path.file_name()?.to_string_lossy().into_owned();
-            Some((pull, Some(file.into())))
-        });
+        let nearby = (finder.nearby(cx)).map(|(pull, file)| (pull, Some(file.clone())));
         let yours = pulls.open.iter().filter(|pull| pull.author == pulls.me);
         let groups = [
             Group {

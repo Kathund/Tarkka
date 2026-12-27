@@ -7,6 +7,7 @@ mod filter_bar;
 mod finder;
 mod for_you;
 mod header;
+mod held;
 mod hover;
 mod look;
 #[cfg(feature = "mocks")]

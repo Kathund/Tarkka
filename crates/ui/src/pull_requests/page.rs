@@ -1,10 +1,10 @@
 //! The page beside the panel, and the list of the pull requests it finds.
 
-use std::{collections::HashMap, ops::Range, time::SystemTime};
+use std::{collections::HashMap, mem, ops::Range, time::SystemTime};
 
 use components::{PanelMessage, SmoothScroll};
 use gpui::{
-    App, Context, Div, Entity, FocusHandle, Focusable, Pixels, ScrollEvent, SharedString,
+    App, Context, Div, Entity, EntityId, FocusHandle, Focusable, Pixels, ScrollEvent, SharedString,
     UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
 use model::{Projects, Unread};
@@ -15,6 +15,7 @@ use super::{
     filter::{By, Filter},
     filter_bar::Choices,
     finder::{Finder, Place},
+    held::Held,
     hover::Hovered,
     reading::ReadingBar,
     row::RowId,
@@ -47,6 +48,7 @@ pub(super) enum Menu {
 struct List {
     scroll: UniformListScrollHandle,
     glide: SmoothScroll,
+    held: Held,
     filter: Filter,
     sort: Sort,
 }
@@ -57,6 +59,7 @@ impl Default for List {
         Self {
             glide: SmoothScroll::uniform_list(&scroll),
             scroll,
+            held: Held::default(),
             filter: Filter::default(),
             sort: Sort::Updated,
         }
@@ -80,8 +83,11 @@ pub(crate) struct Page {
     pub(super) sort: Sort,
     pub(super) hovered: Option<Hovered>,
     pub(super) hovered_row: Option<RowId>,
+    /// The repository's list that `lists` and the groups are scrolled in.
+    scrolled: EntityId,
     lists: HashMap<Place, List>,
     pub(super) groups_glide: SmoothScroll,
+    pub(super) groups_held: Held,
     /// The place `listed` is for.
     place: Place,
     /// The pull requests listed, by their index among the open ones.
@@ -127,6 +133,7 @@ impl Page {
         cx.subscribe(&find, |_, _, _: &Changed, cx| cx.notify())
             .detach();
         let mut page = Self {
+            scrolled: finder.read(cx).list().entity_id(),
             finder,
             projects,
             focus_handle: cx.focus_handle(),
@@ -142,6 +149,7 @@ impl Page {
             hovered_row: None,
             lists: HashMap::new(),
             groups_glide: SmoothScroll::new(),
+            groups_held: Held::default(),
             place: Place::All,
             listed: Vec::new(),
         };
@@ -158,6 +166,12 @@ impl Page {
             if let Some(text) = text.filter(|text| text != field.read(cx).text()) {
                 field.update(cx, |field, cx| field.set_text(text, cx));
             }
+        }
+        let list = self.finder.read(cx).list().entity_id();
+        if mem::replace(&mut self.scrolled, list) != list {
+            self.lists.clear();
+            self.groups_glide = SmoothScroll::new();
+            self.groups_held.forget();
         }
         self.follow_reading(cx);
         self.fill_choices(cx);
@@ -214,6 +228,7 @@ impl Page {
         let narrowed = !filter.finds_same_as(&list.filter) || self.sort != list.sort;
         if narrowed {
             list.glide.jump_to(Pixels::ZERO);
+            list.held.forget();
             list.filter = filter;
             list.sort = self.sort;
         }
@@ -236,7 +251,21 @@ impl Page {
         cx.notify();
     }
 
-    fn list(&mut self, cx: &mut Context<Self>) -> Div {
+    fn hold_rows(&mut self, window: &Window, cx: &Context<Self>) {
+        let height = Self::row_height(cx.density()).to_pixels(window.rem_size());
+        let open = self.finder.read(cx).open(cx);
+        let rows = self.listed.iter().enumerate().map(|(at, &index)| {
+            let number = open[index].number;
+            (RowId { group: 0, number }, height * at)
+        });
+        let rows = rows.collect();
+        let list = self.lists.entry(self.place).or_default();
+        let newest_first = self.sort == Sort::Updated;
+        list.held
+            .hold(rows, self.hovered_row, newest_first, &list.glide);
+    }
+
+    fn list(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         let place = self.place;
         let body = div().relative().flex_1().min_h_0();
         let more = self.on_the_way(cx);
@@ -250,6 +279,7 @@ impl Page {
                 .child(nothing(says, cx))
                 .children(more.map(|more| more.pt_2()));
         }
+        self.hold_rows(window, cx);
         let id = SharedString::from(format!("{place:?}"));
         let list = self.lists.entry(place).or_default();
         body.child(
@@ -372,9 +402,9 @@ impl Render for Page {
         };
         match (read, groups) {
             (false, _) => page.child(self.nothing_read(cx)),
-            (true, true) => page.child(self.groups(cx)),
+            (true, true) => page.child(self.groups(window, cx)),
             (true, false) if none => page.child(nothing("No open pull requests", cx)),
-            (true, false) => page.child(self.list(cx)),
+            (true, false) => page.child(self.list(window, cx)),
         }
     }
 }

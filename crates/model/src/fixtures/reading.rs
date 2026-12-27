@@ -17,8 +17,8 @@ use super::{
 };
 use crate::{
     Backend, Document, FileChange, FileKey, FileOrigin, FileSource, FileStatus, FileVersions,
-    ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequestCommits, Source, Version,
-    document::Contents,
+    ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequestCommits, Review, Source,
+    Verdict, Version, document::Contents,
 };
 
 /// A changed file with both of its versions open.
@@ -84,6 +84,17 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
     full.pull.head = "late-trains".into();
     full.pull.files = everyday_edits().len();
     full.description = DESCRIPTION.into();
+    full.pull.wants_you = true;
+    full.waiting_on = vec!["vera".into()];
+    let review = |by: &str, verdict| Review {
+        by: by.to_string().into(),
+        verdict,
+        at: full.pull.updated,
+    };
+    full.pull.reviews = vec![
+        review("jonas", Verdict::ChangesRequested),
+        review("mira", Verdict::Commented),
+    ];
     full.threads = everyday_threads(&everyday(cx), cx);
     let repository = ForgeRepository {
         remote: "github.com/ferry/ferry".into(),

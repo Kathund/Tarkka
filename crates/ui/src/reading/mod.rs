@@ -25,6 +25,7 @@ mod prompt;
 mod pull_request;
 mod retry;
 mod snippet;
+mod status;
 mod step_bar;
 mod steps;
 mod subject;

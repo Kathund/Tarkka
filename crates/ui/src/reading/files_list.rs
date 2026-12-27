@@ -14,6 +14,7 @@ use theme::{ActiveTheme, IconSize, Typeset, dp};
 
 use super::{
     FINDING, FindFile, NextMatch, PreviousMatch, ReadingView, loading::Loading, noted_bounds,
+    status::failed_mark,
 };
 use crate::{
     changed_files::{Entry, FileLayout, Folder, Toggled, count, folder_row, outline},
@@ -225,8 +226,12 @@ impl ReadingView {
             true => cx.theme().colors.text_strong,
             false => cx.theme().colors.text_muted,
         });
+        // Seen from the code too, where the checks aren't.
+        let failed = (self.overview.as_ref()).is_some_and(|overview| overview.status.failed());
+        let failed = failed.then(|| failed_mark(cx));
         let row = ListRow::new("overview", "Overview")
             .leading(icon)
+            .when_some(failed, ListRow::trailing)
             .selected(selected)
             .on_click(view_callback_with(
                 cx,

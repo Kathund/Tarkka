@@ -9,7 +9,7 @@ use markdown::Document;
 use model::{FullPullRequest, PullRequest};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
-use super::{ReadingView, measure::Measured};
+use super::{ReadingView, measure::Measured, status::Status};
 use crate::{age::age, view_callback_with, written::Written};
 
 /// How wide its text gets, as a comment does.
@@ -18,6 +18,7 @@ const PADDING_X: Dp = dp(24.);
 
 pub(super) struct Overview {
     pub pull: PullRequest,
+    pub status: Status,
     description: Written,
     /// The sections of the description that were opened or closed.
     turned: BTreeSet<usize>,
@@ -47,12 +48,18 @@ impl Overview {
         });
         Self {
             pull: full.pull.clone(),
+            status: Status::new(full),
             description,
             turned: BTreeSet::new(),
             height: None,
             being_read: true,
             _coloring: coloring.unwrap_or_else(|| Task::ready(())),
         }
+    }
+
+    /// Call it when something in it changed.
+    pub fn measure_again(&mut self) {
+        self.height = None;
     }
 }
 
@@ -102,7 +109,7 @@ impl ReadingView {
             if !overview.turned.remove(&section) {
                 overview.turned.insert(section);
             }
-            overview.height = None;
+            overview.measure_again();
         }
         cx.notify();
     }
@@ -164,6 +171,7 @@ impl ReadingView {
                             )
                             .child(self.about(&overview.pull, cx)),
                     )
+                    .child(self.draw_status(&overview.status, &overview.pull, cx))
                     .child(description),
             )
     }

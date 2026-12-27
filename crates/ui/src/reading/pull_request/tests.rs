@@ -5,7 +5,7 @@ use gpui::{
     size,
 };
 use model::{
-    Source,
+    CheckState, FullPullRequest, Source,
     fixtures::{FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
 };
 
@@ -22,9 +22,19 @@ fn page(
     git: Arc<FakeGit>,
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
+    page_with(git, |_| {}, cx)
+}
+
+/// The page of a pull request `with` something about it changed.
+fn page_with(
+    git: Arc<FakeGit>,
+    with: fn(&mut FullPullRequest),
+    cx: &mut TestAppContext,
+) -> (Entity<ReadingView>, &mut VisualTestContext) {
     init(cx);
     let (view, cx) = cx.add_window_view(|_, cx| {
-        let (full, repository) = reading::everyday_pull_request(&git, cx);
+        let (mut full, repository) = reading::everyday_pull_request(&git, cx);
+        with(&mut full);
         let projects = cx.new(|_| trusting(git));
         ReadingView::pull_request(full, &repository, TARKKA_ROOT.into(), projects, cx)
     });
@@ -161,4 +171,36 @@ fn the_overview_stays_put_when_its_text_wraps_differently(cx: &mut TestAppContex
     settle(cx);
     assert!(view.read_with(cx, |view, _| view.overview_height()) > height);
     assert_eq!(scrolled(&view, cx), Pixels::ZERO);
+}
+
+#[gpui::test]
+fn only_a_failed_check_lists_the_checks_by_itself(cx: &mut TestAppContext) {
+    let fail_one = |full: &mut FullPullRequest| full.checks[3].state = CheckState::Failed;
+    let (_, cx) = page_with(Arc::new(FakeGit::default()), fail_one, cx);
+    assert!(cx.debug_bounds("passed-checks").is_some());
+
+    let run_one = |full: &mut FullPullRequest| full.checks[3].state = CheckState::Running;
+    let (_, cx) = page_with(Arc::new(FakeGit::default()), run_one, cx);
+    assert!(cx.debug_bounds("passed-checks").is_none());
+    let checks = cx.debug_bounds("checks").unwrap();
+    click(cx, checks.center());
+    settle(cx);
+    assert!(cx.debug_bounds("passed-checks").is_some());
+}
+
+#[gpui::test]
+fn listing_the_checks_moves_the_files_down_and_folding_them_moves_them_back(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    let mut turned = || {
+        let checks = cx.debug_bounds("checks").unwrap();
+        click(cx, checks.center());
+        settle(cx);
+        view.read_with(cx, |view, _| view.overview_height().unwrap())
+    };
+    let listed = turned();
+    let folded = turned();
+    assert!(listed > folded);
+    assert_eq!(turned(), listed);
 }

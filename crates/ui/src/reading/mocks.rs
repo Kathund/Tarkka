@@ -1,12 +1,12 @@
 //! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
-    FullPullRequest, ReviewThread,
+    CheckState, FullPullRequest, ReviewThread,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -160,6 +160,22 @@ fn everyday(then: Then, window: &mut Window, cx: &mut App) -> AnyView {
     open(subject, files(read), threads, then, window, cx)
 }
 
+/// Two of its checks failed and one is still running.
+fn fail_checks(full: &mut FullPullRequest) {
+    let ended = [
+        ("test (windows)", CheckState::Failed, 252),
+        ("mocks", CheckState::Failed, 110),
+        ("test (linux)", CheckState::Running, 180),
+    ];
+    for (check, (name, state, lasted)) in full.checks.iter_mut().zip(ended) {
+        let now = fixtures::as_of();
+        check.name = name.into();
+        check.state = state;
+        check.started = Some(now - Duration::from_secs(lasted));
+        check.ended = (state == CheckState::Failed).then_some(now);
+    }
+}
+
 /// The everyday one, `with` something about it changed, read from `git`.
 fn from_git(
     git: FakeGit,
@@ -229,6 +245,9 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::mock("reading", "pull_request", |window, cx| {
             from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx)
         }),
+        mock_window::mock("reading", "pull_request_checks_failed", |window, cx| {
+            from_git(FakeGit::default(), fail_checks, |_, _, _| {}, window, cx)
+        }),
         // Its files are slow enough to come for a spinner.
         mock_window::fixed("reading", "pull_request_reading", |window, cx| {
             let view = from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx);
@@ -253,6 +272,9 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::fixed("reading", "pull_request_bare", |window, cx| {
             let bare = |full: &mut FullPullRequest| {
                 full.description.clear();
+                full.pull.reviews.clear();
+                full.waiting_on.clear();
+                full.pull.wants_you = false;
                 full.pull.title =
                     "Hold boats for late trains, and say on every pier how long they wait".into();
                 full.pull.head = "ragna/hold-boats-for-late-trains-and-say-so-on-every-pier".into();

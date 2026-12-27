@@ -1,7 +1,7 @@
 //! How long ago something happened, in its largest whole unit, and how long something has
 //! gone on.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use gpui::SharedString;
 
@@ -23,6 +23,16 @@ pub(crate) fn age(now: SystemTime, time: SystemTime) -> SharedString {
         s => format!("{}y", s / (52 * WEEK)),
     };
     text.into()
+}
+
+/// How long something lasted, in its two largest units: `42s`, `4m 12s`, `1h 3m`.
+pub(crate) fn took(lasted: Duration) -> String {
+    let seconds = lasted.as_secs();
+    match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
+        (0, 0, seconds) => format!("{seconds}s"),
+        (0, minutes, seconds) => format!("{minutes}m {seconds}s"),
+        (hours, minutes, _) => format!("{hours}h {minutes}m"),
+    }
 }
 
 /// `0:42`, or `1:02:03` once it has hours.

@@ -2,18 +2,18 @@
 //! GitHub's own command line tool. Only github.com, not a company's own GitHub server.
 
 mod api;
-#[expect(dead_code, reason = "the list of pull requests will read them")]
 mod checks;
 mod cli;
 mod find;
-#[expect(dead_code, reason = "only the checks are read in pages yet")]
+mod list;
 mod pages;
+mod pull;
 #[cfg(test)]
 mod test_support;
 mod token;
 
 use anyhow::Result;
-use model::ForgeRepository;
+use model::{ForgeRepository, NextPart, PullRequestPart};
 
 #[derive(Debug)]
 pub struct GitHub {
@@ -33,4 +33,16 @@ impl GitHub {
     pub fn find(&self, remotes: &[String]) -> Result<Option<ForgeRepository>> {
         find::find(&self.api, remotes)
     }
+
+    /// The open pull requests from `after` on, or from the start.
+    pub fn open_pull_requests(
+        &self,
+        repository: &ForgeRepository,
+        after: Option<&NextPart>,
+    ) -> Result<PullRequestPart> {
+        list::open(&self.api, repository, after)
+    }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,262 @@
+//! A pull request the way the list shows it, from GitHub's answer.
+
+use std::cmp::Reverse;
+
+use anyhow::Result;
+use jiff::Timestamp;
+use model::{Check, ForgeId, Label, PullRequest, Review, Verdict};
+use serde::{Deserialize, de::IgnoredAny};
+
+use crate::{
+    api::Api,
+    checks::{self, Rollup},
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Pull {
+    id: String,
+    number: usize,
+    url: String,
+    title: String,
+    author: Option<Actor>,
+    is_draft: bool,
+    base_ref_name: String,
+    base_ref_oid: String,
+    head_ref_name: String,
+    head_ref_oid: String,
+    additions: usize,
+    deletions: usize,
+    changed_files: usize,
+    files: Option<Nodes<File>>,
+    labels: Option<Nodes<LabelNode>>,
+    updated_at: Timestamp,
+    mergeable: String,
+    viewer_latest_review_request: Option<IgnoredAny>,
+    latest_reviews: Option<Nodes<ReviewNode>>,
+    latest_opinionated_reviews: Option<Nodes<ReviewNode>>,
+    stack: Option<Stack>,
+    commits: Nodes<CommitNode>,
+    status_check_rollup: Option<Rollup>,
+}
+
+/// Who did something. GitHub gives none for an account that was deleted.
+#[derive(Deserialize)]
+struct Actor {
+    login: String,
+}
+
+/// A list short enough to read in one go.
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<Option<T>>,
+}
+
+#[derive(Deserialize)]
+struct File {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct LabelNode {
+    name: String,
+    /// Six hexadecimal digits.
+    color: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewNode {
+    author: Option<Actor>,
+    state: ReviewState,
+    submitted_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum ReviewState {
+    Approved,
+    ChangesRequested,
+    Dismissed,
+    /// Not sent yet, so only its author sees it.
+    Pending,
+    #[serde(other)]
+    Commented,
+}
+
+#[derive(Deserialize)]
+struct Stack {
+    entries: Nodes<StackEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StackEntry {
+    position: usize,
+    pull_request: Option<Stacked>,
+}
+
+#[derive(Deserialize)]
+struct Stacked {
+    number: usize,
+    state: String,
+}
+
+#[derive(Deserialize)]
+struct CommitNode {
+    commit: Commit,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Commit {
+    committed_date: Timestamp,
+    check_suites: Option<Nodes<Suite>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Suite {
+    created_at: Timestamp,
+}
+
+/// What to read of a pull request, for a [`Pull`].
+pub(crate) fn fields() -> String {
+    let checks = checks::fields();
+    format!(
+        "id number url title author {{ login }} isDraft
+        baseRefName baseRefOid headRefName headRefOid additions deletions changedFiles
+        files(first: 100) {{ nodes {{ path }} }}
+        labels(first: 100) {{ nodes {{ name color }} }}
+        updatedAt mergeable viewerLatestReviewRequest {{ id }}
+        latestReviews(first: 100) {{ nodes {{ author {{ login }} state submittedAt }} }}
+        latestOpinionatedReviews(first: 100) {{
+            nodes {{ author {{ login }} state submittedAt }}
+        }}
+        stack {{ entries(first: 100) {{ nodes {{ position pullRequest {{ number state }} }} }} }}
+        commits(last: 1) {{
+            nodes {{ commit {{ committedDate checkSuites(first: 1) {{ nodes {{ createdAt }} }} }} }}
+        }}
+        statusCheckRollup {{ {checks} }}"
+    )
+}
+
+impl Pull {
+    /// The pull request, and the checks it counts.
+    pub(crate) fn read(self, api: &Api) -> Result<(PullRequest, Vec<Check>)> {
+        let checks = checks::read(api, self.status_check_rollup)?;
+        let newest = self.commits.into_iter().next();
+        let pull = PullRequest {
+            id: ForgeId(self.id),
+            number: self.number,
+            url: self.url,
+            title: self.title.into(),
+            author: login(self.author).into(),
+            draft: self.is_draft,
+            base: self.base_ref_name.into(),
+            base_commit: self.base_ref_oid,
+            head: self.head_ref_name.into(),
+            head_commit: self.head_ref_oid,
+            head_ref: format!("refs/pull/{}/head", self.number),
+            added: self.additions,
+            removed: self.deletions,
+            files: self.changed_files,
+            paths: (self.files.into_iter().flatten())
+                .map(|file| file.path.into())
+                .collect(),
+            labels: (self.labels.into_iter().flatten())
+                .map(|label| Label {
+                    color: color(&label.color),
+                    name: label.name.into(),
+                })
+                .collect(),
+            updated: self.updated_at.into(),
+            pushed: newest
+                .map_or(self.updated_at, |node| node.commit.pushed())
+                .into(),
+            checks: checks.iter().collect(),
+            conflicts: self.mergeable == "CONFLICTING",
+            reviews: reviews(self.latest_reviews, self.latest_opinionated_reviews),
+            wants_you: self.viewer_latest_review_request.is_some(),
+            stack: self.stack.map(Stack::open).unwrap_or_default(),
+        };
+        Ok((pull, checks))
+    }
+}
+
+impl Commit {
+    /// GitHub no longer says when a commit was pushed. It starts the first checks right then, and
+    /// that's later than the commit when it was made long before.
+    fn pushed(self) -> Timestamp {
+        let checked = self.check_suites.into_iter().flatten();
+        let checked = checked.map(|suite| suite.created_at).min();
+        self.committed_date
+            .max(checked.unwrap_or(self.committed_date))
+    }
+}
+
+impl Stack {
+    fn open(self) -> Vec<usize> {
+        let mut entries: Vec<_> = self.entries.into_iter().collect();
+        entries.sort_by_key(|entry| entry.position);
+        let pulls = entries.into_iter().filter_map(|entry| entry.pull_request);
+        let open = pulls.filter(|pull| pull.state == "OPEN");
+        open.map(|pull| pull.number).collect()
+    }
+}
+
+/// Each reviewer's latest review. One who approved or asked for changes stands by that when they
+/// only comment later, as on GitHub, so `latest` gives the time and `opinions` the verdict. GitHub
+/// leaves whoever was asked to review again out of `latest`.
+fn reviews(latest: Option<Nodes<ReviewNode>>, opinions: Option<Nodes<ReviewNode>>) -> Vec<Review> {
+    let mut reviews: Vec<Review> = Vec::new();
+    for node in latest.into_iter().chain(opinions).flatten() {
+        let (Some(verdict), Some(at)) = (node.state.verdict(), node.submitted_at) else {
+            continue;
+        };
+        let by = login(node.author);
+        match reviews.iter_mut().find(|review| review.by == by) {
+            Some(review) => review.verdict = verdict,
+            None => reviews.push(Review {
+                by: by.into(),
+                verdict,
+                at: at.into(),
+            }),
+        }
+    }
+    reviews.sort_by_key(|review| Reverse(review.at));
+    reviews
+}
+
+impl ReviewState {
+    /// `None` when it isn't sent.
+    fn verdict(self) -> Option<Verdict> {
+        match self {
+            Self::Approved => Some(Verdict::Approved),
+            Self::ChangesRequested => Some(Verdict::ChangesRequested),
+            Self::Dismissed => Some(Verdict::Dismissed),
+            Self::Commented => Some(Verdict::Commented),
+            Self::Pending => None,
+        }
+    }
+}
+
+/// The name `actor` goes by, or the one GitHub shows for a deleted account.
+fn login(actor: Option<Actor>) -> String {
+    actor.map_or_else(|| "ghost".into(), |actor| actor.login)
+}
+
+fn color(digits: &str) -> [u8; 3] {
+    let color = u32::from_str_radix(digits, 16).unwrap_or_default();
+    let [_, red, green, blue] = color.to_be_bytes();
+    [red, green, blue]
+}
+
+impl<T> IntoIterator for Nodes<T> {
+    type Item = T;
+    type IntoIter = std::iter::Flatten<std::vec::IntoIter<Option<T>>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.nodes.into_iter().flatten()
+    }
+}

@@ -58,6 +58,23 @@ pub trait GitBackend: Send + Sync + Debug {
         files: &[ChangedFile],
     ) -> Result<Vec<Result<FileVersions>>>;
 
+    /// Lists what a pull request changes, from where its branch left the base to its head, and
+    /// downloads its commits first when the repository lacks them. Only the download needs a
+    /// trusted repository, and Git may ask for a password for it.
+    ///
+    /// It's always the commits `commits` names, even once the pull request has newer ones, so read
+    /// the forge again for those. Fails when a force push replaced the head and the forge no
+    /// longer gives it out.
+    ///
+    /// No branch, remote branch, tag or `FETCH_HEAD` changes. Since no ref leads to them, Git
+    /// deletes the commits some weeks later, and the next call downloads them again.
+    fn pull_request_changes(
+        &self,
+        worktree: &Path,
+        trust: Trust,
+        commits: &PullRequestCommits,
+    ) -> Result<Comparison>;
+
     /// Reads the two sides of the file at `path` as Git's index holds them, whether its conflict
     /// is left or settled. Fails when it had none.
     fn conflict_sides(&self, worktree: &Path, trust: Trust, path: &Path) -> Result<ConflictSides>;
@@ -291,6 +308,28 @@ impl From<&FileChange> for ChangedFile {
             renamed_from: change.renamed_from.clone(),
         }
     }
+}
+
+/// The commits a pull request's changes are between, and where to download them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestCommits {
+    /// As [`remote_key`] writes it.
+    pub remote: String,
+    /// The commit it's compared with, in full.
+    pub base: String,
+    /// Its newest commit, in full.
+    pub head: String,
+    /// The ref on the remote that leads to `head`, unless it moved since.
+    pub head_ref: String,
+}
+
+/// The files that differ between two commits.
+#[derive(Clone, Debug)]
+pub struct Comparison {
+    /// What to read the files' versions from.
+    pub source: Source,
+    /// Each file's change is on its `index` side, as a commit's are.
+    pub files: Vec<FileChange>,
 }
 
 /// Which of the base's commits from where the branch started a read of the changes lists.

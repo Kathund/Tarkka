@@ -10,6 +10,7 @@ mod files;
 mod find;
 mod merge;
 mod parse;
+mod pull_request;
 mod rebase;
 mod remote;
 mod removal;
@@ -28,9 +29,10 @@ use std::{
 
 use anyhow::{Context as _, Result};
 use model::{
-    Branch, ChangedFile, Changes, Checkout, ConflictSide, ConflictSides, Earlier, FileVersions,
-    GitBackend, Head, Identity, Loss, Merged, Popped, Prompts, Reconcile, RemoteBranch, Repository,
-    Restore, Restored, Source, TomlFile, Trust, Unmerged, Version, Worktree, WorktreeFiles,
+    Branch, ChangedFile, Changes, Checkout, Comparison, ConflictSide, ConflictSides, Earlier,
+    FileVersions, GitBackend, Head, Identity, Loss, Merged, Popped, Prompts, PullRequestCommits,
+    Reconcile, RemoteBranch, Repository, Restore, Restored, Source, TomlFile, Trust, Unmerged,
+    Version, Worktree, WorktreeFiles,
 };
 
 pub use crate::find::Git;
@@ -162,6 +164,19 @@ impl GitBackend for GitCli {
         files: &[ChangedFile],
     ) -> Result<Vec<Result<FileVersions>>> {
         versions::versions(&self.at(worktree, trust)?, source, files)
+    }
+
+    fn pull_request_changes(
+        &self,
+        worktree: &Path,
+        trust: Trust,
+        commits: &PullRequestCommits,
+    ) -> Result<Comparison> {
+        let git = self.at(worktree, trust)?;
+        if !pull_request::has_commits(&git, commits)? {
+            pull_request::fetch(&self.writing(worktree, trust)?, commits)?;
+        }
+        pull_request::compare(&git, commits)
     }
 
     fn conflict_sides(&self, worktree: &Path, trust: Trust, path: &Path) -> Result<ConflictSides> {

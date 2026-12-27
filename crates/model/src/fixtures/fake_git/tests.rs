@@ -62,6 +62,31 @@ fn keeps_the_contract_for_a_rebase_git_refuses_to_go_on_with() {
 }
 
 #[test]
+fn keeps_the_contract_for_a_pull_request() {
+    let text = |text: &str| Version::Text(text.into());
+    let commits = PullRequestCommits {
+        remote: "github.com/ferry/ferry".into(),
+        base: "ba5e".repeat(10),
+        head: "4ead".repeat(10),
+        head_ref: "refs/pull/7/head".into(),
+    };
+    let base = [
+        ("edited", "a\n"),
+        ("moved from", "same\n"),
+        ("removed", "gone\n"),
+    ];
+    let head = [
+        ("added", "new\n"),
+        ("edited", "b\n"),
+        ("moved to", "same\n"),
+    ];
+    let tree = |files: [(&str, &str); 3]| files.map(|(path, it)| (path.into(), text(it))).into();
+    let git = FakeGit::default();
+    git.offer(commits.clone(), tree(base), tree(head));
+    contract::git::a_pull_request_is_downloaded_and_read(&git, Path::new(TARKKA_ROOT), &commits);
+}
+
+#[test]
 fn keeps_the_table_of_states() {
     contract::git::states(&|state, check| {
         let (git, worktree) = FakeGit::in_state(state);

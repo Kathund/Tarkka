@@ -128,14 +128,13 @@ fn check_versions(
         file.renamed_from.as_ref().unwrap_or(&file.path).clone()
     );
     assert_eq!(versions.new_source.path, file.path);
-    assert!(matches!(versions.old_source.origin, FileOrigin::Commit(_)));
+    let commit = |sha: &SharedString| FileOrigin::Commit(Some(sha.to_string()));
     match source {
-        Source::Uncommitted => assert_eq!(versions.new_source.origin, FileOrigin::Worktree),
-        Source::Commit(sha) => assert_eq!(
-            versions.new_source.origin,
-            FileOrigin::Commit(Some(sha.to_string()))
-        ),
+        Source::Between { from, .. } => assert_eq!(versions.old_source.origin, commit(from)),
+        _ => assert!(matches!(versions.old_source.origin, FileOrigin::Commit(_))),
     }
+    let new_origin = source.commit().map_or(FileOrigin::Worktree, commit);
+    assert_eq!(versions.new_source.origin, new_origin);
     match file.status() {
         FileStatus::Added | FileStatus::Untracked => {
             assert_eq!(versions.old, Version::Missing, "{path} is new");

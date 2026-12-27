@@ -61,8 +61,8 @@ pub use emulator::Emulator;
 pub use forge::{ForgeBackend, ForgeCli, ForgeProblem, ForgeRepository, TokenSource};
 pub(crate) use generation::Ticket;
 pub use git::{
-    ChangedFile, Checkout, ConflictSides, Earlier, GitBackend, Identity, Merged, Popped, Prompts,
-    Reconcile, Repository, Restore, Restored, remote_key,
+    ChangedFile, Checkout, Comparison, ConflictSides, Earlier, GitBackend, Identity, Merged,
+    Popped, Prompts, PullRequestCommits, Reconcile, Repository, Restore, Restored, remote_key,
 };
 pub use git_problem::{GitProblem, GitVersion, Platform};
 pub use language::{Comment, LanguageHint, TokenRole, TokenSpan, highlight};

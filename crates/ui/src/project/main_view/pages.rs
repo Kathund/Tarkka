@@ -70,6 +70,8 @@ impl MainView {
                 sha: sha.to_string(),
                 title: changes.commit(sha)?.title.to_string(),
             },
+            // The changes never list these files, so they have no page to open here.
+            Source::Between { .. } => return None,
         };
         let projects = self.worktree.projects.clone();
         let page = cx.new(|cx| ReadingView::still_reading(subject, projects, cx).listed_beside());

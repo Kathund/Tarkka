@@ -1,0 +1,64 @@
+//! The open pull requests, a part at a time.
+
+use anyhow::Result;
+use model::{ForgeRepository, NextPart, PullRequestPart};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{
+    api::Api,
+    pages::PageInfo,
+    pull::{self, Pull},
+};
+
+/// How many are in a part. On a repository with 70 checks to a pull request, 25 take 3 to 4 seconds
+/// and 100 take up to 10, which is when GitHub gives up.
+const PART: usize = 25;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    pull_requests: Pulls,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Pulls {
+    total_count: usize,
+    page_info: PageInfo,
+    nodes: Vec<Option<Pull>>,
+}
+
+pub(crate) fn open(
+    api: &Api,
+    repository: &ForgeRepository,
+    after: Option<&NextPart>,
+) -> Result<PullRequestPart> {
+    let query = format!(
+        "query Open($owner: String!, $name: String!, $after: String) {{
+            viewer {{ login }}
+            repository(owner: $owner, name: $name) {{
+                pullRequests(
+                    states: OPEN, first: {PART}, after: $after,
+                    orderBy: {{ field: UPDATED_AT, direction: DESC }}
+                ) {{ totalCount pageInfo {{ hasNextPage endCursor }} nodes {{ {} }} }}
+            }}
+        }}",
+        pull::fields()
+    );
+    let after = after.map(|NextPart(cursor)| cursor);
+    let about = api.ask_about::<Repository>(repository, &query, json!({ "after": after }))?;
+    let Pulls {
+        total_count,
+        page_info,
+        nodes,
+    } = about.repository.pull_requests;
+    let pulls = nodes.into_iter().flatten();
+    let pulls = pulls.map(|pull| pull.read(api).map(|(pull, _)| pull));
+    Ok(PullRequestPart {
+        me: about.me.into(),
+        pulls: pulls.collect::<Result<_>>()?,
+        total: total_count,
+        next: page_info.next().map(NextPart),
+    })
+}

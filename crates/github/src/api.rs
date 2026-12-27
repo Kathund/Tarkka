@@ -7,7 +7,7 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, bail};
-use model::ForgeProblem;
+use model::{ForgeProblem, ForgeRepository};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use ureq::http::{HeaderValue, header};
@@ -48,6 +48,18 @@ pub(crate) trait Transport: fmt::Debug + Send + Sync {
 pub(crate) struct Api {
     tokens: Tokens,
     transport: Box<dyn Transport>,
+}
+
+/// What GitHub has on a repository, and the name the person looking goes by there.
+pub(crate) struct About<T> {
+    pub me: String,
+    pub repository: T,
+}
+
+#[derive(Deserialize)]
+struct Seen<T> {
+    viewer: Me,
+    repository: Option<T>,
 }
 
 #[derive(Deserialize)]
@@ -93,7 +105,39 @@ impl Api {
 
     /// The answer to a GraphQL query. What the token can't see is null in it.
     pub(crate) fn ask<T: DeserializeOwned>(&self, query: &str, variables: Value) -> Result<T> {
-        let token = &self.tokens.token()?;
+        self.ask_with(&self.tokens.token()?, query, variables)
+    }
+
+    /// The answer to a query about `repository`, which has to ask for `viewer { login }` too and
+    /// find the repository by `$owner` and `$name`.
+    pub(crate) fn ask_about<T: DeserializeOwned>(
+        &self,
+        repository: &ForgeRepository,
+        query: &str,
+        mut variables: Value,
+    ) -> Result<About<T>> {
+        let (owner, name) = repository.path.split_once('/').unwrap_or_default();
+        variables["owner"] = owner.into();
+        variables["name"] = name.into();
+        let token = self.tokens.token()?;
+        let seen: Seen<T> = self.ask_with(&token, query, variables)?;
+        let me = seen.viewer.login;
+        match seen.repository {
+            Some(repository) => Ok(About { me, repository }),
+            None => Err(ForgeProblem::Hidden {
+                me: me.into(),
+                token: token.source,
+            }
+            .into()),
+        }
+    }
+
+    fn ask_with<T: DeserializeOwned>(
+        &self,
+        token: &Token,
+        query: &str,
+        variables: Value,
+    ) -> Result<T> {
         let body = json!({ "query": query, "variables": variables }).to_string();
         let reply = self.transport.send(token, Request::Query(body))?;
         match reply.status {

@@ -27,7 +27,7 @@ const BELOW: Dp = dp(8.);
 const TITLE: Dp = dp(2.);
 const OVERHANG: Dp = dp(2.);
 /// Between someone's picture and their name.
-const BESIDE: Dp = dp(8.);
+pub(crate) const BESIDE: Dp = dp(8.);
 /// How many of the people who replied have their picture shown.
 const FACES: usize = 3;
 
@@ -199,6 +199,7 @@ pub(crate) struct SaidInFull {
     right: Dp,
     background: ColorRole,
     before: Option<AnyElement>,
+    beside: Option<AnyElement>,
     after: Option<AnyElement>,
     on_turn: Option<Callback<Part>>,
 }
@@ -214,6 +215,7 @@ impl SaidInFull {
             right: padding.1,
             background: |colors| colors.surface_app,
             before: None,
+            beside: None,
             after: None,
             on_turn: None,
         }
@@ -228,6 +230,12 @@ impl SaidInFull {
     /// Goes left of the picture, in the padding.
     pub fn before(mut self, before: Option<AnyElement>) -> Self {
         self.before = before;
+        self
+    }
+
+    /// Goes right after the name.
+    pub fn beside(mut self, beside: Option<AnyElement>) -> Self {
+        self.beside = beside;
         self
     }
 
@@ -318,7 +326,9 @@ impl RenderOnce for SaidInFull {
             .whitespace_nowrap()
             .typeset(cx.density().small)
             .text_color(colors.text_faint)
-            .child(self.said.name(cx).flex_1().min_w_0().overflow_hidden())
+            .child(self.said.name(cx).min_w_0().overflow_hidden())
+            .children(self.beside)
+            .child(div().flex_1())
             .children(self.after);
         div()
             .relative()

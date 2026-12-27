@@ -226,12 +226,19 @@ impl ReadingView {
             true => cx.theme().colors.text_strong,
             false => cx.theme().colors.text_muted,
         });
-        // Seen from the code too, where the checks aren't.
-        let failed = (self.overview.as_ref()).is_some_and(|overview| overview.status.failed());
-        let failed = failed.then(|| failed_mark(cx));
+        // Seen from the code too, where the checks and the conversation aren't.
+        let ends_with = self.overview.as_ref().map(|overview| {
+            let said = overview.conversation.len();
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .children(overview.status.failed().then(|| failed_mark(cx)))
+                .children(comment_count(said, cx))
+        });
         let row = ListRow::new("overview", "Overview")
             .leading(icon)
-            .when_some(failed, ListRow::trailing)
+            .when_some(ends_with, ListRow::trailing)
             .selected(selected)
             .on_click(view_callback_with(
                 cx,
@@ -443,22 +450,22 @@ impl ReadingView {
 
 /// How many `comments` wait on what a row is for, if any do, before what else it ends with.
 fn after_comments(comments: usize, ends_with: impl IntoElement, cx: &App) -> Div {
-    let icon = Icon::new(IconName::MessageSquare)
-        .size(IconSize::Small)
-        .color(cx.theme().colors.text_muted);
-    let comments = (comments > 0).then(|| {
-        div().flex().items_center().gap_1().child(icon).child(count(
-            comments,
-            |colors| colors.text,
-            cx,
-        ))
-    });
     div()
         .flex()
         .items_center()
         .gap_2()
-        .children(comments)
+        .children(comment_count(comments, cx))
         .child(ends_with)
+}
+
+/// `None` for no comments.
+fn comment_count(comments: usize, cx: &App) -> Option<Div> {
+    let icon = Icon::new(IconName::MessageSquare)
+        .size(IconSize::Small)
+        .color(cx.theme().colors.text_muted);
+    let count = (comments > 0).then(|| count(comments, |colors| colors.text, cx))?;
+    let comments = div().flex().items_center().gap_1();
+    Some(comments.child(icon).child(count))
 }
 
 #[cfg(test)]

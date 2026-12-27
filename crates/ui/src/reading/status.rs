@@ -4,10 +4,10 @@ use components::{
     Avatar, Button, ButtonStyle, FadeText, Icon, IconName, ReviewMark, Spinner, text_tooltip,
 };
 use gpui::{AnyElement, App, Context, Div, ElementId, SharedString, div, prelude::*};
-use model::{Check, CheckState, Checks, FullPullRequest, PullRequest, Verdict};
+use model::{Check, CheckState, Checks, FullPullRequest, PullRequest};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
-use super::ReadingView;
+use super::{ReadingView, conversation::mark};
 use crate::{
     age::{age, took},
     view_callback,
@@ -75,15 +75,6 @@ fn summary(counts: Checks) -> Option<String> {
         (_, _) if all == 1 => "1 check failed".into(),
         (failed, _) => format!("{failed} of {all} checks failed"),
     })
-}
-
-fn mark(verdict: Verdict) -> ReviewMark {
-    match verdict {
-        Verdict::Approved => ReviewMark::Approved,
-        Verdict::ChangesRequested => ReviewMark::ChangesRequested,
-        Verdict::Commented => ReviewMark::Commented,
-        Verdict::Dismissed => ReviewMark::Dismissed,
-    }
 }
 
 fn icon(id: impl Into<ElementId>, state: CheckState, cx: &App) -> AnyElement {

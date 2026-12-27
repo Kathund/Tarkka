@@ -1,20 +1,27 @@
-//! The top of a pull request's page: what it's called, where it merges and what its author says
-//! about it. The files follow it in the same scroll.
+//! The top of a pull request's page: what it's called, where it merges and what was said about it.
+//! The files follow it in the same scroll.
 
-use std::{collections::BTreeSet, rc::Rc};
+use std::{collections::BTreeSet, iter, rc::Rc};
 
 use components::{Avatar, DiffStat, FadeText, Icon, IconName, MarkdownText, height_at};
 use gpui::{Context, Div, IntoElement, Pixels, SharedString, Task, Window, div, prelude::*};
 use markdown::Document;
 use model::{FullPullRequest, PullRequest};
-use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
+use theme::{ActiveTheme, Dp, IconSize, Typeset, WindowTheme, dp};
 
-use super::{ReadingView, measure::Measured, status::Status};
+use super::{
+    ReadingView,
+    conversation::{self, Entry},
+    measure::Measured,
+    status::Status,
+    step_bar,
+};
 use crate::{age::age, view_callback_with, written::Written};
 
 /// How wide its text gets, as a comment does.
 const WIDEST: Dp = dp(760.);
 const PADDING_X: Dp = dp(24.);
+const PADDING_BOTTOM: Dp = dp(28.);
 
 pub(super) struct Overview {
     pub pull: PullRequest,
@@ -22,39 +29,69 @@ pub(super) struct Overview {
     description: Written,
     /// The sections of the description that were opened or closed.
     turned: BTreeSet<usize>,
-    /// How tall it is, and what that was measured from. `None` once something in it has changed.
-    height: Option<(Measured, SharedString, Pixels)>,
+    /// Oldest first.
+    pub conversation: Vec<Entry>,
+    /// `None` once something in it has changed.
+    height: Option<Height>,
     /// Whether it's what is being read, rather than a file.
     pub being_read: bool,
-    /// Colors the description's code.
+    /// Colors the code in what was said.
     _coloring: Task<()>,
 }
 
+struct Height {
+    /// What it was measured from.
+    from: (Measured, SharedString),
+    whole: Pixels,
+    conversation: Pixels,
+}
+
 impl Overview {
-    pub fn new(full: &FullPullRequest, cx: &mut Context<ReadingView>) -> Self {
-        let description = Written::new(Document::comment(&full.description));
-        let coloring = description.coloring(None).map(|color| {
-            let look = cx.background_spawn(async move { color() });
-            cx.spawn(async move |view, cx| {
-                let look = look.await;
-                view.update(cx, |view: &mut ReadingView, cx| {
-                    if let Some(overview) = &mut view.overview {
-                        overview.description.look = look.into();
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-        });
-        Self {
+    /// `issues` is what the address of a number such as `#12` starts with.
+    pub fn new(full: &FullPullRequest, issues: &str, cx: &mut Context<ReadingView>) -> Self {
+        let mut overview = Self {
             pull: full.pull.clone(),
             status: Status::new(full),
-            description,
+            description: Written::new(Document::comment_in(&full.description, issues)),
             turned: BTreeSet::new(),
+            conversation: conversation::entries(full, issues),
             height: None,
             being_read: true,
-            _coloring: coloring.unwrap_or_else(|| Task::ready(())),
+            _coloring: Task::ready(()),
+        };
+        overview._coloring = overview.color(cx);
+        overview
+    }
+
+    fn written(&mut self) -> impl Iterator<Item = &mut Written> {
+        let said = self.conversation.iter_mut().map(|entry| &mut entry.written);
+        iter::once(&mut self.description).chain(said)
+    }
+
+    fn color(&mut self, cx: &mut Context<ReadingView>) -> Task<()> {
+        let written = self.written().enumerate();
+        let colorings = written.filter_map(|(at, written)| Some((at, written.coloring(None)?)));
+        let colorings: Vec<_> = colorings.collect();
+        if colorings.is_empty() {
+            return Task::ready(());
         }
+        let looks = cx.background_spawn(async move {
+            let looks = colorings.into_iter().map(|(at, color)| (at, color()));
+            looks.collect::<Vec<_>>()
+        });
+        cx.spawn(async move |view, cx| {
+            let looks = looks.await;
+            view.update(cx, |view: &mut ReadingView, cx| {
+                for (at, look) in looks {
+                    let overview = view.overview.as_mut();
+                    if let Some(written) = overview.and_then(|it| it.written().nth(at)) {
+                        written.look = look.into();
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
     }
 
     /// Call it when something in it changed.
@@ -70,8 +107,7 @@ impl ReadingView {
 
     /// `None` when it has none.
     pub(super) fn overview_height(&self) -> Option<Pixels> {
-        let (_, _, height) = self.overview.as_ref()?.height.as_ref()?;
-        Some(*height)
+        Some(self.overview.as_ref()?.height.as_ref()?.whole)
     }
 
     /// Only drawing it tells how tall it is. Only for while the page draws.
@@ -82,15 +118,20 @@ impl ReadingView {
         let Some(overview) = &self.overview else {
             return;
         };
-        let updated = self.updated(&overview.pull, cx);
-        let known = overview.height.as_ref();
-        if known.is_some_and(|(from, said, _)| *from == measured && *said == updated) {
+        let from = (measured, self.updated(&overview.pull, cx));
+        if (overview.height.as_ref()).is_some_and(|height| height.from == from) {
             return;
         }
+        let inside = width_inside(measured.width, window);
+        let conversation = self.draw_conversation(&overview.conversation, false, inside, cx);
         let drawn = self.draw_overview(overview, measured.width, window, cx);
-        let height = height_at(measured.width, drawn, window, cx);
+        let height = Height {
+            from,
+            whole: height_at(measured.width, drawn, window, cx),
+            conversation: height_at(inside, conversation, window, cx),
+        };
         if let Some(overview) = &mut self.overview {
-            overview.height = Some((measured, updated, height));
+            overview.height = Some(height);
         }
         self.measured = None;
     }
@@ -124,9 +165,14 @@ impl ReadingView {
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let density = cx.density();
-        let rem = window.rem_size();
-        let inside = width - (PADDING_X * 2.).to_pixels(rem);
-        let inside = inside.min(WIDEST.to_pixels(rem));
+        let inside = width_inside(width, window);
+        let conversation = (!overview.conversation.is_empty()).then(|| {
+            // When its start and its end don't fit on the page together.
+            let page = self.bounds.get().map(|page| page.size.height);
+            let height = overview.height.as_ref().map(|height| height.conversation);
+            let long = height > page;
+            self.draw_conversation(&overview.conversation, long, inside, cx)
+        });
         let description = match overview.description.document.blocks.is_empty() {
             true => div()
                 .text_color(theme.colors.text_faint)
@@ -147,7 +193,7 @@ impl ReadingView {
             .w_full()
             .px(PADDING_X)
             .pt(dp(22.))
-            .pb(dp(28.))
+            .pb(PADDING_BOTTOM)
             .font_family(theme.fonts.ui.clone())
             .typeset(density.body)
             .text_color(theme.colors.text)
@@ -172,7 +218,8 @@ impl ReadingView {
                             .child(self.about(&overview.pull, cx)),
                     )
                     .child(self.draw_status(&overview.status, &overview.pull, cx))
-                    .child(description),
+                    .child(description)
+                    .children(conversation),
             )
     }
 
@@ -233,4 +280,23 @@ impl ReadingView {
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
+
+    /// Goes to the end of the conversation, over what floats at the bottom of the page.
+    pub(super) fn go_to_newest(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((overview, page)) = self.overview_height().zip(self.bounds.get()) else {
+            return;
+        };
+        let covered = step_bar::room(window.density(cx)) - PADDING_BOTTOM + dp(8.);
+        let end = overview + covered.to_pixels(window.rem_size()) - page.size.height;
+        self.glide(end.max(Pixels::ZERO), window, cx);
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+}
+
+/// How wide what's in it is on a page `width` wide.
+fn width_inside(width: Pixels, window: &Window) -> Pixels {
+    let rem = window.rem_size();
+    let inside = width - (PADDING_X * 2.).to_pixels(rem);
+    inside.min(WIDEST.to_pixels(rem))
 }

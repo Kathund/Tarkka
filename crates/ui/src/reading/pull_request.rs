@@ -33,7 +33,10 @@ impl ReadingView {
             source: None,
         };
         let mut view = Self::still_reading(subject, projects, cx);
-        view.overview = Some(Overview::new(&full, cx));
+        // One that's a pull request goes on to its page.
+        let issues = format!("https://{}/{}/issues/", repository.host, repository.path);
+        view.overview = Some(Overview::new(&full, &issues, cx));
+        view.comments.issues = Some(issues);
         view.from_git = Some(FromGit {
             worktree,
             commits: PullRequestCommits::new(repository, &full.pull),

@@ -5,6 +5,7 @@ mod blocked;
 mod cards;
 mod comments;
 mod comments_list;
+mod conversation;
 mod dropped;
 mod file_title;
 mod files_list;

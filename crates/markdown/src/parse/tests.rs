@@ -114,6 +114,13 @@ fn bare_addresses_and_numbers_are_links() {
 }
 
 #[test]
+fn a_number_leads_to_its_page_in_a_known_repository() {
+    let read = Document::comment_in("Like #12.", "https://a.example/issues/");
+    let linked = Document::comment("Like [#12](https://a.example/issues/12).");
+    assert_eq!(read, linked);
+}
+
+#[test]
 fn a_bare_address_keeps_the_styles_around_it_and_code_has_none() {
     assert_eq!(
         spans("**see https://a.example now**"),

@@ -58,6 +58,7 @@ mod next_card;
 mod notice_list;
 mod outcome;
 mod panel_message;
+mod problem_card;
 mod prose;
 mod rail;
 mod range_slider;
@@ -158,6 +159,7 @@ pub use next_card::NextCard;
 pub use notice_list::{NoticeList, NoticeRow};
 pub use outcome::COPIED_FOR;
 pub use panel_message::PanelMessage;
+pub use problem_card::{ProblemCard, Way};
 pub use rail::{Rail, RailButton, RailItem};
 pub use range_slider::RangeSlider;
 pub use resize_handle::ResizeHandle;
@@ -292,6 +294,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         confirm_button::mocks(),
         spinner::mocks(),
         panel_message::mocks(),
+        problem_card::mocks(),
         breadcrumb::mocks(),
         status_ring::mocks(),
         diff_stat::mocks(),

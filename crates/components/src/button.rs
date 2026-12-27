@@ -117,6 +117,7 @@ pub struct Button {
     icon_color: Option<ColorRole>,
     shortcut: Option<SharedString>,
     small: bool,
+    wraps: bool,
     disabled: bool,
     busy: bool,
     outcome: crate::Tone,
@@ -136,6 +137,7 @@ impl Button {
             icon_color: None,
             shortcut: None,
             small: false,
+            wraps: false,
             disabled: false,
             busy: false,
             outcome: crate::Tone::Neutral,
@@ -181,6 +183,15 @@ impl Button {
         self
     }
 
+    /// For where there's hardly any room: leaves its icon out, and breaks its label over lines.
+    pub fn narrow(mut self, narrow: bool) -> Self {
+        if narrow {
+            self.icon = None;
+            self.wraps = true;
+        }
+        self
+    }
+
     /// Grayed out, without its shortcut, and ignoring clicks.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -220,15 +231,18 @@ impl RenderOnce for Button {
         let bare = self.label.is_empty();
         let named = self.label.clone();
         let size = cx.density().small;
-        let label = outcome::label(
-            &self.id,
-            self.label,
-            self.outcome,
-            size,
-            FontWeight::MEDIUM,
-            window,
-            cx,
-        );
+        let label = match self.wraps {
+            true => div().min_w_0().child(self.label).into_any_element(),
+            false => outcome::label(
+                &self.id,
+                self.label,
+                self.outcome,
+                size,
+                FontWeight::MEDIUM,
+                window,
+                cx,
+            ),
+        };
         let mark = outcome::mark(self.outcome, IconSize::Small, cx);
         let colors = &cx.theme().colors;
         let density = cx.density();
@@ -260,6 +274,7 @@ impl RenderOnce for Button {
         };
         let id = self.id.clone();
         let busy = self.busy;
+        let height = if self.small { dp(24.) } else { dp(28.) };
         let button = div()
             .id(self.id)
             .debug_selector(|| match busy {
@@ -277,8 +292,15 @@ impl RenderOnce for Button {
                     |button| button.gap_2(),
                 )
             })
-            .h(if self.small { dp(24.) } else { dp(28.) })
-            .when_else(self.small, |button| button.px_2(), |button| button.px_3())
+            .map(|button| match self.wraps {
+                true => button.min_h(height).flex_initial().min_w_0().py(dp(3.)),
+                false => button.h(height).whitespace_nowrap(),
+            })
+            .map(|button| match (self.wraps, self.small) {
+                (true, _) => button.px_1p5(),
+                (false, true) => button.px_2(),
+                (false, false) => button.px_3(),
+            })
             .when(first, |button| button.rounded_l(radius).border_l_1())
             .when(last, |button| {
                 button
@@ -291,7 +313,6 @@ impl RenderOnce for Button {
             .text_color(text)
             .typeset(density.small)
             .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap()
             .map(|button| {
                 if self.busy {
                     button.child(Spinner::new("busy").color(text))

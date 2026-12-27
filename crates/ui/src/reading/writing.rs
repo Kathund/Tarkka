@@ -31,10 +31,11 @@ pub(super) struct Writing {
 
 /// What a comment being written would be.
 pub(super) struct Draft {
-    text: String,
-    path: PathBuf,
-    lines: (DiffLine, DiffLine),
-    code: Option<Code>,
+    /// Without the space around it.
+    pub text: String,
+    pub path: PathBuf,
+    pub lines: (DiffLine, DiffLine),
+    pub code: Option<Code>,
 }
 
 impl Writing {
@@ -49,6 +50,11 @@ impl Writing {
     /// Whether closing it would lose something: what's typed, or the comment being changed.
     pub fn has_unsent(&self, cx: &App) -> bool {
         self.was.is_some() || !self.input.read(cx).text().trim().is_empty()
+    }
+
+    /// The comment being changed.
+    pub fn was(&self) -> Option<&Comment> {
+        self.was.as_ref()
     }
 
     pub fn was_mut(&mut self) -> Option<&mut Comment> {
@@ -193,7 +199,7 @@ impl ReadingView {
         self.leave_writing(pick, window, cx);
     }
 
-    /// What's been typed, with the lines it's on, for [`Self::end_writing`].
+    /// What's been typed, with the lines it's on.
     pub(super) fn draft(&self, cx: &App) -> Option<Draft> {
         let writing = self.writing.as_ref()?;
         let pick = writing.pick;
@@ -235,7 +241,7 @@ impl ReadingView {
     }
 
     /// Makes `draft` a comment, or puts back the one that was being changed when nothing is typed.
-    pub(super) fn end_writing(&mut self, draft: Option<Draft>) {
+    fn end_writing(&mut self, draft: Option<Draft>) {
         let Some(Writing { pick, was, .. }) = self.writing.take() else {
             return;
         };

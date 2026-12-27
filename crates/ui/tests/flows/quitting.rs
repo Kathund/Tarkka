@@ -1,12 +1,16 @@
 use std::path::Path;
 
+use components::COPIED_FOR;
 use gpui::TestAppContext;
 use model::{
     GitBackend as _,
     fixtures::{HARBOR, HARBOR_ROOT, RefusedWrite, TARKKA, TARKKA_ROOT},
 };
 
-use crate::driver::{App, Key, Window};
+use crate::{
+    driver::{App, Key, Window},
+    reading::comment_saying,
+};
 
 const ROW: &str = "crates/components/src/palette/row.rs";
 const SCOPE: &str = "crates/components/src/palette/scope.rs";
@@ -152,4 +156,101 @@ fn quitting_with_no_window_closed_saves_only_under_auto_saving(cx: &mut TestAppC
     let (mut app, _window) = typed_in("manual", &[ROW], cx);
     app.quit_from_outside();
     assert!(!saved(&app, TARKKA_ROOT, ROW));
+}
+
+#[gpui::test]
+fn a_comment_is_copied_before_quitting(cx: &mut TestAppContext) {
+    let mut window = App::new(cx).open_changes(TARKKA);
+    comment_saying("Why this one?", &mut window);
+    window.close();
+    window.press(Key::Dismiss);
+    assert!(window.is_open(), "it closed though it was canceled");
+
+    window.close();
+    window.click("button:Copy as prompt");
+    assert!(window.is_open(), "it closed before the comment was pasted");
+    assert!(window.clipboard().unwrap().contains("Why this one?"));
+    window.click("button:Quit");
+    assert!(!window.is_open());
+}
+
+#[gpui::test]
+fn dont_copy_quits_and_leaves_the_clipboard_alone(cx: &mut TestAppContext) {
+    let mut window = App::new(cx).open_changes(TARKKA);
+    comment_saying("Why this one?", &mut window);
+    window.close();
+    window.click("button:Don't copy");
+    assert!(!window.is_open());
+    assert_eq!(window.clipboard(), None);
+}
+
+#[gpui::test]
+fn only_comments_that_changed_since_they_were_copied_are_asked_about(cx: &mut TestAppContext) {
+    let mut window = App::new(cx).open_changes(TARKKA);
+    comment_saying("Why this one?", &mut window);
+    window.click("button:Comments 1");
+    window.click("button:Copy 1 as prompt");
+    window.press(Key::Dismiss);
+    window.click("button:Edit");
+    window.type_text(" Or that one?");
+    window.close();
+    window.click("button:Copy as prompt");
+    assert!(window.clipboard().unwrap().contains("Or that one?"));
+    // What's in the box can still change, so it's asked about until it's a comment.
+    window.press(Key::Dismiss);
+    window.press(Key::Commit);
+    // Until the button says Copy again.
+    window.wait(COPIED_FOR);
+    window.click("button:Comments 1");
+    window.click("button:Copy 1 as prompt");
+    window.close();
+    assert!(!window.is_open(), "it asked about a copied comment");
+}
+
+#[gpui::test]
+fn comments_of_every_project_are_copied_with_where_they_are(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let mut tarkka = app.open_changes(TARKKA);
+    comment_saying("On tarkka", &mut tarkka);
+    let mut harbor = app.open_changes(HARBOR);
+    comment_saying("On harbor", &mut harbor);
+    tarkka.close();
+    assert!(!tarkka.is_open(), "only the last window asks");
+    harbor.close();
+    harbor.click("button:Copy both as prompt");
+    let copied = harbor.clipboard().unwrap();
+    for (root, text) in [(TARKKA_ROOT, "On tarkka"), (HARBOR_ROOT, "On harbor")] {
+        let its = copied.split("In ").find(|part| part.starts_with(root));
+        assert!(its.unwrap().contains(text), "{copied}");
+    }
+    // One page is open and the other isn't, and neither is asked about again.
+    harbor.press(Key::Dismiss);
+    harbor.close();
+    assert!(!harbor.is_open());
+}
+
+/// However the question about the files is answered, the comments are asked about next.
+#[gpui::test]
+fn comments_are_asked_about_after_unsaved_files(cx: &mut TestAppContext) {
+    for (answer, refused) in [
+        ("Save", false),
+        ("Don't save", false),
+        ("Quit without saving", true),
+    ] {
+        let mut app = App::new(cx);
+        app.user_settings("editor.save = \"manual\"\n");
+        let mut window = app.open_changes(TARKKA);
+        comment_saying("Why this one?", &mut window);
+        type_in(&mut window, ROW);
+        window.close();
+        assert!(!window.shows("button:Don't copy"), "{answer}");
+        if refused {
+            app.outside_tarkka(|git| git.refuse_writes(Some(RefusedWrite::Save)));
+            window.click("button:Save");
+        }
+        window.click(&format!("button:{answer}"));
+        assert!(window.is_open(), "{answer} lost the comment");
+        window.click("button:Don't copy");
+        assert!(!window.is_open(), "{answer}");
+    }
 }

@@ -135,8 +135,14 @@ fn left_on(
         thread,
         code: Some(code),
         included: true,
+        copied: false,
     };
-    projects.update(cx, |projects, _| projects.keep_unsent(on, [comment]));
+    let page = UnsentPage {
+        on,
+        title: String::new(),
+        comments: vec![comment],
+    };
+    projects.update(cx, |projects, _| projects.keep_unsent(page));
     drop(view);
     let view = open_again(&projects, &git, cx);
     unsent(&view, cx)

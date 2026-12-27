@@ -1,8 +1,11 @@
 //! Closing the last window, which quits: it saves the edits that Auto saving hasn't yet, and asks
-//! first about those that quitting would lose.
+//! first about those that quitting would lose, then about the comments it would.
+
+mod comments;
 
 use std::path::Path;
 
+use components::WarningDialog;
 use futures::future;
 use gpui::{AnyElement, App, Context, Entity, SharedString, Window};
 use model::{Document, Projects, UnsavedWorktree};
@@ -25,6 +28,10 @@ pub(super) enum Quitting {
     /// Whether to quit though edits couldn't be saved. Once the user gave up those under Manual
     /// saving, it's only about the ones under Auto.
     Failed { gave_up_manual: bool },
+    /// Whether to copy the comments that weren't sent.
+    Comments,
+    /// Whether to quit now that this many comments are copied.
+    Copied(usize),
 }
 
 impl PopoverHost<Quitting> for Tarkka {
@@ -89,9 +96,16 @@ impl Tarkka {
         } else if !auto.is_empty() {
             self.save_and_close(files(auto), false, window, cx);
         } else {
-            return true;
+            return !self.ask_about_comments(window, cx);
         }
         false
+    }
+
+    /// Closes the window, unless it has to ask about comments. Nothing else is left to ask about.
+    fn close_past_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ask_about_comments(window, cx) {
+            window.remove_window();
+        }
     }
 
     pub(super) fn ask_before_quitting(
@@ -123,8 +137,10 @@ impl Tarkka {
                 let failed = Quitting::Failed { gave_up_manual };
                 if !this.asked_about(failed, cx).is_empty() {
                     this.ask_before_quitting(failed, window, cx);
+                } else if gave_up_manual {
+                    this.close_past_files(window, cx);
                 // Something may have been typed meanwhile.
-                } else if gave_up_manual || this.may_close(window, cx) {
+                } else if this.may_close(window, cx) {
                     window.remove_window();
                 }
             })
@@ -145,6 +161,7 @@ impl Tarkka {
                 }
                 unsaved.retain(|it| !it.files.is_empty());
             }
+            Quitting::Comments | Quitting::Copied(_) => unsaved.clear(),
         }
         unsaved
     }
@@ -162,13 +179,19 @@ impl Tarkka {
         self.save_and_close(files(unsaved), true, window, cx);
     }
 
-    /// Names the worktree of `unsaved`: its project, and its folder too when it isn't the main one.
-    fn place(&self, unsaved: &UnsavedWorktree, cx: &App) -> SharedString {
-        let folder = name(&unsaved.worktree);
+    fn quit_without_failed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        PopoverHost::<Quitting>::close_popover(self, window, cx);
+        self.close_past_files(window, cx);
+    }
+
+    /// Names `worktree`: its project, and its folder too when it isn't the main one.
+    fn place(&self, worktree: &Path, cx: &App) -> SharedString {
+        let folder = name(worktree);
         let projects = self.projects.read(cx);
-        match unsaved.project.and_then(|id| projects.project(id)) {
+        let project = projects.project_at(worktree);
+        match project.and_then(|id| projects.project(id)) {
             None => folder,
-            Some(project) if project.repository.root == unsaved.worktree => project.name.clone(),
+            Some(project) if project.repository.root == worktree => project.name.clone(),
             Some(project) => format!("{}, {folder}", project.name).into(),
         }
     }
@@ -179,21 +202,39 @@ impl Tarkka {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (&asking, opened) = self.quitting.shown()?;
+        let dialog = match asking {
+            Quitting::Unsaved | Quitting::Failed { .. } => self.files_dialog(asking, cx)?,
+            Quitting::Comments => self.comments_dialog(cx)?,
+            Quitting::Copied(count) => comments::copied_dialog(count),
+        };
+        let dialog = dialog
+            .cancel_keys(shortcut(&ClosePopover, cx))
+            .on_cancel(popover::dismiss::<Quitting, _>(cx));
+        let scope = self.scope();
+        Some(popover::modal::<Quitting, _>(
+            dialog, opened, scope, window, cx,
+        ))
+    }
+
+    fn files_dialog(&self, asking: Quitting, cx: &mut Context<Self>) -> Option<WarningDialog> {
         let unsaved = self.asked_about(asking, cx);
         let shown = self.shown_worktree(cx).map(|(_, worktree)| worktree);
         let elsewhere = unsaved.iter().any(|it| Some(&*it.worktree) != shown);
         let places = unsaved.iter().map(|it| {
             let paths = it.files.iter().map(|file| file.read(cx).path().to_owned());
-            (elsewhere.then(|| self.place(it, cx)), paths.collect())
+            (
+                elsewhere.then(|| self.place(&it.worktree, cx)),
+                paths.collect(),
+            )
         });
         let files = UnsavedFiles::in_places(places.collect())?;
 
-        let dialog = match asking {
+        Some(match asking {
             Quitting::Unsaved => files
                 .ask_to_save("quit", "quitting", None)
                 .on_confirm(view_callback(cx, Self::save_then_quit))
                 .on_discard("Don't save", view_callback(cx, Self::quit_without_saving)),
-            Quitting::Failed { .. } => {
+            _ => {
                 let title = format!("Quit without saving {}?", files.which);
                 let mut text = format!(
                     "{} edits couldn't be saved, and quitting now loses them.",
@@ -209,16 +250,9 @@ impl Tarkka {
                 }
                 files
                     .dialog("quit", title, text, "Quit without saving")
-                    .on_confirm(|window, _| window.remove_window())
+                    .on_confirm(view_callback(cx, Self::quit_without_failed))
             }
-        };
-        let dialog = dialog
-            .cancel_keys(shortcut(&ClosePopover, cx))
-            .on_cancel(popover::dismiss::<Quitting, _>(cx));
-        let scope = self.scope();
-        Some(popover::modal::<Quitting, _>(
-            dialog, opened, scope, window, cx,
-        ))
+        })
     }
 }
 

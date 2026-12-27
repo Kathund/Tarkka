@@ -1,6 +1,6 @@
 //! Every comment on the page: the threads others started and the ones you haven't sent.
 
-use std::{rc::Rc, time::SystemTime};
+use std::{path::PathBuf, rc::Rc, time::SystemTime};
 
 use components::{CodeLook, Said};
 use gpui::{App, Task};
@@ -21,6 +21,16 @@ use crate::{
 
 /// Who a comment that isn't sent is from.
 const YOU: &str = "You";
+
+/// Starts a thread with what you wrote.
+pub(super) fn your_thread(
+    path: PathBuf,
+    (first, last): (DiffLine, DiffLine),
+    text: String,
+) -> ReviewThread {
+    let place = ReviewPlace::Lines { first, last };
+    ReviewThread::local(path, place, vec![ReviewComment::local(YOU, text)])
+}
 
 /// Names a comment while the page is open.
 pub(crate) type CommentId = usize;
@@ -47,11 +57,14 @@ pub(super) struct Comment {
     pub status: Status,
     /// Whether it goes in what's sent or copied.
     pub included: bool,
+    /// Whether it was copied as it is now.
+    pub copied: bool,
     /// The code it was written on, for one that isn't sent.
     pub code: Option<Code>,
 }
 
 /// The lines a comment is on, and how they read as a diff, for once they're gone.
+#[derive(Clone)]
 pub(super) struct Code {
     pub lines: Vec<DiffLine>,
     pub diff: String,
@@ -219,14 +232,12 @@ impl Comments {
     pub fn write(
         &mut self,
         file: usize,
-        path: std::path::PathBuf,
-        (first, last): (DiffLine, DiffLine),
+        path: PathBuf,
+        lines: (DiffLine, DiffLine),
         code: Option<Code>,
         text: String,
     ) -> CommentId {
-        let place = ReviewPlace::Lines { first, last };
-        let thread = ReviewThread::local(path, place, vec![ReviewComment::local(YOU, text)]);
-        let comment = self.add_unsent(Some(file), thread, true);
+        let comment = self.add_unsent(Some(file), your_thread(path, lines, text), true);
         comment.code = code;
         comment.id
     }
@@ -238,12 +249,6 @@ impl Comments {
         included: bool,
     ) -> &mut Comment {
         self.add(file, thread, Status::Unsent, included)
-    }
-
-    /// In the order they were written.
-    pub fn into_unsent(self) -> impl Iterator<Item = Comment> {
-        let all = self.all.into_iter();
-        all.filter(|comment| comment.status == Status::Unsent)
     }
 
     fn add(
@@ -272,6 +277,7 @@ impl Comments {
             thread,
             status,
             included,
+            copied: false,
             code: None,
         });
         self.all.last_mut().expect("it was just added")

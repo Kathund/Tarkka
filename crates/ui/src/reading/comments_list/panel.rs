@@ -1,7 +1,7 @@
 //! Draws the list of comments over the page, and the prompt they'd be copied as.
 
 use components::{
-    Button, ButtonRow, ButtonStyle, Checkbox, SegmentedControl, Ticked, Tone, height_at,
+    Button, ButtonRow, ButtonStyle, Checkbox, FadeText, SegmentedControl, Ticked, Tone, height_at,
 };
 use gpui::{AnyElement, Context, Div, Pixels, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, HAIRLINE, Shadow, Typeset, dp};
@@ -150,6 +150,16 @@ impl ReadingView {
                     }))
             }))
             .child(which)
+            .children((self.is_kept() && !empty && !self.lists_sent()).then(|| {
+                div()
+                    .min_w_0()
+                    .ml_auto()
+                    .typeset(cx.density().small)
+                    .text_color(colors.text_faint)
+                    .child(FadeText::new("Kept until you quit", |colors| {
+                        colors.surface_panel
+                    }))
+            }))
     }
 
     fn no_comments(&self, cx: &Context<Self>) -> Div {

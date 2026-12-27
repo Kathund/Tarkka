@@ -2,13 +2,14 @@
 //! when it opens again.
 
 use gpui::{App, Context};
-use model::{CommentedCode, CommentsOn, UnsentComment};
+use model::{CommentedCode, CommentsOn, UnsentComment, UnsentPage};
 
 use super::{
-    ReadingView,
-    comments::{Code, Comment},
+    ReadingView, Subject,
+    comments::{Code, Comment, your_thread},
     page_file::PageFile,
     texts::{Moves, Texts},
+    uncopied,
 };
 
 /// What the page keeps its unsent comments under.
@@ -24,25 +25,83 @@ impl ReadingView {
     pub fn keeps_unsent(mut self, on: CommentsOn, cx: &mut Context<Self>) -> Self {
         let waiting = (self.projects).update(cx, |projects, _| projects.take_unsent(&on));
         self.keeping = Some(Keeping { on, waiting });
-        cx.on_release(Self::keep_unsent).detach();
+        uncopied::opened(cx);
+        // Runs once the update that closed the page ends.
+        cx.on_release(|this, cx| {
+            if let Some(page) = this.unsent_page(cx) {
+                this.projects
+                    .update(cx, |projects, _| projects.keep_unsent(page));
+            }
+        })
+        .detach();
         self
     }
 
-    /// Runs once the update that closed the page ends. What's still being written becomes a comment.
-    fn keep_unsent(&mut self, cx: &mut App) {
-        let draft = self.draft(cx);
-        self.end_writing(draft);
-        let Some(Keeping {
-            on,
-            waiting: mut unsent,
-        }) = self.keeping.take()
-        else {
-            return;
-        };
-        let written = std::mem::take(&mut self.comments).into_unsent();
-        unsent.extend(written.map(|comment| kept(comment, &self.files)));
-        if !unsent.is_empty() {
-            (self.projects).update(cx, |projects, _| projects.keep_unsent(on, unsent));
+    /// Whether its comments are still there when it opens again.
+    pub(super) fn is_kept(&self) -> bool {
+        self.keeping.is_some()
+    }
+
+    /// What would be lost with the page, where what's still being written counts as a comment.
+    /// `None` when that's nothing.
+    pub(super) fn unsent_page(&self, cx: &App) -> Option<UnsentPage> {
+        let keeping = self.keeping.as_ref()?;
+        let mut comments = keeping.waiting.clone();
+        comments.extend(self.comments.unsent().map(|comment| self.kept(comment)));
+        comments.extend(self.kept_draft(cx));
+        (!comments.is_empty()).then(|| UnsentPage {
+            on: keeping.on.clone(),
+            title: match &self.subject {
+                Subject::PullRequest { title, .. } | Subject::Commit { title, .. } => title.clone(),
+                Subject::Uncommitted => String::new(),
+            },
+            comments,
+        })
+    }
+
+    /// The comment being changed when nothing is typed to take its place.
+    fn kept_draft(&self, cx: &App) -> Option<UnsentComment> {
+        let writing = self.writing.as_ref()?;
+        match self.draft(cx).filter(|draft| !draft.text.is_empty()) {
+            Some(draft) => Some(UnsentComment {
+                code: self.commented_code(Some(writing.pick().file), draft.code.as_ref()),
+                thread: your_thread(draft.path, draft.lines, draft.text),
+                included: true,
+                copied: false,
+            }),
+            None => writing.was().map(|was| self.kept(was)),
+        }
+    }
+
+    fn kept(&self, comment: &Comment) -> UnsentComment {
+        UnsentComment {
+            thread: comment.thread.clone(),
+            code: self.commented_code(comment.file, comment.code.as_ref()),
+            included: comment.included,
+            copied: comment.copied,
+        }
+    }
+
+    fn commented_code(&self, file: Option<usize>, code: Option<&Code>) -> Option<CommentedCode> {
+        let (old, new) = self.files[file?].texts.clone()?.into_sides();
+        let code = code?;
+        Some(CommentedCode {
+            lines: code.lines.clone(),
+            diff: code.diff.clone(),
+            old,
+            new,
+        })
+    }
+
+    /// Call it once every comment that isn't sent was copied. One still being written can change
+    /// yet, so it doesn't count as copied.
+    pub(super) fn all_copied(&mut self) {
+        for unsent in self.keeping.iter_mut().flat_map(|it| &mut it.waiting) {
+            unsent.copied = true;
+        }
+        let was = self.writing.as_mut().and_then(|writing| writing.was_mut());
+        for comment in self.comments.iter_mut().chain(was) {
+            comment.copied = true;
         }
     }
 
@@ -69,6 +128,7 @@ impl ReadingView {
         for (file, unsent) in restored {
             let comments = &mut self.comments;
             let comment = comments.add_unsent(file, unsent.thread, unsent.included);
+            comment.copied = unsent.copied;
             let Some(code) = unsent.code else {
                 continue;
             };
@@ -87,24 +147,6 @@ impl ReadingView {
         }
         self.lay_out();
         self.judge_comments(|file| on_files.contains(&file), cx);
-    }
-}
-
-fn kept(comment: Comment, files: &[PageFile]) -> UnsentComment {
-    let texts = comment.file.and_then(|file| files[file].texts.clone());
-    let code = comment.code.zip(texts).map(|(code, texts)| {
-        let (old, new) = texts.into_sides();
-        CommentedCode {
-            lines: code.lines,
-            diff: code.diff,
-            old,
-            new,
-        }
-    });
-    UnsentComment {
-        thread: comment.thread,
-        code,
-        included: comment.included,
     }
 }
 

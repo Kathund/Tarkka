@@ -188,7 +188,7 @@ pub use toggle::Toggle;
 pub use tone::Tone;
 pub use tooltip::{Tooltip, text_tooltip};
 pub use trust_dialog::TrustDialog;
-pub use warning_dialog::{DialogFiles, WarningDialog};
+pub use warning_dialog::{DialogComments, DialogFiles, WarningDialog};
 
 /// How a component reports a change: called with the new value. An `Rc`, so a component can
 /// share one callback among its children.

@@ -2,8 +2,12 @@
 //! GitHub's own command line tool. Only github.com, not a company's own GitHub server.
 
 mod api;
+#[expect(dead_code, reason = "the list of pull requests will read them")]
+mod checks;
 mod cli;
 mod find;
+#[expect(dead_code, reason = "only the checks are read in pages yet")]
+mod pages;
 #[cfg(test)]
 mod test_support;
 mod token;

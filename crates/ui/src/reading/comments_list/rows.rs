@@ -7,6 +7,7 @@ use std::{
 
 use components::{CommentRow, CommentTitle, draw_again};
 use gpui::{AnyElement, Context, Div, Pixels, Window, canvas, div, prelude::*};
+use model::ReviewPlace;
 use theme::{Density, dp};
 
 use super::{
@@ -224,9 +225,10 @@ impl ReadingView {
     ) -> Option<Div> {
         let comment = self.comments.get(id)?;
         let open = self.comment_list.chosen == Some(id);
-        let place = match comment.lines() {
-            None => "Old code".to_string(),
-            Some(_) => self
+        let place = match comment.thread.place {
+            ReviewPlace::File => "File".to_string(),
+            ReviewPlace::Outdated(_) => "Old code".to_string(),
+            ReviewPlace::Lines { .. } => self
                 .comment_rows(comment)
                 .and_then(|rows| numbers(&self.lines, rows))
                 .unwrap_or_else(|| "Removed".into()),

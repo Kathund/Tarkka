@@ -153,19 +153,16 @@ fn a_comments_row_is_as_tall_as_its_card(cx: &mut TestAppContext) {
         let id = view.update(cx, |view, cx| {
             // Only one, on the first line, so the card that's drawn is its card.
             view.comments = Comments::default();
-            let said = |words: usize| ReviewComment {
-                author: "mira".into(),
-                text: "One of them moving would be easy to miss. ".repeat(words),
-            };
-            let thread = ReviewThread {
-                path: view.files[0].file.change.path.clone(),
-                place: ReviewPlace::Lines {
+            let text = "One of them moving would be easy to miss. ";
+            let said = |words| ReviewComment::local("mira", text.repeat(words));
+            let thread = ReviewThread::local(
+                view.files[0].file.change.path.clone(),
+                ReviewPlace::Lines {
                     first: DiffLine::New(2),
                     last: DiffLine::New(2),
                 },
-                comments: vec![said(9), said(1), said(4)],
-                resolved: false,
-            };
+                vec![said(9), said(1), said(4)],
+            );
             view.comments.add_thread(Some(0), thread);
             view.lay_out();
             cx.notify();
@@ -245,18 +242,14 @@ fn the_rest_of_a_long_comment_shows_and_hides_without_closing_it(cx: &mut TestAp
     view.update(cx, |view, cx| {
         view.comments = Comments::default();
         let long = "One of them moving would be easy to miss.\n\n".repeat(20);
-        let thread = ReviewThread {
-            path: view.files[0].file.change.path.clone(),
-            place: ReviewPlace::Lines {
+        let thread = ReviewThread::local(
+            view.files[0].file.change.path.clone(),
+            ReviewPlace::Lines {
                 first: DiffLine::New(2),
                 last: DiffLine::New(2),
             },
-            comments: vec![ReviewComment {
-                author: "mira".into(),
-                text: long,
-            }],
-            resolved: false,
-        };
+            vec![ReviewComment::local("mira", long)],
+        );
         view.comments.add_thread(Some(0), thread);
         view.lay_out();
         view.toggle_thread(0, cx);

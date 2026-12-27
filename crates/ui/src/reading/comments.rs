@@ -65,11 +65,11 @@ pub(super) struct Coloring {
 }
 
 impl Comment {
-    /// `None` once the code has changed since.
+    /// `None` once the code has changed since, and for one on the whole file.
     pub fn lines(&self) -> Option<(DiffLine, DiffLine)> {
         match self.thread.place {
             ReviewPlace::Lines { first, last } => Some((first, last)),
-            ReviewPlace::Outdated(_) => None,
+            ReviewPlace::File | ReviewPlace::Outdated(_) => None,
         }
     }
 
@@ -202,15 +202,8 @@ impl Comments {
         code: Option<Code>,
         text: String,
     ) -> CommentId {
-        let thread = ReviewThread {
-            path,
-            place: ReviewPlace::Lines { first, last },
-            comments: vec![ReviewComment {
-                author: YOU.into(),
-                text,
-            }],
-            resolved: false,
-        };
+        let place = ReviewPlace::Lines { first, last };
+        let thread = ReviewThread::local(path, place, vec![ReviewComment::local(YOU, text)]);
         let id = self.add(Some(file), thread, Status::Unsent, true);
         self.all.last_mut().expect("it was just added").code = code;
         id

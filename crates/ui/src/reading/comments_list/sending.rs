@@ -52,7 +52,7 @@ impl ReadingView {
                 Asked {
                     path: comment.thread.path.to_string_lossy().into_owned(),
                     lines: rows.and_then(|rows| numbers(&self.lines, rows)),
-                    outdated: comment.lines().is_none(),
+                    place: &comment.thread.place,
                     diff,
                     comments: &comment.thread.comments,
                 }

@@ -4,17 +4,35 @@ use std::path::PathBuf;
 
 use gpui::App;
 
-use super::ChangedFile;
-use crate::{DiffLine, ReviewComment, ReviewPlace, ReviewThread};
+use super::{super::as_of, ChangedFile};
+use crate::{
+    CommentOnForge, DiffLine, ForgeId, ReviewComment, ReviewPlace, ReviewThread, ThreadOnForge,
+};
 
 fn said(comments: &[(&str, &str)]) -> Vec<ReviewComment> {
     comments
         .iter()
-        .map(|&(author, text)| ReviewComment {
-            author: author.into(),
-            text: text.into(),
-        })
+        .map(|&(author, text)| ReviewComment::local(author, text))
         .collect()
+}
+
+/// `threads` as a forge has them, where the person looking may reply to and resolve every one.
+pub fn on_forge(mut threads: Vec<ReviewThread>) -> Vec<ReviewThread> {
+    for (at, thread) in threads.iter_mut().enumerate() {
+        thread.on_forge = Some(ThreadOnForge {
+            id: ForgeId(format!("thread-{at}")),
+            can_reply: true,
+            can_resolve: true,
+        });
+        for (nth, comment) in thread.comments.iter_mut().enumerate() {
+            comment.on_forge = Some(CommentOnForge {
+                id: ForgeId(format!("comment-{at}-{nth}")),
+                at: as_of(),
+                pending: false,
+            });
+        }
+    }
+    threads
 }
 
 /// One that's too long to show in full at first.
@@ -69,15 +87,14 @@ fn on(
         .lines()
         .position(|line| line.to_string().contains(text))
         .expect("a line of the sample");
-    ReviewThread {
-        path: file.change.path.clone(),
-        place: ReviewPlace::Lines {
+    ReviewThread::local(
+        file.change.path.clone(),
+        ReviewPlace::Lines {
             first: DiffLine::New(first),
             last: DiffLine::New(first + lines - 1),
         },
-        comments: said(comments),
-        resolved: false,
-    }
+        said(comments),
+    )
 }
 
 /// What two people said about the everyday sample, with three threads resolved.
@@ -183,10 +200,12 @@ pub fn everyday_threads(files: &[ChangedFile], cx: &App) -> Vec<ReviewThread> {
         cx,
     )));
     let outdated = |diff: &str, text: &str| ReviewThread {
-        path: PathBuf::from("crates/ferry/src/holds/keeper.rs"),
-        place: ReviewPlace::Outdated(diff.into()),
-        comments: said(&[("nadia", text)]),
         resolved: true,
+        ..ReviewThread::local(
+            PathBuf::from("crates/ferry/src/holds/keeper.rs"),
+            ReviewPlace::Outdated(diff.into()),
+            said(&[("nadia", text)]),
+        )
     };
     threads.push(outdated(
         "+    if self.holds.len() > MOST {\n+        return None;\n+    }",
@@ -196,7 +215,7 @@ pub fn everyday_threads(files: &[ChangedFile], cx: &App) -> Vec<ReviewThread> {
         "     fn end(&mut self, boat: BoatId) {\n-        self.holds.clear();\n+        self.holds.retain(|hold| hold.boat != boat);",
         "Ending one hold used to end them all. Nice catch.",
     ));
-    threads
+    on_forge(threads)
 }
 
 /// A few threads in some of the sweeping sample's files.
@@ -207,23 +226,23 @@ pub fn sweeping_threads(files: &[ChangedFile], cx: &App) -> Vec<ReviewThread> {
         "The old id was shown to people. Is the new one?",
     ];
     let commented = files.iter().skip(40).step_by(83);
-    commented
-        .enumerate()
-        .flat_map(|(index, file)| {
-            let changes = &file.document.read(cx).diff().changes;
-            let changed = changes.iter().filter(|change| !change.new.is_empty());
-            changed
-                .take(1 + index % 3)
-                .enumerate()
-                .map(move |(nth, change)| ReviewThread {
-                    path: file.change.path.clone(),
-                    place: ReviewPlace::Lines {
-                        first: DiffLine::New(change.new.start),
-                        last: DiffLine::New(change.new.start),
+    let threads = commented.enumerate().flat_map(|(index, file)| {
+        let changes = &file.document.read(cx).diff().changes;
+        let changed = changes.iter().filter(|change| !change.new.is_empty());
+        changed
+            .take(1 + index % 3)
+            .enumerate()
+            .map(move |(nth, change)| {
+                let line = DiffLine::New(change.new.start);
+                ReviewThread::local(
+                    file.change.path.clone(),
+                    ReviewPlace::Lines {
+                        first: line,
+                        last: line,
                     },
-                    comments: said(&[(["mira", "jonas"][nth % 2], TEXTS[(index + nth) % 3])]),
-                    resolved: false,
-                })
-        })
-        .collect()
+                    said(&[(["mira", "jonas"][nth % 2], TEXTS[(index + nth) % 3])]),
+                )
+            })
+    });
+    on_forge(threads.collect())
 }

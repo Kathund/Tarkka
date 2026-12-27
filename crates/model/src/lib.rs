@@ -85,7 +85,9 @@ pub use pull_request::{
     Review, Verdict,
 };
 pub use recent::{RecentBackend, RecentProject};
-pub use review::{DiffLine, ReviewComment, ReviewPlace, ReviewThread};
+pub use review::{
+    CommentOnForge, DiffLine, Remark, ReviewComment, ReviewPlace, ReviewThread, ThreadOnForge,
+};
 pub use runs::{Run, RunFailed, RunStatus, Runs};
 pub use terminal::{Terminal, TerminalStatus};
 pub use terminals::{Closing, Terminals};

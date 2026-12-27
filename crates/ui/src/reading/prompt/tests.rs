@@ -1,10 +1,14 @@
+use model::DiffLine;
+
 use super::*;
 
+const LINES: ReviewPlace = ReviewPlace::Lines {
+    first: DiffLine::New(0),
+    last: DiffLine::New(0),
+};
+
 fn said(author: &str, text: &str) -> ReviewComment {
-    ReviewComment {
-        author: author.into(),
-        text: text.into(),
-    }
+    ReviewComment::local(author, text)
 }
 
 #[test]
@@ -19,14 +23,14 @@ fn a_prompt_has_each_comment_under_its_lines_and_their_code() {
         Asked {
             path: "src/hold.rs".into(),
             lines: Some("53-54".into()),
-            outdated: false,
+            place: &LINES,
             diff: " fn announce() {\n+    let text = 1;".into(),
             comments: &first,
         },
         Asked {
             path: "src/keeper.rs".into(),
             lines: None,
-            outdated: true,
+            place: &ReviewPlace::Outdated(String::new()),
             diff: "+    if full {".into(),
             comments: &second,
         },
@@ -57,7 +61,7 @@ fn your_own_comments_go_without_a_name() {
     let asked = [Asked {
         path: "src/hold.rs".into(),
         lines: Some("12".into()),
-        outdated: false,
+        place: &LINES,
         diff: "+    show(hold);".into(),
         comments: &own,
     }];

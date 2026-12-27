@@ -1,0 +1,310 @@
+//! One pull request with everything said about it.
+
+use anyhow::{Context as _, Result};
+use jiff::Timestamp;
+use model::{
+    CommentOnForge, DiffLine, ForgeId, ForgeRepository, FullPullRequest, Remark, ReviewComment,
+    ReviewPlace, ReviewThread, ThreadOnForge, Verdict,
+};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{
+    api::{Api, MissingScope},
+    pages::{Page, Paged},
+    pull::{self, Actor, Pull, ReviewState, login},
+};
+
+/// How many lines of the old diff to show for an outdated thread that was on fewer, as GitHub does.
+const OUTDATED_LINES: usize = 4;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    pull_request: Option<Full>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Full {
+    #[serde(flatten)]
+    pull: Pull,
+    body: String,
+    review_requests: Page<Request>,
+    review_threads: Page<Thread>,
+    comments: Page<Comment>,
+    reviews: Page<Review>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Request {
+    requested_reviewer: Option<Reviewer>,
+}
+
+/// A person or a bot has a login, and a team a name.
+#[derive(Deserialize)]
+struct Reviewer {
+    login: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Thread {
+    id: String,
+    path: String,
+    subject_type: String,
+    is_resolved: bool,
+    viewer_can_reply: bool,
+    viewer_can_resolve: bool,
+    viewer_can_unresolve: bool,
+    /// Counted from 1, on `diff_side`. `None` once the code it was on has changed, which `isOutdated`
+    /// can say of a thread that still has its line.
+    line: Option<usize>,
+    diff_side: Side,
+    /// `None` for a thread on one line.
+    start_line: Option<usize>,
+    start_diff_side: Option<Side>,
+    original_line: Option<usize>,
+    original_start_line: Option<usize>,
+    comments: Page<ThreadComment>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadComment {
+    id: String,
+    author: Option<Actor>,
+    body: String,
+    created_at: Timestamp,
+    state: String,
+    diff_hunk: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Comment {
+    id: String,
+    author: Option<Actor>,
+    body: String,
+    created_at: Timestamp,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Review {
+    id: String,
+    author: Option<Actor>,
+    body: String,
+    state: ReviewState,
+    submitted_at: Option<Timestamp>,
+}
+
+fn on_pull(field: &'static str, item: impl Into<String>) -> Paged {
+    Paged {
+        on: "PullRequest",
+        field,
+        item: item.into(),
+    }
+}
+
+fn thread_comments() -> Paged {
+    Paged {
+        on: "PullRequestReviewThread",
+        field: "comments",
+        item: "id author { __typename login } body createdAt state diffHunk".into(),
+    }
+}
+
+pub(crate) fn read(
+    api: &Api,
+    repository: &ForgeRepository,
+    number: usize,
+) -> Result<FullPullRequest> {
+    match read_with(api, repository, number, " ... on Team { name }") {
+        // A token made only to read code can't name teams, so it reads the rest.
+        Err(error) if error.is::<MissingScope>() => read_with(api, repository, number, ""),
+        read => read,
+    }
+}
+
+/// `team` is what to read of a team that's asked for a review.
+fn read_with(
+    api: &Api,
+    repository: &ForgeRepository,
+    number: usize,
+    team: &str,
+) -> Result<FullPullRequest> {
+    let requests = on_pull(
+        "reviewRequests",
+        format!(
+            "requestedReviewer {{ ... on User {{ login }} ... on Bot {{ login }} \
+             ... on Mannequin {{ login }}{team} }}"
+        ),
+    );
+    let threads = on_pull(
+        "reviewThreads",
+        format!(
+            "id path subjectType isResolved viewerCanReply viewerCanResolve viewerCanUnresolve \
+             line diffSide startLine startDiffSide originalLine originalStartLine {}",
+            thread_comments().first()
+        ),
+    );
+    let comments = on_pull("comments", "id author { __typename login } body createdAt");
+    let reviews = on_pull(
+        "reviews",
+        "id author { __typename login } body state submittedAt",
+    );
+    let query = format!(
+        "query Full($owner: String!, $name: String!, $number: Int!) {{
+            viewer {{ login }}
+            repository(owner: $owner, name: $name) {{
+                pullRequest(number: $number) {{ {} body {} {} {} {} }}
+            }}
+        }}",
+        pull::fields(),
+        requests.first(),
+        threads.first(),
+        comments.first(),
+        reviews.first(),
+    );
+    let variables = json!({ "number": number });
+    let about = api.ask_about::<Repository>(repository, &query, variables)?;
+    let full = about.repository.pull_request;
+    let full = full.with_context(|| format!("there's no pull request #{number}"))?;
+
+    let (pull, checks) = full.pull.read(api)?;
+    let id = &pull.id.0;
+    let waiting = requests.all(api, id, full.review_requests)?.into_iter();
+    let waiting = waiting.filter_map(|request| request.requested_reviewer);
+    let threads = threads.all(api, id, full.review_threads)?.into_iter();
+    let comments = comments.all(api, id, full.comments)?.into_iter();
+    let reviews = reviews.all(api, id, full.reviews)?.into_iter();
+    let mut remarks: Vec<_> = (comments.map(Comment::remark))
+        .chain(reviews.filter_map(Review::remark))
+        .collect();
+    remarks.sort_by_key(|remark| remark.at);
+    Ok(FullPullRequest {
+        description: full.body,
+        checks,
+        waiting_on: waiting
+            .map(|reviewer| reviewer.login.or(reviewer.name))
+            .map(|name| name.map_or("A team".into(), Into::into))
+            .collect(),
+        threads: threads
+            .map(|thread| thread.read(api))
+            .collect::<Result<_>>()?,
+        remarks,
+        pull,
+    })
+}
+
+impl Thread {
+    fn read(self, api: &Api) -> Result<ReviewThread> {
+        let place = self.place();
+        let comments = thread_comments().all(api, &self.id, self.comments)?;
+        Ok(ReviewThread {
+            path: self.path.into(),
+            place: place.unwrap_or_else(|lines| {
+                let hunk = comments.first().map(|comment| comment.diff_hunk.as_str());
+                ReviewPlace::Outdated(end_of(hunk.unwrap_or_default(), lines))
+            }),
+            comments: comments.into_iter().map(ThreadComment::read).collect(),
+            resolved: self.is_resolved,
+            on_forge: Some(ThreadOnForge {
+                id: ForgeId(self.id),
+                can_reply: self.viewer_can_reply,
+                can_resolve: self.viewer_can_resolve || self.viewer_can_unresolve,
+            }),
+        })
+    }
+
+    /// Where it is, or how many lines of its old diff to show when that code has changed.
+    fn place(&self) -> Result<ReviewPlace, usize> {
+        if self.subject_type == "FILE" {
+            return Ok(ReviewPlace::File);
+        }
+        let Some(line) = self.line else {
+            let last = self.original_line.unwrap_or_default();
+            let first = self.original_start_line.unwrap_or(last);
+            return Err((last.saturating_sub(first) + 1).max(OUTDATED_LINES));
+        };
+        let start = self.start_line.unwrap_or(line);
+        let start_side = self.start_diff_side.unwrap_or(self.diff_side);
+        Ok(ReviewPlace::Lines {
+            first: start_side.line(start),
+            last: self.diff_side.line(line),
+        })
+    }
+}
+
+impl Side {
+    fn line(self, from_one: usize) -> DiffLine {
+        let line = from_one.saturating_sub(1);
+        match self {
+            Self::Left => DiffLine::Old(line),
+            Self::Right => DiffLine::New(line),
+        }
+    }
+}
+
+/// The last `lines` lines of `hunk`, which ends at the line it's about, without its `@@` header or
+/// the note on a missing newline.
+fn end_of(hunk: &str, lines: usize) -> String {
+    let body = hunk.lines().filter(|line| !line.starts_with(['@', '\\']));
+    let body: Vec<_> = body.collect();
+    body[body.len().saturating_sub(lines)..].join("\n")
+}
+
+impl ThreadComment {
+    fn read(self) -> ReviewComment {
+        ReviewComment {
+            author: login(self.author),
+            text: self.body,
+            on_forge: Some(CommentOnForge {
+                id: ForgeId(self.id),
+                at: self.created_at.into(),
+                pending: self.state == "PENDING",
+            }),
+        }
+    }
+}
+
+impl Comment {
+    fn remark(self) -> Remark {
+        Remark {
+            id: ForgeId(self.id),
+            by_bot: self.author.as_ref().is_some_and(Actor::is_bot),
+            author: login(self.author),
+            text: self.body,
+            at: self.created_at.into(),
+            verdict: None,
+        }
+    }
+}
+
+impl Review {
+    /// `None` for one that isn't sent, or that only holds its threads.
+    fn remark(self) -> Option<Remark> {
+        let verdict = self.state.verdict()?;
+        if verdict == Verdict::Commented && self.body.trim().is_empty() {
+            return None;
+        }
+        Some(Remark {
+            id: ForgeId(self.id),
+            by_bot: self.author.as_ref().is_some_and(Actor::is_bot),
+            author: login(self.author),
+            text: self.body,
+            at: self.submitted_at?.into(),
+            verdict: Some(verdict),
+        })
+    }
+}

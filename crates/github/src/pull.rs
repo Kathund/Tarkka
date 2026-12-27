@@ -42,13 +42,15 @@ pub(crate) struct Pull {
 
 /// Who did something. GitHub gives none for an account that was deleted.
 #[derive(Deserialize)]
-struct Actor {
+pub(crate) struct Actor {
+    #[serde(rename = "__typename")]
+    kind: String,
     login: String,
 }
 
 /// A list short enough to read in one go.
 #[derive(Deserialize)]
-struct Nodes<T> {
+pub(crate) struct Nodes<T> {
     nodes: Vec<Option<T>>,
 }
 
@@ -74,7 +76,7 @@ struct ReviewNode {
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum ReviewState {
+pub(crate) enum ReviewState {
     Approved,
     ChangesRequested,
     Dismissed,
@@ -124,14 +126,14 @@ struct Suite {
 pub(crate) fn fields() -> String {
     let checks = checks::fields();
     format!(
-        "id number url title author {{ login }} isDraft
+        "id number url title author {{ __typename login }} isDraft
         baseRefName baseRefOid headRefName headRefOid additions deletions changedFiles
         files(first: 100) {{ nodes {{ path }} }}
         labels(first: 100) {{ nodes {{ name color }} }}
         updatedAt mergeable viewerLatestReviewRequest {{ id }}
-        latestReviews(first: 100) {{ nodes {{ author {{ login }} state submittedAt }} }}
+        latestReviews(first: 100) {{ nodes {{ author {{ __typename login }} state submittedAt }} }}
         latestOpinionatedReviews(first: 100) {{
-            nodes {{ author {{ login }} state submittedAt }}
+            nodes {{ author {{ __typename login }} state submittedAt }}
         }}
         stack {{ entries(first: 100) {{ nodes {{ position pullRequest {{ number state }} }} }} }}
         commits(last: 1) {{
@@ -230,7 +232,7 @@ fn reviews(latest: Option<Nodes<ReviewNode>>, opinions: Option<Nodes<ReviewNode>
 
 impl ReviewState {
     /// `None` when it isn't sent.
-    fn verdict(self) -> Option<Verdict> {
+    pub(crate) fn verdict(self) -> Option<Verdict> {
         match self {
             Self::Approved => Some(Verdict::Approved),
             Self::ChangesRequested => Some(Verdict::ChangesRequested),
@@ -241,8 +243,14 @@ impl ReviewState {
     }
 }
 
+impl Actor {
+    pub(crate) fn is_bot(&self) -> bool {
+        self.kind == "Bot"
+    }
+}
+
 /// The name `actor` goes by, or the one GitHub shows for a deleted account.
-fn login(actor: Option<Actor>) -> String {
+pub(crate) fn login(actor: Option<Actor>) -> String {
     actor.map_or_else(|| "ghost".into(), |actor| actor.login)
 }
 

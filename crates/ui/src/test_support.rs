@@ -131,7 +131,7 @@ pub(crate) async fn project_window_on(
     let (git, root) = (Arc::new(git), root.into());
     let projects = cx.new(|_| fixtures::trusting(git.clone()));
     let open = projects.update(cx, |projects, cx| projects.open(root.clone(), cx));
-    let project = open.await.unwrap();
+    let (project, _) = open.await.unwrap();
     let (view, cx) = cx.add_window_view(|window, cx| {
         #[expect(
             clippy::disallowed_methods,

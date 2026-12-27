@@ -56,7 +56,8 @@ async fn open_reads_the_repository_and_keeps_one_project_per_root(cx: &mut TestA
     let mut opened = Vec::new();
     for path in ["~/code/harbor", "~/code/harbor-wt/tooltip-clip"] {
         let open = projects.update(cx, |projects, cx| projects.open(path.into(), cx));
-        opened.push(open.await.unwrap());
+        let (project, _) = open.await.unwrap();
+        opened.push(project);
     }
     assert_eq!(opened, [ProjectId(0), ProjectId(0)]);
     projects.read_with(cx, |projects, _| {

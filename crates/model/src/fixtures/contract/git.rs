@@ -48,6 +48,7 @@ macro_rules! git_contract {
         $crate::$then! { $($with)*;
             worktrees::{
                 lists_the_main_worktree_first,
+                a_folder_is_in_the_worktree_listed_there,
                 every_worktree_reads_the_project_id,
                 a_worktree_is_added_with_its_branch,
                 a_worktree_and_a_branch_go_unless_work_would_be_lost,

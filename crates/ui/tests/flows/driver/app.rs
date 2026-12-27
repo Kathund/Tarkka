@@ -154,7 +154,8 @@ impl App {
         let opening = self.projects.update(&mut self.cx, |projects, cx| {
             projects.open(PathBuf::from(root), cx)
         });
-        opening.await.expect("the repository opens")
+        let (project, _) = opening.await.expect("the repository opens");
+        project
     }
 
     /// A window on `project`, laid out and idle.

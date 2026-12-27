@@ -83,6 +83,8 @@ pub struct FakeGit {
     /// The reads and fetches made as trusted in a repository [`Self::replace`] put there.
     wrongly_trusted: Mutex<Vec<&'static str>>,
     reached_remote: Mutex<Vec<RemoteCall>>,
+    /// Symlinks, by path, and where each leads.
+    links: Mutex<HashMap<PathBuf, PathBuf>>,
     /// What each branch's base lacks of it, apart from its worktree's commits.
     lacked: Mutex<removal::Lacked>,
 }
@@ -243,6 +245,7 @@ impl FakeGit {
             read_with: Mutex::default(),
             wrongly_trusted: Mutex::default(),
             reached_remote: Mutex::default(),
+            links: Mutex::default(),
             lacked: Mutex::new(removal::sample_lacked()),
         }
     }
@@ -259,6 +262,18 @@ impl FakeGit {
             .lock()
             .expect("not poisoned")
             .insert(root.to_path_buf(), None);
+    }
+
+    /// Makes a symlink at `link` to the worktree at `worktree`. Only opening goes through it, so
+    /// a model that keeps using the link's path after that fails.
+    pub fn link(&self, link: &Path, worktree: &Path) {
+        let mut links = self.links.lock().expect("not poisoned");
+        links.insert(link.to_path_buf(), worktree.to_path_buf());
+    }
+
+    fn follow_link(&self, path: &Path) -> PathBuf {
+        let links = self.links.lock().expect("not poisoned");
+        links.get(path).map_or(path, PathBuf::as_path).to_path_buf()
     }
 
     /// Refuses `write` from now on, or no write with `None`.
@@ -633,8 +648,9 @@ impl GitBackend for FakeGit {
     /// worktree counts the uncommitted files its changes list. A detached head's commits are on
     /// no branch.
     fn repository(&self, path: &Path, trust: Trust) -> Result<Repository> {
-        self.note_trust("repository", path, trust)?;
-        let mut repository = self.sample(path)?;
+        let path = self.follow_link(path);
+        self.note_trust("repository", &path, trust)?;
+        let mut repository = self.sample(&path)?;
         let states = self.worktrees.lock().expect("not poisoned");
         for worktree in &mut repository.worktrees {
             let Some(state) = states.get(&worktree.path) else {
@@ -651,6 +667,11 @@ impl GitBackend for FakeGit {
             }
         }
         Ok(repository)
+    }
+
+    fn worktree_at(&self, repository: &Repository, path: &Path) -> PathBuf {
+        let resolve = |path: &Path| self.follow_link(path);
+        repository.worktree_containing(path, resolve).to_path_buf()
     }
 
     fn set_project_id(&self, path: &Path, _trust: Trust, id: &str) -> Result<()> {

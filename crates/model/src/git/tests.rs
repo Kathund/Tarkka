@@ -42,7 +42,7 @@ fn a_folder_belongs_to_the_deepest_worktree_around_it() {
         ("/code/app-wt/feature", "/code/app-wt/feature"),
         ("/elsewhere", "/code/app"),
     ] {
-        let found = repository.worktree_containing(Path::new(picked));
+        let found = repository.worktree_containing(Path::new(picked), Path::to_path_buf);
         assert_eq!(found, Path::new(worktree), "{picked}");
     }
 }

@@ -18,6 +18,10 @@ use crate::{
 pub trait GitBackend: Send + Sync + Debug {
     /// Reads the repository that contains `path`.
     fn repository(&self, path: &Path, trust: Trust) -> Result<Repository>;
+    /// Where `repository` lists the worktree that the folder at `path` is in, or its root when
+    /// it's in none of them. `path` can be as the user gave it, relative or through a symlink,
+    /// though Git lists real paths.
+    fn worktree_at(&self, repository: &Repository, path: &Path) -> PathBuf;
     /// Keeps `id` in the Git config of the repository at `path`, where its worktrees all read it.
     /// Git never commits it. It's kept in a restricted repository too, since setting it runs
     /// nothing.
@@ -425,15 +429,17 @@ pub struct Repository {
 }
 
 impl Repository {
-    /// The worktree that `path` is in, or the root when it's in none of them. A linked worktree
-    /// can sit inside another, so the deepest one wins.
-    pub fn worktree_containing(&self, path: &Path) -> &Path {
+    /// The worktree that `path` is in, or the root when it's in none of them, comparing what
+    /// `resolve` makes of each path. A linked worktree can sit inside another, so the deepest one
+    /// wins.
+    pub fn worktree_containing(&self, path: &Path, resolve: impl Fn(&Path) -> PathBuf) -> &Path {
+        let path = resolve(path);
         self.worktrees
             .iter()
-            .map(|worktree| worktree.path.as_path())
-            .filter(|worktree| path.starts_with(worktree))
-            .max_by_key(|worktree| worktree.components().count())
-            .unwrap_or(&self.root)
+            .map(|worktree| (worktree.path.as_path(), resolve(&worktree.path)))
+            .filter(|(_, resolved)| path.starts_with(resolved))
+            .max_by_key(|(_, resolved)| resolved.components().count())
+            .map_or(&self.root, |(worktree, _)| worktree)
     }
 
     /// The worktree that keeps the branch `name` from being checked out elsewhere, if any.

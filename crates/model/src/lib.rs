@@ -14,6 +14,7 @@ mod document;
 mod emulator;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
+mod forge;
 mod generation;
 mod git;
 mod git_problem;
@@ -56,6 +57,7 @@ pub use document::{
     Document, DocumentEvent, DocumentSide, DocumentSnapshot, LinesStamp, SyntaxViewport,
 };
 pub use emulator::Emulator;
+pub use forge::{ForgeBackend, ForgeProblem, ForgeRepository};
 pub(crate) use generation::Ticket;
 pub use git::{
     ChangedFile, Checkout, ConflictSides, Earlier, GitBackend, Identity, Merged, Popped, Prompts,
@@ -81,8 +83,8 @@ pub use projects::{
 };
 pub use pty::{Exit, GridSize, Pty, PtyBackend, PtyEvent, PtyProcess};
 pub use pull_request::{
-    ChangedPaths, Checks, ForgeId, Label, NextPart, PullRequest, PullRequestPart, PullRequests,
-    Review, Verdict,
+    ChangedPaths, Check, CheckState, Checks, ForgeId, FullPullRequest, Label, NextPart,
+    PullRequest, PullRequestPart, PullRequests, Review, Verdict,
 };
 pub use recent::{RecentBackend, RecentProject};
 pub use review::{

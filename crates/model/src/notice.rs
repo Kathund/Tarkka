@@ -20,6 +20,8 @@ pub enum Origin {
     /// The interface itself, such as a button with nothing behind it yet.
     Ui,
     Git,
+    /// A forge, such as GitHub.
+    Forge,
     Config,
     /// A language server, or starting one.
     Language,
@@ -34,6 +36,7 @@ impl Origin {
         match self {
             Origin::Ui => "UI",
             Origin::Git => "Git",
+            Origin::Forge => "GitHub",
             Origin::Config => "Config",
             Origin::Language => "Language",
             Origin::Terminal => "Terminal",

@@ -92,6 +92,8 @@ impl ReviewThread {
 pub struct Remark {
     pub id: ForgeId,
     pub author: String,
+    /// Whether a program wrote it, such as one that reports coverage.
+    pub by_bot: bool,
     /// Markdown. Empty only for a review that approved, asked for changes or was dismissed
     /// without a word.
     pub text: String,

@@ -3,6 +3,7 @@ use crate::fixtures::{
     as_of,
     contract::forge::{Served, fails_with},
 };
+use crate::{ForgeCli, TokenSource};
 
 crate::forge_contract!(keeps_the_forge_contract, |check| {
     let served = Served {
@@ -19,12 +20,23 @@ fn both_reads_fail_with_the_problem_it_is_given() {
     let found = forge.find(&["github.com/ferry/ferry".into()]);
     let repository = found.unwrap().expect("it's on the host");
     for problem in [
-        ForgeProblem::NoToken,
-        ForgeProblem::Hidden,
-        ForgeProblem::RateLimited { until: as_of() },
+        ForgeProblem::NoToken {
+            cli: ForgeCli::Installed,
+        },
+        ForgeProblem::Refused {
+            token: TokenSource::Variable("GH_TOKEN"),
+        },
+        ForgeProblem::Hidden {
+            me: "vera".into(),
+            token: TokenSource::Cli,
+        },
+        ForgeProblem::RateLimited {
+            until: as_of(),
+            me: Some("vera".into()),
+        },
         ForgeProblem::Offline,
     ] {
-        forge.fail(Some(problem));
+        forge.fail(Some(problem.clone()));
         fails_with(problem, &forge, &repository);
     }
 }

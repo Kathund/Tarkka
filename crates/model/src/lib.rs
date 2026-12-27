@@ -57,7 +57,7 @@ pub use document::{
     Document, DocumentEvent, DocumentSide, DocumentSnapshot, LinesStamp, SyntaxViewport,
 };
 pub use emulator::Emulator;
-pub use forge::{ForgeBackend, ForgeProblem, ForgeRepository};
+pub use forge::{ForgeBackend, ForgeCli, ForgeProblem, ForgeRepository, TokenSource};
 pub(crate) use generation::Ticket;
 pub use git::{
     ChangedFile, Checkout, ConflictSides, Earlier, GitBackend, Identity, Merged, Popped, Prompts,

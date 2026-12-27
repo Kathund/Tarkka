@@ -42,6 +42,7 @@ impl Origin {
     }
 }
 
+/// Its paths are whole here, and [`crate::Desktop::shown_in`] shortens them where it's drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub severity: Severity,
@@ -86,6 +87,17 @@ impl From<String> for Detail {
 impl From<&'static str> for Detail {
     fn from(text: &'static str) -> Self {
         SharedString::from(text).into()
+    }
+}
+
+/// As plain text to copy, with its paths in full.
+impl fmt::Display for Notice {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.title)?;
+        match &self.detail {
+            Some(detail) => write!(f, "\n{detail}"),
+            None => Ok(()),
+        }
     }
 }
 

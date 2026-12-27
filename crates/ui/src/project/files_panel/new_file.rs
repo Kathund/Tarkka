@@ -177,7 +177,7 @@ impl FilesPanel {
             .on_secondary_click(|_, _, _| {})
             .when_some(
                 self.notice.read(cx).on(Control::NewFile),
-                |field, notice| field.below(notices::tooltip(notice)),
+                |field, notice| field.below(notices::tooltip(notice, cx)),
             );
         div()
             .debug_selector(|| format!("new-file-in:{}", row.folder.display()))

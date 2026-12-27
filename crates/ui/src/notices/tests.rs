@@ -113,3 +113,30 @@ fn an_errors_timer_runs_down_by_the_executors_clock_and_holds_under_the_pointer(
     overlay.update(cx, |overlay, cx| overlay.hover(id, false, cx));
     near(left_after(quarter, cx), 0.5);
 }
+
+#[gpui::test]
+fn copying_a_notice_gives_its_paths_in_full(cx: &mut TestAppContext) {
+    crate::test_support::init(cx);
+    cx.update(|cx| {
+        cx.set_global(Desktop {
+            home: Some("/home/you".into()),
+            ..Desktop::default()
+        });
+    });
+    let (_, cx) = cx.add_window_view(NoticeOverlay::new);
+    let error = anyhow::anyhow!("`git fetch` failed in /home/you/code/app: refused");
+    let title = "Couldn't open /home/you/code/app";
+    cx.update(|_, cx| Notices::post(Notice::failed(title, Origin::Git, &error), cx));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("toast:Couldn't open ~/code/app").is_some(),
+        "the toast shortens the path"
+    );
+
+    let copy = cx.debug_bounds("copy").expect("drawn");
+    cx.simulate_click(copy.center(), gpui::Modifiers::none());
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    let whole = "Couldn't open /home/you/code/app\n\
+        `git fetch` failed in /home/you/code/app: refused";
+    assert_eq!(copied.as_deref(), Some(whole));
+}

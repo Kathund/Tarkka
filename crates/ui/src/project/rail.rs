@@ -95,7 +95,7 @@ impl PanelRail {
         let notices = self.notice.read(cx);
         let notice = Panel::VARIANTS.iter().find_map(|&panel| {
             let control = Control::Panel(panel);
-            let tooltip = notices.tooltip(control)?;
+            let tooltip = notices.tooltip(control, cx)?;
             Some((
                 panel.index(),
                 notices.tone(control),

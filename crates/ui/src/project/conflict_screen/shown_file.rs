@@ -8,6 +8,7 @@ use components::{
     PanelMessage,
 };
 use gpui::{Animation, AnyElement, Context, SharedString, Window, div, ease_out_quint, prelude::*};
+use model::Desktop;
 use theme::{ActiveTheme, ColorRole, Dp, Typeset, dp};
 
 use super::{
@@ -162,14 +163,18 @@ impl ConflictScreen {
             Contents::Unread | Contents::Reading => div().into_any_element(),
             Contents::Failed(why) => {
                 let title = format!("Couldn't open {}", file.label(&self.round.files));
-                PanelMessage::failed("conflict-file-message", title, why.clone())
-                    .on_retry(view_callback(cx, |this: &mut Self, window, cx| {
-                        let shown = this.round.shown;
-                        this.round.files[shown].contents = Contents::Unread;
-                        this.show_file(shown, cx);
-                        this.read_files(window, cx);
-                    }))
-                    .into_any_element()
+                PanelMessage::failed(
+                    "conflict-file-message",
+                    title,
+                    Desktop::global(cx).shown_in(why),
+                )
+                .on_retry(view_callback(cx, |this: &mut Self, window, cx| {
+                    let shown = this.round.shown;
+                    this.round.files[shown].contents = Contents::Unread;
+                    this.show_file(shown, cx);
+                    this.read_files(window, cx);
+                }))
+                .into_any_element()
             }
             Contents::Binary(binary) => self.binary_panes(file, binary, window, cx),
             Contents::Text(text) if text.is_missing(cx) => {

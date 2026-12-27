@@ -3,15 +3,12 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, App, ClipboardItem, ElementId, HighlightStyle, SharedString, StyledText, Window,
-    div, prelude::*,
+    AnyElement, App, ElementId, HighlightStyle, SharedString, StyledText, Window, div, prelude::*,
 };
 use theme::{ActiveTheme, SyntaxRole, ThemeColors, Typeset, dp};
 
 use super::Drawing;
-use crate::{
-    COPIED_FOR, DiffRow, IconButton, IconName, LineKind, Tone, child_id, scroll_box::ScrollBox,
-};
+use crate::{CopyButton, DiffRow, LineKind, child_id, scroll_box::ScrollBox};
 
 /// The parts of some code that have a color, in order and apart.
 pub type Colored = Vec<(Range<usize>, SyntaxRole)>;
@@ -80,7 +77,7 @@ impl Drawing<'_> {
                 .child(styled)
                 .into_any_element();
         }
-        let copy = CopyButton {
+        let copy = CopyCorner {
             id: child_id(&id, "copy"),
             text,
         };
@@ -137,45 +134,25 @@ fn highlights(
     gpui::combine_highlights(colors, fills).collect()
 }
 
-/// Copies some text, and says so for a moment.
+/// On a box of its own, since code can run under it.
 #[derive(IntoElement)]
-struct CopyButton {
+struct CopyCorner {
     id: ElementId,
     text: SharedString,
 }
 
-impl RenderOnce for CopyButton {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let copied = window.use_keyed_state(child_id(&self.id, "copied"), cx, |_, _| None);
-        let done = copied.read(cx).is_some();
-        let theme = cx.theme();
+impl RenderOnce for CopyCorner {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = &cx.theme().colors;
         div()
             .rounded(cx.density().radius_md)
             .border_1()
-            .border_color(theme.colors.control_outline)
-            .bg(theme.colors.surface_raised)
+            .border_color(colors.control_outline)
+            .bg(colors.surface_raised)
             .child(
-                IconButton::new(self.id, IconName::Copy)
-                    .size(dp(22.))
-                    .on_raised()
-                    .outcome(if done { Tone::Success } else { Tone::Neutral })
-                    .tooltip(if done { "Copied" } else { "Copy" })
-                    .on_click(move |_, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(self.text.to_string()));
-                        copied.update(cx, |copied, cx| {
-                            // Replacing the last one keeps its end from cutting this one short.
-                            *copied = Some(cx.spawn(async move |copied, cx| {
-                                cx.background_executor().timer(COPIED_FOR).await;
-                                copied
-                                    .update(cx, |copied, cx| {
-                                        *copied = None;
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            }));
-                            cx.notify();
-                        });
-                    }),
+                CopyButton::new(self.id, self.text)
+                    .look(|button| button.size(dp(22.)))
+                    .with_tooltip(),
             )
     }
 }

@@ -191,7 +191,7 @@ impl Tarkka {
         if let Some(cloning) = self.projects.read(cx).cloning()
             && !matches!(shown, Some((Made::New, _)))
         {
-            let tooltip = self.made_notice.tooltip(Made::Clone);
+            let tooltip = self.made_notice.tooltip(Made::Clone, cx);
             return Some(
                 activity
                     .label(format!("Cloning {cloning}"))
@@ -204,7 +204,7 @@ impl Tarkka {
             Severity::Error => made.failed().into(),
             _ => notice.title.clone(),
         };
-        let tooltip = self.made_notice.tooltip(made);
+        let tooltip = self.made_notice.tooltip(made, cx);
         Some(
             activity
                 .label(label)

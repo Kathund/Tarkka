@@ -4,7 +4,7 @@ use components::PanelMessage;
 use gpui::{
     AnyElement, Context, Entity, IntoElement, SharedString, Styled, Window, div, prelude::*,
 };
-use model::{FileChange, Load, Opened, Projects};
+use model::{Desktop, FileChange, Load, Opened, Projects};
 use theme::{ActiveTheme, Typeset};
 
 use super::{ReadFile, ReadingEvent, ReadingView, Subject, noted_bounds};
@@ -106,10 +106,14 @@ impl ReadingView {
             Loading::Waiting => instead,
             Loading::Slow => instead.child(spinner("reading-spinner")),
             Loading::Failed(why) => instead.child(
-                PanelMessage::failed("reading-failed", "Couldn't read these changes", why.clone())
-                    .on_retry(view_callback(cx, |_: &mut Self, _, cx| {
-                        cx.emit(ReadingEvent::ReadAgain)
-                    })),
+                PanelMessage::failed(
+                    "reading-failed",
+                    "Couldn't read these changes",
+                    Desktop::global(cx).shown_in(why),
+                )
+                .on_retry(view_callback(cx, |_: &mut Self, _, cx| {
+                    cx.emit(ReadingEvent::ReadAgain)
+                })),
             ),
             Loading::Done { .. } if self.files.is_empty() => instead
                 .items_center()

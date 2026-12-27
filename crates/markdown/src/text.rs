@@ -43,6 +43,39 @@ impl Link {
 }
 
 impl Text {
+    /// `text` with only its code read as Markdown, for text such as an error from Git, where a `*`
+    /// or a `#` is only itself. Old programs quote `` `like this' ``, which isn't code.
+    pub fn with_code(text: &str) -> Self {
+        let code = Style {
+            code: true,
+            ..Style::default()
+        };
+        let mut read = Self::default();
+        let mut at = 0;
+        let mut from = 0;
+        while let Some(open) = text[from..].find('`').map(|open| from + open) {
+            from = open + 1;
+            let Some(close) = text[from..].find('`').map(|close| from + close) else {
+                break;
+            };
+            let within = &text[from..close];
+            let joined = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '`');
+            let is_code = !within.is_empty()
+                && within.trim() == within
+                && !within.contains('\n')
+                && !joined(text[..open].chars().next_back())
+                && !joined(text[close + 1..].chars().next());
+            if is_code {
+                read.push(&text[at..open], Style::default(), None);
+                read.push(within, code, None);
+                from = close + 1;
+                at = from;
+            }
+        }
+        read.push(&text[at..], Style::default(), None);
+        read
+    }
+
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
@@ -127,3 +160,6 @@ fn push_span(spans: &mut Vec<Span>, span: Span) {
         _ => spans.push(span),
     }
 }
+
+#[cfg(test)]
+mod tests;

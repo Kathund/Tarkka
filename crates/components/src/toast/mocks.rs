@@ -19,6 +19,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                                 .detail(
                                     "~/code/harbor-wt/tooltip-clip is not in a sample repository",
                                 )
+                                .copies("Couldn't read changes")
                                 .timer(Duration::from_secs(20), Duration::from_secs(11), None)
                                 .into_any_element(),
                         ),

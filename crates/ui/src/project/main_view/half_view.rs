@@ -5,7 +5,7 @@ use std::{collections::HashMap, path::Path};
 
 use components::{Breadcrumb, DiffStat, Icon, IconName, PanelMessage, SegmentedControl, TabBar};
 use gpui::{AnyElement, App, Context, SharedString, div, prelude::*};
-use model::{FileChange, FileKey, Load, Opened, Source, short_sha};
+use model::{Desktop, FileChange, FileKey, Load, Opened, Source, short_sha};
 use strum::VariantArray;
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
@@ -213,7 +213,7 @@ impl MainView {
             Some(Load::Failed(why)) => {
                 let title = format!("Couldn't open {}", file.name());
                 let key = key.clone();
-                PanelMessage::failed("file-message", title, why.clone())
+                PanelMessage::failed("file-message", title, Desktop::global(cx).shown_in(why))
                     .on_retry(view_callback(cx, move |this: &mut Self, _, cx| {
                         this.open(key.clone(), cx)
                     }))

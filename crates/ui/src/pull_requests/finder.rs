@@ -136,6 +136,15 @@ impl Finder {
         &self.list
     }
 
+    /// Finds in `list` from now on, once the project's remotes lead to another.
+    pub fn set_list(&mut self, list: Entity<PullRequestList>, cx: &mut Context<Self>) {
+        if self.list != list {
+            self._following = cx.observe(&list, |finder, _, cx| finder.find_nearby(cx));
+            self.list = list;
+            self.find_nearby(cx);
+        }
+    }
+
     pub fn set_branch_files(&mut self, files: HashSet<PathBuf>, cx: &mut Context<Self>) {
         if self.branch_files != files {
             self.branch_files = files;

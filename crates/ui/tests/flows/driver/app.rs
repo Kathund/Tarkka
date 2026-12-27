@@ -10,9 +10,9 @@ use std::{
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use model::{
-    Changes, Desktop, Earlier, FileKey, GitBackend as _, ProjectId, Projects, Repository, Runs,
-    Source, Terminals, Trust, TrustedRepositories, Version,
-    fixtures::{self, FakeGit, FakeLanguageServers, FakePty},
+    Changes, Desktop, Earlier, FileKey, GitBackend as _, ProjectId, Projects, PullRequestLists,
+    Repository, Runs, Source, Terminals, Trust, TrustedRepositories, Version,
+    fixtures::{self, FakeForge, FakeGit, FakeLanguageServers, FakePty},
 };
 use ui::Tarkka;
 
@@ -101,6 +101,15 @@ impl App {
             Terminals::set_global(terminals, cx);
             let runs = cx.new(|_| Runs::new(Some(commands)));
             Runs::set_global(runs, cx);
+        });
+        self
+    }
+
+    /// Has pull requests read from the sample forge, which the desktop app doesn't have yet.
+    pub fn with_forge(self, forge: Arc<FakeForge>) -> Self {
+        self.cx.update(|cx| {
+            let lists = cx.new(|_| PullRequestLists::new(Some(forge)));
+            PullRequestLists::set_global(lists, cx);
         });
         self
     }

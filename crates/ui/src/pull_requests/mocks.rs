@@ -16,11 +16,14 @@ use super::{
     filter::{By, Filter, Size, State, Value},
     finder::{Finder, Kind, Place},
     hover::Spot,
-    look::{GREEN, Look, PURPLE},
+    look::{GREEN, Look},
     page::{Menu, Page},
     row::RowId,
 };
 use crate::{mock_window, popover::PopoverHost};
+
+/// Its index in `look::COLORS`.
+const PURPLE: usize = 6;
 
 pub(crate) fn mocks() -> Vec<Mock> {
     vec![

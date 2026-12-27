@@ -28,7 +28,7 @@ pub(crate) struct PanelRail {
     notice: Entity<ControlNotice<Control>>,
     changes_panel: AnyView,
     files_panel: AnyView,
-    /// `None` while the project has no pull requests to show.
+    /// `None` until pull requests are first shown.
     pull_requests_panel: Option<AnyView>,
     panel: Panel,
     /// How wide its edge was dragged, before it's kept within the window.
@@ -75,6 +75,10 @@ impl PanelRail {
         show_notice(&self.notice, control, Notice::not_wired(control.name()), cx);
     }
 
+    pub(super) fn set_pull_requests(&mut self, panel: AnyView) {
+        self.pull_requests_panel = Some(panel);
+    }
+
     pub(super) fn panel_width(&self) -> Dp {
         self.panel_width
     }
@@ -119,8 +123,9 @@ impl PanelRail {
         let panel = match self.panel {
             Panel::Files => self.files_panel.clone(),
             Panel::Changes => self.changes_panel.clone(),
-            Panel::PullRequests => (self.pull_requests_panel.clone())
-                .expect("it only shows once there are pull requests"),
+            Panel::PullRequests => {
+                (self.pull_requests_panel.clone()).expect("it only shows once its panel is made")
+            }
         };
         // The handle measures from where the edge was drawn, which is this width, however many
         // moves arrive before the next frame.
@@ -160,6 +165,3 @@ impl Render for PanelRail {
             .child(self.side_panel(window, cx))
     }
 }
-
-#[cfg(feature = "mocks")]
-mod mocks;

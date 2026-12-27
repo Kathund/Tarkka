@@ -46,7 +46,6 @@ pub const BLUE: usize = 1;
 pub const GREEN: usize = 2;
 pub const AMBER: usize = 3;
 pub const ORANGE: usize = 4;
-pub const PURPLE: usize = 6;
 pub const CYAN: usize = 7;
 
 /// An icon in one of [`COLORS`], by its index.

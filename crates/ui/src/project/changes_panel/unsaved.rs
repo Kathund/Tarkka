@@ -48,6 +48,17 @@ impl Taking {
             Taking::Stash => "stash",
         }
     }
+
+    /// The answer that goes ahead without the edits. A stash has none: it would take the files
+    /// away, and the edits left in the editor couldn't be saved until it's popped.
+    fn anyway(self) -> Option<&'static str> {
+        match self {
+            Taking::Commit | Taking::Merge { .. } => Some("Commit anyway"),
+            Taking::Amend => Some("Amend anyway"),
+            Taking::Rebase => Some("Continue anyway"),
+            Taking::Stash => None,
+        }
+    }
 }
 
 impl PopoverHost<Taking> for ChangesPanel {
@@ -131,12 +142,10 @@ impl ChangesPanel {
             .on_confirm(view_callback(cx, |this: &mut Self, window, cx| {
                 this.answer(true, window, cx)
             }));
-        let dialog = match taking {
-            // Without Leave out: the stash would take the files away, and the edits left in the
-            // editor couldn't be saved until it's popped.
-            Taking::Stash => dialog,
-            _ => dialog.on_other(
-                "Leave out",
+        let dialog = match taking.anyway() {
+            None => dialog,
+            Some(anyway) => dialog.on_other(
+                anyway,
                 view_callback(cx, |this: &mut Self, window, cx| {
                     this.answer(false, window, cx)
                 }),

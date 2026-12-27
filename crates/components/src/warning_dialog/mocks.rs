@@ -66,7 +66,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                                 ],
                             )])
                             .cancel_keys(Some("Esc".into()))
-                            .on_other("Leave out", |_, _| {})
+                            .on_other("Commit anyway", |_, _| {})
                             .into_any_element(),
                         ),
                         (

@@ -17,7 +17,7 @@ const PART: usize = 25;
 
 #[derive(Debug)]
 pub struct FakeForge {
-    pulls: PullRequests,
+    pulls: Mutex<PullRequests>,
     failing: Mutex<Option<ForgeProblem>>,
 }
 
@@ -30,9 +30,14 @@ impl Default for FakeForge {
 impl FakeForge {
     pub fn new(pulls: PullRequests) -> Self {
         Self {
-            pulls,
+            pulls: Mutex::new(pulls),
             failing: Mutex::default(),
         }
+    }
+
+    /// Answers with `pulls` from now on, as after someone pushes or merges.
+    pub fn serve(&self, pulls: PullRequests) {
+        *self.pulls.lock().expect("not poisoned") = pulls;
     }
 
     /// Every read fails with `problem` from now on, or works again with `None`.
@@ -66,11 +71,12 @@ impl ForgeBackend for FakeForge {
         after: Option<&NextPart>,
     ) -> Result<PullRequestPart> {
         self.refuse()?;
-        let open = &self.pulls.open;
+        let pulls = self.pulls.lock().expect("not poisoned");
+        let open = &pulls.open;
         let start = after.map_or(Ok(0), |NextPart(start)| start.parse())?;
         let end = open.len().min(start + PART);
         Ok(PullRequestPart {
-            me: self.pulls.me.clone(),
+            me: pulls.me.clone(),
             pulls: open[start..end].to_vec(),
             total: open.len(),
             next: (end < open.len()).then(|| NextPart(end.to_string())),
@@ -79,7 +85,8 @@ impl ForgeBackend for FakeForge {
 
     fn pull_request(&self, _: &ForgeRepository, number: usize) -> Result<FullPullRequest> {
         self.refuse()?;
-        let pull = self.pulls.get(number);
+        let pulls = self.pulls.lock().expect("not poisoned");
+        let pull = pulls.get(number);
         let pull = pull.with_context(|| format!("there's no pull request #{number}"))?;
         let discussed = discussed();
         Ok(match *pull == discussed.pull {

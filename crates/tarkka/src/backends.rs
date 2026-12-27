@@ -5,7 +5,9 @@ use std::{path::PathBuf, sync::Arc};
 
 use gpui::App;
 
-use model::{ConfigBackend, LanguageServerBackend, Notice, Projects, PtyBackend, RecentBackend};
+use model::{
+    ConfigBackend, ForgeBackend, LanguageServerBackend, Notice, Projects, PtyBackend, RecentBackend,
+};
 #[cfg(not(any(target_family = "wasm", feature = "demo")))]
 use model::{GitProblem, Platform};
 
@@ -20,6 +22,8 @@ pub struct Startup {
     pub language_servers: Arc<dyn LanguageServerBackend>,
     /// Runs the user's shell in a terminal. Without one, Tarkka offers no terminal.
     pub pty: Option<Arc<dyn PtyBackend>>,
+    /// Reads pull requests. Without one, Tarkka lists none.
+    pub forge: Option<Arc<dyn ForgeBackend>>,
     /// Declares the settings the backends read, and keeps the backends following them. The app
     /// calls it before loading the settings file.
     pub settings: Box<dyn FnOnce(&mut App)>,
@@ -53,6 +57,7 @@ pub fn startup() -> Startup {
         config: config.map(|folder| Arc::new(folder) as Arc<dyn ConfigBackend>),
         language_servers: language_servers.clone(),
         pty: Some(Arc::new(pty::Shells::default())),
+        forge: None,
         settings: Box::new(move |cx| crate::cache_folder::init(language_servers, cx)),
         check: Box::new(move || problems(git.installed())),
     }
@@ -80,6 +85,7 @@ pub fn startup() -> Startup {
         config: Some(Arc::new(sample_config())),
         language_servers: Arc::new(model::fixtures::FakeLanguageServers),
         pty: None,
+        forge: Some(Arc::new(model::fixtures::FakeForge::default())),
         settings: Box::new(|_| {}),
         check: Box::new(Vec::new),
     }

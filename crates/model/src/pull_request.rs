@@ -254,6 +254,12 @@ impl PullRequests {
         self.find_nearby();
     }
 
+    /// Drops the ones not numbered in `numbers`, such as those closed since.
+    pub(crate) fn keep(&mut self, numbers: &HashSet<usize>) {
+        self.open.retain(|pull| numbers.contains(&pull.number));
+        self.find_nearby();
+    }
+
     pub fn set_branch_files(&mut self, files: HashSet<PathBuf>) {
         self.branch_files = files;
         self.find_nearby();

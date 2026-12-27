@@ -27,6 +27,7 @@ mod project_file;
 mod projects;
 mod pty;
 mod pull_request;
+mod pull_request_list;
 mod queue;
 mod recent;
 mod review;
@@ -86,6 +87,7 @@ pub use pull_request::{
     ChangedPaths, Check, CheckState, Checks, ForgeId, FullPullRequest, Label, NextPart,
     PullRequest, PullRequestPart, PullRequests, Review, Verdict,
 };
+pub use pull_request_list::{PullRequestList, PullRequestLists, Unread};
 pub use recent::{RecentBackend, RecentProject};
 pub use review::{
     CommentOnForge, DiffLine, Remark, ReviewComment, ReviewPlace, ReviewThread, ThreadOnForge,

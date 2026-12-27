@@ -34,8 +34,8 @@ impl ListedWorktree<'_> {
     }
 
     /// Its marks say whether a rebase is left to finish, and what deleting the worktree would cost:
-    /// its uncommitted files, the commits only its detached head has, what its upstream lacks, and
-    /// whether the base has it all.
+    /// its uncommitted and unsaved files, the commits only its detached head has, what its upstream
+    /// lacks, and whether the base has it all.
     pub fn item(self, query: &Query, matches: Vec<Range<usize>>) -> Item {
         let (project, worktree) = (self.project.id, self.worktree);
         let main = worktree.path == self.project.repository.root;
@@ -60,7 +60,7 @@ impl ListedWorktree<'_> {
             .code()
             .matches(matches)
             .detail(self.path);
-        let deletable = Deletion::of(query.projects, query.shown, &open(false)).is_some();
+        let deletable = Deletion::of(query.projects, query.shown, &open(false), query.cx).is_some();
         let delete = query.hint(&DeleteRow, "Delete").filter(|_| deletable);
         let entry = marks
             .into_iter()
@@ -85,6 +85,13 @@ impl ListedWorktree<'_> {
             TrailingText::new(format!("{} uncommitted", self.worktree.uncommitted))
                 .color(|colors| colors.diff_modified)
         });
+        let unsaved = match query.projects.only_unsaved(self.worktree, query.cx) {
+            0 => None,
+            unsaved => Some(
+                TrailingText::new(format!("{unsaved} unsaved"))
+                    .color(|colors| colors.diff_modified),
+            ),
+        };
         let only_here = match self.worktree.commits_only_here {
             0 => None,
             1 => Some("1 commit only here".to_owned()),
@@ -100,6 +107,7 @@ impl ListedWorktree<'_> {
         rebasing
             .into_iter()
             .chain(uncommitted)
+            .chain(unsaved)
             .chain(only_here)
             .chain(upstream.into_iter().flatten())
             .chain(merged)
@@ -342,7 +350,7 @@ fn add(
             new_window,
         })
     };
-    let deletable = Deletion::of(query.projects, query.shown, &action(false)).is_some();
+    let deletable = Deletion::of(query.projects, query.shown, &action(false), query.cx).is_some();
     let hints: [Option<KeyHint>; 3] = [
         query.hint(&Confirm, "Create"),
         query.hint(&ConfirmSecondary, "New window"),

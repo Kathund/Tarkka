@@ -7,12 +7,12 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::{Context as _, Result};
-use gpui::{Context, SharedString, Task};
+use anyhow::{Context as _, Result, ensure};
+use gpui::{App, Context, SharedString, Task};
 
 use processes::end_processes_in;
 
-use super::{Operation, ProjectId, Projects, operations::Says};
+use super::{Operation, ProjectId, Projects, Worktree, operations::Says};
 use crate::{GitBackend, Loss, ProjectFile, Unmerged};
 
 impl Projects {
@@ -57,11 +57,31 @@ impl Projects {
         }
     }
 
+    /// Whether deleting `worktree` discards nothing of the user's: no uncommitted files, no unsaved
+    /// edits, and no commits that no branch has.
+    pub fn nothing_at_stake(&self, worktree: &Worktree, cx: &App) -> bool {
+        worktree.uncommitted == 0
+            && worktree.commits_only_here == 0
+            && self.only_unsaved(worktree, cx) == 0
+    }
+
+    /// How many files in `worktree` have edits that aren't saved, leaving out those its
+    /// uncommitted files already count.
+    pub fn only_unsaved(&self, worktree: &Worktree, cx: &App) -> usize {
+        let unsaved = self.unsaved_files(&worktree.path, cx);
+        let changes = self.changes(&worktree.path, cx);
+        let uncommitted = unsaved.iter().filter(|document| {
+            changes.is_some_and(|it| it.file(document.read(cx).path()).is_some())
+        });
+        // The changes may be older than the count, which mustn't hide a file with edits.
+        unsaved.len() - uncommitted.count().min(worktree.uncommitted)
+    }
+
     /// Deletes `project`'s linked worktree at `folder`, running Git in its worktree at `from`,
     /// then deletes the branch it had checked out when the base has every commit of it. Its
-    /// uncommitted files go only when `loss` accepts that. The project's worktrees and branches
-    /// are read again before it's done, and the list that asked shows what went and what was
-    /// kept, so only a failure posts a notice.
+    /// uncommitted files and unsaved edits go only when `loss` accepts that. The project's
+    /// worktrees and branches are read again before it's done, and the list that asked shows what
+    /// went and what was kept, so only a failure posts a notice.
     ///
     /// The terminals and runs in it end once Git has deleted it, since Git can still refuse to.
     pub fn remove_worktree(
@@ -76,6 +96,8 @@ impl Projects {
         let mut worktrees = repository.into_iter().flat_map(|it| &it.worktrees);
         let removed = worktrees.find(|worktree| worktree.path == folder);
         let branch = removed.and_then(|worktree| worktree.head.branch().cloned());
+        // Git can't refuse for edits it doesn't know of.
+        let keeps_edits = loss == Loss::Refuse && !self.unsaved_files(&folder, cx).is_empty();
         let chosen = self.chosen_base(project);
         let (from, cached) = (from.to_path_buf(), folder.clone());
         let operation = Operation::RemoveWorktree {
@@ -85,6 +107,7 @@ impl Projects {
             operation,
             |this, failure, cx| {
                 let write = this.write(&from, failure, cx, move |git, from, trust| {
+                    ensure!(!keeps_edits, "{} has unsaved edits", folder.display());
                     git.remove_worktree(from, trust, &folder, loss)?;
                     let Some(branch) = branch else {
                         return Ok(());

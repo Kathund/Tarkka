@@ -2,7 +2,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::*;
 use crate::{
-    GridSize, Notices, RunConfig, RunKind, Runs, Terminals,
+    FileKey, GridSize, Notices, RunConfig, RunKind, Runs, Source, Terminals, Trust,
     fixtures::{self, FakeGit, FakePty, HARBOR},
 };
 
@@ -78,6 +78,60 @@ async fn uncommitted_files_keep_a_worktree_until_losing_them_is_accepted(cx: &mu
     remove(&projects, MERGED, Loss::Accept, cx).await.unwrap();
     assert!(!worktrees(&projects, cx).contains(&PathBuf::from(MERGED)));
     assert!(!branches(&projects, cx).contains(&"fix/tooltip-clip".into()));
+}
+
+/// Types in the file at `path` in the sample worktree at `worktree`, and saves nothing.
+async fn type_in(projects: &Entity<Projects>, worktree: &str, path: &str, cx: &mut TestAppContext) {
+    let key = FileKey {
+        source: Source::Uncommitted,
+        path: path.into(),
+    };
+    let opening = projects.update(cx, |projects, cx| {
+        projects.open_document(worktree.into(), key, cx)
+    });
+    let opened = opening.await;
+    let document = opened.document().expect("it's text");
+    document.update(cx, |document, cx| document.edit(0..0, "typed", cx));
+}
+
+fn only_unsaved(projects: &Entity<Projects>, folder: &str, cx: &mut TestAppContext) -> usize {
+    projects.read_with(cx, |projects, cx| {
+        let repository = &projects.project(HARBOR).unwrap().repository;
+        let mut worktrees = repository.worktrees.iter();
+        let worktree = worktrees.find(|it| it.path == Path::new(folder)).unwrap();
+        projects.only_unsaved(worktree, cx)
+    })
+}
+
+#[gpui::test]
+async fn a_file_both_uncommitted_and_unsaved_counts_once(cx: &mut TestAppContext) {
+    let projects = harbor(FakeGit::with_leftovers(), cx);
+    let read = projects.update(cx, |projects, cx| projects.read_changes(SEARCH.into(), cx));
+    read.await.unwrap();
+    type_in(&projects, SEARCH, "notes.md", cx).await;
+    assert_eq!(only_unsaved(&projects, SEARCH, cx), 0);
+
+    type_in(&projects, SEARCH, "README.md", cx).await;
+    assert_eq!(only_unsaved(&projects, SEARCH, cx), 1);
+}
+
+/// Such as when they were committed in a terminal, with the changes last read before that.
+#[gpui::test]
+async fn unsaved_edits_count_when_the_changes_read_are_out_of_date(cx: &mut TestAppContext) {
+    let git = Arc::new(FakeGit::default());
+    let file = create_file(&git, MERGED);
+    let projects = cx.new(|_| fixtures::trusting(git.clone()));
+    let read = projects.update(cx, |projects, cx| projects.read_changes(MERGED.into(), cx));
+    read.await.unwrap();
+    type_in(&projects, MERGED, "notes.md", cx).await;
+
+    let merged = Path::new(MERGED);
+    git.set_staged(merged, Trust::Trusted, &[file], true)
+        .unwrap();
+    git.commit(merged, Trust::Trusted, "Add notes").unwrap();
+    projects.update(cx, |projects, cx| projects.read_worktrees(HARBOR, cx));
+    cx.run_until_parked();
+    assert_eq!(only_unsaved(&projects, MERGED, cx), 1);
 }
 
 #[gpui::test]

@@ -359,6 +359,7 @@ impl PaletteEntry {
             .children(self.trailing.into_iter().map(|text| {
                 let color = text.color.map_or(faint, |color| color(colors));
                 div()
+                    .debug_selector(|| format!("palette-mark:{}", text.text))
                     .flex()
                     .flex_none()
                     .items_center()

@@ -3,7 +3,7 @@ use std::{path::Path, time::Duration};
 use gpui::TestAppContext;
 use model::{
     GitBackend as _,
-    fixtures::{self, FakeGit, HARBOR},
+    fixtures::{self, FakeGit, HARBOR, RefusedWrite},
 };
 
 use crate::driver::{App, Key, Window};
@@ -329,4 +329,56 @@ fn a_window_on_a_worktree_that_is_deleted_moves_to_the_main_one(cx: &mut TestApp
     }
     assert!(window.shows(ROOT_CRUMB));
     assert!(window.shows("toast:Worktree deleted"));
+}
+
+/// Harbor's window on what agents left behind, under `save`, the user's setting for saving.
+fn harbor_saving(save: &str, cx: &mut TestAppContext) -> (App, Window) {
+    let mut app = App::on_git(FakeGit::with_leftovers(), cx);
+    app.user_settings(&format!("editor.save = \"{save}\"\n"));
+    let window = app.open(HARBOR);
+    (app, window)
+}
+
+fn switch_to(window: &mut Window, worktree: &str) {
+    list_worktrees(window);
+    window.type_text(worktree);
+    window.press(Key::Confirm);
+}
+
+/// Shows [`MERGED`] and types in its README.
+fn type_in_merged(window: &mut Window) {
+    switch_to(window, "tooltip-clip");
+    window.open_in_editor("README.md");
+    window.click("content");
+    window.type_text("TYPED");
+}
+
+#[gpui::test]
+fn a_worktree_with_unsaved_edits_is_marked_and_goes_once_asked(cx: &mut TestAppContext) {
+    // Auto saves on the way out, so only a save that fails leaves the edits behind.
+    for (save, refused) in [("manual", None), ("auto", Some(RefusedWrite::Save))] {
+        let (mut app, mut window) = harbor_saving(save, cx);
+        type_in_merged(&mut window);
+        app.outside_tarkka(|git| git.refuse_writes(refused));
+        switch_to(&mut window, "ui-scaling");
+        list_worktrees(&mut window);
+        click_trash(&mut window, 2);
+        assert!(window.shows("palette-mark:1 unsaved"), "{save}");
+        window.click("confirm:Delete?");
+        assert!(!has(&app, MERGED, "").0, "{save}");
+    }
+}
+
+#[gpui::test]
+fn edits_typed_after_the_question_arent_lost_to_its_answer(cx: &mut TestAppContext) {
+    let (mut app, mut window) = harbor_saving("manual", cx);
+    let mut other = app.open(HARBOR);
+    switch_to(&mut other, "tooltip-clip");
+    list_worktrees(&mut window);
+    click_trash(&mut window, 2);
+
+    type_in_merged(&mut other);
+    window.click("confirm:Delete?");
+    assert!(has(&app, MERGED, "").0);
+    assert!(window.shows("toast:Couldn't delete worktree"));
 }

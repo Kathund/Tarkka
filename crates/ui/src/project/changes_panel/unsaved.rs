@@ -3,7 +3,6 @@
 
 use std::path::PathBuf;
 
-use components::WarningDialog;
 use gpui::{AnyElement, App, Context, Window};
 use model::{Document, Staging};
 
@@ -50,20 +49,14 @@ impl Taking {
         }
     }
 
-    /// What happens to the edits. `their` says whose they are, "Its" or "Their".
-    fn text(self, their: &str) -> String {
+    /// The answer that goes ahead without the edits. A stash has none: it would take the files
+    /// away, and the edits left in the editor couldn't be saved until it's popped.
+    fn anyway(self) -> Option<&'static str> {
         match self {
-            // Without an answer that leaves them out: the stash would take the file they're in
-            // from under them, and they couldn't be saved until it's popped.
-            Taking::Stash => format!(
-                "{their} latest edits aren't saved, so the stash would leave them out. Saving \
-                 first puts them in it with your other changes."
-            ),
-            _ => format!(
-                "{their} latest edits aren't saved or staged. Leave out {}s without them and \
-                 keeps them in the editor.",
-                self.verb()
-            ),
+            Taking::Commit | Taking::Merge { .. } => Some("Commit anyway"),
+            Taking::Amend => Some("Amend anyway"),
+            Taking::Rebase => Some("Continue anyway"),
+            Taking::Stash => None,
         }
     }
 }
@@ -141,23 +134,18 @@ impl ChangesPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (&taking, opened) = self.unsaved.shown()?;
-        let files = UnsavedFiles::new(&self.left_out(taking, cx))?;
-        let dialog = WarningDialog::new(
-            "unsaved-edits",
-            files.title(taking.doing()),
-            files.subject.clone(),
-            taking.text(files.their),
-            format!("{} and {}", files.save, taking.verb()),
-        )
-        .cancel_keys(shortcut(&ClosePopover, cx))
-        .on_cancel(popover::dismiss::<Taking, _>(cx))
-        .on_confirm(view_callback(cx, |this: &mut Self, window, cx| {
-            this.answer(true, window, cx)
-        }));
-        let dialog = match taking {
-            Taking::Stash => dialog,
-            _ => dialog.on_other(
-                "Leave out",
+        let files = UnsavedFiles::new(self.left_out(taking, cx))?;
+        let dialog = files
+            .ask_to_save("unsaved-edits", taking.doing(), Some(taking.verb()))
+            .cancel_keys(shortcut(&ClosePopover, cx))
+            .on_cancel(popover::dismiss::<Taking, _>(cx))
+            .on_confirm(view_callback(cx, |this: &mut Self, window, cx| {
+                this.answer(true, window, cx)
+            }));
+        let dialog = match taking.anyway() {
+            None => dialog,
+            Some(anyway) => dialog.on_other(
+                anyway,
                 view_callback(cx, |this: &mut Self, window, cx| {
                     this.answer(false, window, cx)
                 }),

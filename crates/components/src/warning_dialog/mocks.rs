@@ -2,10 +2,10 @@ use gpui::prelude::*;
 
 use super::{DialogFiles, WarningDialog};
 
-fn files(place: &'static str, files: &[(&'static str, &'static str)]) -> DialogFiles {
+fn files(place: Option<&'static str>, files: &[(&'static str, &'static str)]) -> DialogFiles {
     let files = files.iter();
     DialogFiles {
-        place: Some(place.into()),
+        place: place.map(Into::into),
         files: files
             .map(|&(name, folder)| (name.into(), folder.into()))
             .collect(),
@@ -42,8 +42,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                                 "discard",
                                 "Save row.rs before closing?",
                                 "crates/components/src/row.rs",
-                                "Its edits aren't saved. Don't save throws them away and leaves \
-                                 the file as it is on disk.",
+                                "",
                                 "Save",
                             )
                             .cancel_keys(Some("Esc".into()))
@@ -55,13 +54,19 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             WarningDialog::new(
                                 "other",
                                 "Save 2 files before committing?",
-                                "row.rs, scope.rs",
-                                "Their latest edits aren't saved or staged. Leave out commits \
-                                 without them and keeps them in the editor.",
-                                "Save both and commit",
+                                "",
+                                "",
+                                "Save and commit",
                             )
+                            .files(vec![files(
+                                None,
+                                &[
+                                    ("row.rs", "crates/components/src"),
+                                    ("scope.rs", "crates/components/src"),
+                                ],
+                            )])
                             .cancel_keys(Some("Esc".into()))
-                            .on_other("Leave out", |_, _| {})
+                            .on_other("Commit anyway", |_, _| {})
                             .into_any_element(),
                         ),
                         (
@@ -73,11 +78,11 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             .into_any_element(),
                         ),
                         (
-                            "About several files",
+                            "About files in several places",
                             WarningDialog::new("files", "Save 3 files before quitting?", "", "", "Save all 3")
                                 .files(vec![
-                                    files("tarkka", &[("row.rs", "crates/components/src"), ("scope.rs", "crates/components/src")]),
-                                    files("harbor", &[("layout.rs", "src/gui")]),
+                                    files(Some("tarkka"), &[("row.rs", "crates/components/src"), ("scope.rs", "crates/components/src")]),
+                                    files(Some("harbor"), &[("layout.rs", "src/gui")]),
                                 ])
                                 .cancel_keys(Some("Esc".into()))
                                 .on_discard("Don't save", |_, _| {})
@@ -87,6 +92,6 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(1120., 920.),
+        .size(1120., 950.),
     ]
 }

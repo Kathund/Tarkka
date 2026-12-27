@@ -71,7 +71,7 @@ fn save_and_commit_takes_every_staged_files_edits(cx: &mut TestAppContext) {
         let (app, mut window) = typed_in("manual", &[ROW, SCOPE], cx);
         commit(&mut window);
         assert!(!committed(&app), "it committed before asking");
-        window.click("button:Save both and commit");
+        window.click("button:Save and commit");
         assert!(committed(&app));
         for path in [ROW, SCOPE] {
             assert!(took(&app, TARKKA_ROOT, path), "{path} was left out");
@@ -81,10 +81,10 @@ fn save_and_commit_takes_every_staged_files_edits(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn leave_out_commits_whats_staged_and_keeps_the_edits_unsaved(cx: &mut TestAppContext) {
+fn commit_anyway_takes_whats_staged_and_keeps_the_edits_unsaved(cx: &mut TestAppContext) {
     let (app, mut window) = typed_in("manual", &[ROW], cx);
     window.press(Key::Commit);
-    window.click("button:Leave out");
+    window.click("button:Commit anyway");
     assert!(committed(&app));
     assert!(!took(&app, TARKKA_ROOT, ROW));
     assert!(!typed_on_disk(&app, ROW));
@@ -113,7 +113,7 @@ fn a_save_that_fails_commits_nothing_and_leaves_what_saved_staged(cx: &mut TestA
     let (mut app, mut window) = typed_in("manual", &[ROW, SCOPE], cx);
     change_outside(&mut app, SCOPE);
     window.press(Key::Commit);
-    window.click("button:Save both and commit");
+    window.click("button:Save and commit");
     assert!(!committed(&app));
     assert!(window.shows("commit-message:Commit the edits"));
     assert_eq!(app.file(TARKKA_ROOT, SCOPE), "elsewhere");
@@ -177,7 +177,7 @@ const FAILED_SAVES: [fn(&mut App); 2] = [
     |app| app.outside_tarkka(|git| git.refuse_writes(Some(RefusedWrite::Save))),
 ];
 
-/// Auto has no Leave out, so a file it can't save mustn't hold up every commit.
+/// Auto has no Commit anyway, so a file it can't save mustn't hold up every commit.
 #[gpui::test]
 fn under_auto_saving_a_file_that_cant_be_saved_stops_only_the_first_commit(
     cx: &mut TestAppContext,
@@ -257,8 +257,8 @@ fn save_and_stash_takes_every_files_edits(cx: &mut TestAppContext) {
         let (mut app, mut window) = typed_in("manual", &typed, cx);
         stash(&mut window);
         assert!(app.changes(TARKKA_ROOT).stashes.is_empty());
-        assert!(!window.shows("button:Leave out"));
-        window.click("button:Save all 3 and stash");
+        assert!(!window.shows("button:Stash anyway"));
+        window.click("button:Save and stash");
         let changes = app.changes(TARKKA_ROOT);
         assert!(changes.uncommitted.is_empty());
 

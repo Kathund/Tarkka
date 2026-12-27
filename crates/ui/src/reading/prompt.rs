@@ -1,16 +1,16 @@
 //! What an agent is asked when comments are copied for one: what to do, then each comment under
 //! its file, its lines and their code.
 
-use model::ReviewComment;
+use model::{ReviewComment, ReviewPlace};
 
 use super::Subject;
 
 /// A comment and the code it's on.
 pub(super) struct Asked<'a> {
     pub path: String,
-    /// Which lines, such as "53-55", or `None` when they're gone.
+    /// Which lines, such as "53-55", or `None` when they're gone or it's on the whole file.
     pub lines: Option<String>,
-    pub outdated: bool,
+    pub place: &'a ReviewPlace,
     pub diff: String,
     pub comments: &'a [ReviewComment],
 }
@@ -24,10 +24,11 @@ pub(super) fn prompt(subject: &Subject, others: bool, asked: &[Asked]) -> String
         subject.in_prompt()
     );
     let comments = asked.iter().map(|asked| {
-        let place = match (&asked.lines, asked.outdated) {
-            (_, true) => " (this code has changed since)".to_string(),
-            (Some(lines), false) => format!(":{lines}"),
-            (None, false) => " (removed lines)".to_string(),
+        let place = match (asked.place, &asked.lines) {
+            (ReviewPlace::Outdated(_), _) => " (this code has changed since)".to_string(),
+            (ReviewPlace::File, _) => " (the whole file)".to_string(),
+            (ReviewPlace::Lines { .. }, Some(lines)) => format!(":{lines}"),
+            (ReviewPlace::Lines { .. }, None) => " (removed lines)".to_string(),
         };
         let said = asked.comments.iter().map(|comment| match others {
             true => format!("{}: {}", comment.author, comment.text),

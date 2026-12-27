@@ -75,6 +75,7 @@ impl ReadingView {
         let style = code_style(window, cx);
         let rows: Vec<AnyElement> = match &comment.thread.place {
             ReviewPlace::Outdated(diff) => diff.lines().map(outdated_line).collect(),
+            ReviewPlace::File => Vec::new(),
             ReviewPlace::Lines { .. } => {
                 let document = comment
                     .file

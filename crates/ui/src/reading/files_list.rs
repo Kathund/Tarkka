@@ -229,13 +229,12 @@ impl ReadingView {
         });
         // Seen from the code too, where the checks and the conversation aren't.
         let ends_with = self.overview.as_ref().map(|overview| {
-            let said = overview.conversation.entries.len();
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .children(overview.status.failed().then(|| failed_mark(cx)))
-                .children(comment_count(said, cx))
+                .children(comment_count(overview.conversation.said, cx))
         });
         let row = ListRow::new("overview", "Overview")
             .leading(icon)

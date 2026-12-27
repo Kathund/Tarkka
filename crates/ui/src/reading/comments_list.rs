@@ -7,7 +7,7 @@ mod sending;
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui::{Bounds, Context, Pixels, SharedString, Task, Window};
+use gpui::{Bounds, Context, Pixels, Task, Window};
 
 use super::{
     GoToLines, ReadingView, ToggleIncluded,
@@ -38,8 +38,6 @@ pub(super) struct Home {
 pub(super) struct CommentsList {
     pub home: Option<Home>,
     lists: Status,
-    /// Shows only the threads this person is in.
-    person: Option<SharedString>,
     chosen: Option<CommentId>,
     resolved_open: bool,
     prompt_open: bool,
@@ -96,16 +94,7 @@ impl ReadingView {
             .comments
             .resolved()
             .filter(|_| self.comment_list.resolved_open);
-        let listed = self.comments.unresolved().chain(resolved);
-        listed
-            .filter(|comment| self.is_by_person(comment))
-            .collect()
-    }
-
-    /// True for every comment unless only one person's threads show.
-    fn is_by_person(&self, comment: &Comment) -> bool {
-        let person = self.comment_list.person.as_ref();
-        person.is_none_or(|person| comment.is_by(person))
+        self.comments.unresolved().chain(resolved).collect()
     }
 
     fn listed_ids(&self) -> Vec<CommentId> {
@@ -119,8 +108,7 @@ impl ReadingView {
             return unsent.filter(|comment| comment.included).collect();
         }
         let sent = self.comments.unresolved().chain(self.comments.resolved());
-        sent.filter(|comment| comment.included && self.is_by_person(comment))
-            .collect()
+        sent.filter(|comment| comment.included).collect()
     }
 
     /// Counts the comments waiting to be sent or resolved.
@@ -165,23 +153,12 @@ impl ReadingView {
         cx.notify();
     }
 
-    /// Opens on the threads `person` is in, as from their name in a list of reviews.
-    pub(crate) fn open_comments_by(
-        &mut self,
-        person: impl Into<SharedString>,
-        cx: &mut Context<Self>,
-    ) {
-        self.comment_list.person = Some(person.into());
-        self.open_comments(Status::OnForge, cx);
-    }
-
     /// `back` goes to where the page was before the list opened.
     pub(super) fn close_comments(&mut self, back: bool, window: &Window, cx: &mut Context<Self>) {
         let Some(home) = self.comment_list.home.take() else {
             return;
         };
         let moved = self.comment_list.chosen.take().is_some();
-        self.comment_list.person = None;
         if back && moved {
             self.pick = home.pick;
             self.picked_by = home.picked_by;
@@ -253,7 +230,15 @@ impl ReadingView {
         list.chosen = id;
         list.prompt_open = false;
         list.reveal = id.is_some();
-        let comment = id.and_then(|id| self.comments.get(id));
+        if let Some(id) = id {
+            self.go_to_comment(id, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Brings its lines into view, or its file for one on all of it.
+    pub(super) fn go_to_comment(&mut self, id: CommentId, window: &Window, cx: &mut Context<Self>) {
+        let comment = self.comments.get(id);
         let place = comment.and_then(|comment| comment.file.zip(comment.lines()));
         if let Some((file, (from, to))) = place
             && self.is_measured(window, cx)
@@ -270,7 +255,7 @@ impl ReadingView {
                 self.glide(landing, window, cx);
             }
         }
-        let on_file = id.and_then(|id| self.comments.get(id));
+        let on_file = self.comments.get(id);
         let file = on_file.filter(|comment| comment.is_on_file());
         if let Some(file) = file.and_then(|comment| comment.file)
             && self.is_measured(window, cx)

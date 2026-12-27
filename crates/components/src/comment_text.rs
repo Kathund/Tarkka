@@ -73,6 +73,10 @@ impl Said {
         self
     }
 
+    pub(crate) fn author(&self) -> SharedString {
+        self.author.clone()
+    }
+
     /// The parts someone opened or closed.
     pub fn turned(mut self, turned: BTreeSet<Part>) -> Self {
         self.turned = turned;

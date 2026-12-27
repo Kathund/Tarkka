@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Window, div, prelude::*};
+use gpui::{AnyElement, App, Pixels, Window, div, prelude::*};
 use markdown::Document;
 use theme::{ActiveTheme, Dp, dp};
 
-use super::{Thread, ThreadCard};
-use crate::{Button, ButtonStyle, Gallery, IconName, ReviewMark, Said};
+use super::{ResolvedRow, Thread, ThreadCard, ThreadFold, ThreadRow};
+use crate::{Button, ButtonStyle, DiffRow, Gallery, LineKind, ReviewMark, Said, ScrollBox};
 
 /// Comments by the people named, as they wrote them.
 pub(crate) fn said(comments: &[(&'static str, &str)]) -> Vec<Said> {
@@ -55,6 +55,30 @@ fn reviewed(thread: Thread, mark: ReviewMark, cx: &App) -> Thread {
     thread.mark(mark.icon(&cx.theme().colors), mark.deed())
 }
 
+fn rows(width: Pixels, cx: &App) -> [AnyElement; 5] {
+    let row = |id, place, said| ThreadRow::new(id, place, said, width);
+    let code = DiffRow::new(
+        LineKind::Added,
+        Some(88),
+        "day.sort_by_key(|it| it.leaves);",
+    );
+    let code = div().font_family(cx.theme().fonts.code.clone()).child(code);
+    let go = Button::new("go", "Go to line").style(ButtonStyle::Quiet);
+    [
+        row("shut", "hold.rs:10", aged(&TALK)).into_any_element(),
+        row("opened", "timetable.rs:88", aged(&TALK))
+            .open(true)
+            .code(ScrollBox::new("code", code))
+            .end(go.small())
+            .into_any_element(),
+        row("long", "hold_event.rs", aged(&TALK[..1])).into_any_element(),
+        ResolvedRow::new("resolved", 1, true, |_, _| {}).into_any_element(),
+        row("done", "keeper.rs, old code", aged(&TALK[1..]))
+            .resolved(true)
+            .into_any_element(),
+    ]
+}
+
 const TALK: [(&str, &str); 3] = [
     (
         "mira",
@@ -98,17 +122,15 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             }),
                         ),
                         (
-                            "A review, with a button under it",
+                            "A review over its comments on the code",
                             sample(
                                 "asked",
                                 aged(&[("jonas", "The timing is right.")]),
                                 |thread, cx| {
-                                    let comments = Button::new("comments", "5 line comments")
-                                        .icon(IconName::MessageSquare)
-                                        .style(ButtonStyle::Quiet)
-                                        .small();
-                                    let thread = thread.open(true).under(comments);
-                                    card(reviewed(thread, ReviewMark::ChangesRequested, cx), cx)
+                                    let rows = rows(thread.width, cx);
+                                    let thread = thread.open(true);
+                                    let thread = reviewed(thread, ReviewMark::ChangesRequested, cx);
+                                    ThreadCard::new(thread).rows(rows).into_any_element()
                                 },
                             ),
                         ),
@@ -133,8 +155,28 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                         ),
                     ],
                 )
+                .section(
+                    "Behind a line",
+                    [
+                        (
+                            "Folded",
+                            sample("folded", aged(&TALK), |mut thread, _| {
+                                let last = thread.said.pop();
+                                ThreadFold::new("folded", "3 other comments", last, |_, _| {})
+                                    .into_any_element()
+                            }),
+                        ),
+                        (
+                            "Opened",
+                            sample("unfolded", Vec::new(), |_, _| {
+                                ThreadFold::new("unfolded", "3 other comments", None, |_, _| {})
+                                    .into_any_element()
+                            }),
+                        ),
+                    ],
+                )
                 .into_any_element()
         })
-        .size(860., 1040.),
+        .size(860., 1600.),
     ]
 }

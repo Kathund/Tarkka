@@ -98,7 +98,9 @@ fn headless_renderer() -> Result<Option<Box<dyn PlatformHeadlessRenderer>>> {
 /// gpui_platform has no Windows headless renderer, so Windows uses the wgpu one Linux uses.
 #[cfg(target_os = "windows")]
 fn headless_renderer() -> Result<Option<Box<dyn PlatformHeadlessRenderer>>> {
-    Ok(Some(Box::new(gpui_wgpu::WgpuHeadlessRenderer::new()?)))
+    Ok(Some(Box::new(
+        gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?,
+    )))
 }
 
 #[cfg(test)]

@@ -10,16 +10,16 @@ mod saving;
 mod syntax;
 mod vertical;
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, TestAppContext, VisualTestContext, size};
 use model::{
     FileKey, Source,
     fixtures::{self, CONFLICTED_SAMPLE, FakeGit, FakeLanguageServers, HARBOR_ROOT, TARKKA_ROOT},
 };
 
 use super::*;
-use crate::test_support::secondary;
+use crate::test_support::{px, run_frames, secondary};
 
 const PATH: &str = "crates/theme/src/colors.rs";
 
@@ -95,6 +95,33 @@ async fn a_document_shown_again_at_its_place_has_its_cursor_and_scroll_back(
     });
     cx.run_until_parked();
     assert_eq!(editor.read_with(cx, |editor, _| editor.place()), place);
+}
+
+#[gpui::test]
+async fn a_file_opens_on_its_first_change_and_as_much_above_it_as_fits(cx: &mut TestAppContext) {
+    let path = "crates/ui/src/root.rs";
+    let (editor, _, cx) = editor_on(Source::Uncommitted, path, cx).await;
+    editor.update_in(cx, |editor, _, cx| editor.set_mode(Mode::Plain, cx));
+    let document = editor.read_with(cx, |editor, _| editor.document.clone());
+    let mut open_in = |height: Pixels| {
+        cx.simulate_resize(size(px(1200.), height));
+        editor.update_in(cx, |editor, _, cx| {
+            editor.set_document(None, cx);
+            editor.set_document(document.clone(), cx);
+        });
+        run_frames(cx, Duration::from_millis(20));
+        editor.read_with(cx, |editor, cx| {
+            let change = editor.cursor_row(cx).unwrap();
+            let view = editor.list.viewport_bounds();
+            let shown = editor.list.bounds_for_item(change).is_some_and(|change| {
+                change.top() >= view.top() && change.bottom() <= view.bottom()
+            });
+            assert!(shown, "row {change} in {height}");
+            editor.list.logical_scroll_top().item_ix
+        })
+    };
+    assert_eq!(open_in(px(1200.)), 0);
+    assert!(open_in(px(300.)) > 0);
 }
 
 fn retype(text: &str, cx: &mut VisualTestContext) {

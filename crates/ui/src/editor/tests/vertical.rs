@@ -35,10 +35,6 @@ fn forgets_the_goal(
 }
 
 #[gpui::test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test clicks at window pixels"
-)]
 async fn clicks_undo_and_select_all_forget_the_goal(cx: &mut TestAppContext) {
     let (editor, _, cx) = editor(cx).await;
     cx.simulate_input("x");

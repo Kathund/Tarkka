@@ -211,6 +211,7 @@ impl App {
         let projects = self.projects.clone();
         self.cx
             .update(|cx| ui::open_demo_window(projects, Some(mock), Some(size), cx))?;
+        self.cx.run_until_parked();
         let window = self
             .cx
             .windows()

@@ -39,13 +39,13 @@ pub use saves::UnsavedWorktree;
 pub use settings::ProjectId;
 pub use shared::PROJECT_THEMES;
 pub use trust::{Trust, TrustedRepositories};
-pub use unsent_comments::{CommentedCode, UnsentComment};
+pub use unsent_comments::{CommentedCode, CommentsOn, UnsentComment};
 pub use writes::skipped_conflicted;
 
 use crate::{
-    Backend, Changes, Claims, Failure, FileChange, FileKey, ForgeRepository, GitBackend, Load,
-    Origin, PackageFile, Popped, RecentProject, Repository, RunConfig, Source, TomlFile, Unmerged,
-    Version, WorktreeFiles, clock, generation::Generation, queue::Queue,
+    Backend, Changes, Claims, Failure, FileChange, FileKey, GitBackend, Load, Origin, PackageFile,
+    Popped, RecentProject, Repository, RunConfig, Source, TomlFile, Unmerged, Version,
+    WorktreeFiles, clock, generation::Generation, queue::Queue,
 };
 
 /// A repository Tarkka has opened.
@@ -277,8 +277,7 @@ pub struct Projects {
     git_claims: Claims<(PathBuf, GitWork)>,
     /// The projects remembered for the next launch, once [`Self::launch`] gives a backend.
     recent: Option<recent::Recent>,
-    /// By the pull request they're on.
-    unsent: HashMap<(ForgeRepository, usize), Vec<UnsentComment>>,
+    unsent: HashMap<CommentsOn, Vec<UnsentComment>>,
 }
 
 impl WorktreeState {

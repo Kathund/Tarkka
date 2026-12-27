@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use model::{
-    Comparison, ForgeRepository, FullPullRequest, Projects, PullRequest, PullRequestCommits,
-    ReviewThread, UnsentComment,
+    CommentsOn, Comparison, ForgeRepository, FullPullRequest, Projects, PullRequest,
+    PullRequestCommits, ReviewThread,
 };
 
 use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
@@ -16,14 +16,12 @@ type Ask = Box<dyn Fn(&mut App) -> Task<Result<FullPullRequest>>>;
 
 pub(super) struct Reader {
     ask: Ask,
-    pub repository: ForgeRepository,
+    repository: ForgeRepository,
     /// A worktree of the repository it's open in.
     worktree: PathBuf,
     commits: PullRequestCommits,
     /// These go on the page once its files are there.
     awaited: Vec<ReviewThread>,
-    /// Your own from when it was open before, until its files are there.
-    pub unsent: Vec<UnsentComment>,
     _reading: Task<()>,
 }
 
@@ -51,20 +49,20 @@ impl ReadingView {
             title: pull.title.to_string(),
             source: None,
         };
-        let mut view = Self::still_reading(subject, projects, cx);
+        let on = CommentsOn::PullRequest {
+            repository: repository.clone(),
+            number: pull.number,
+        };
+        let mut view = Self::still_reading(subject, projects, cx).keeps_unsent(on, cx);
         // One that's a pull request goes on to its page.
         let issues = format!("https://{}/{}/issues/", repository.host, repository.path);
         view.comments.issues = Some(issues);
-        let unsent = view.projects.update(cx, |projects, _| {
-            projects.take_unsent(&repository, pull.number)
-        });
         view.reader = Some(Reader {
             ask: Box::new(ask),
             commits: PullRequestCommits::new(&repository, &pull),
             repository,
             worktree,
             awaited: Vec::new(),
-            unsent,
             _reading: Task::ready(()),
         });
         view.overview = Some(Overview::opening(pull, cx));
@@ -80,7 +78,6 @@ impl ReadingView {
             _ => {}
         })
         .detach();
-        cx.on_release(Self::keep_unsent).detach();
         view.read_itself(cx);
         view
     }

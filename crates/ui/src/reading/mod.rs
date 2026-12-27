@@ -67,6 +67,7 @@ use self::{
     picking::{Drag, Pick, PickedBy},
     pull_request::Reader,
     retry::Retry,
+    unsent::Keeping,
     writing::Writing,
 };
 pub(crate) use self::{page_file::ReadFile, subject::Subject};
@@ -170,6 +171,8 @@ pub(crate) struct ReadingView {
     subject: Subject,
     /// Set for a pull request that reads itself.
     reader: Option<Reader>,
+    /// `None` when its comments go with it.
+    keeping: Option<Keeping>,
     /// Over the files of a pull request.
     overview: Option<Overview>,
     projects: Entity<Projects>,
@@ -250,6 +253,7 @@ impl ReadingView {
         let mut view = Self {
             subject,
             reader: None,
+            keeping: None,
             overview: None,
             projects,
             loading: Loading::Done {

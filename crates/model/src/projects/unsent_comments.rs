@@ -1,7 +1,20 @@
-//! Comments on pull requests that weren't sent, kept until the app quits while no page shows them.
+//! Comments that weren't sent, kept until the app quits while no page shows them.
+
+use std::path::PathBuf;
 
 use super::Projects;
-use crate::{DiffLine, ForgeRepository, ReviewThread, Rope};
+use crate::{DiffLine, ForgeRepository, ReviewThread, Rope, Source};
+
+/// What a page of comments is on.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CommentsOn {
+    PullRequest {
+        repository: ForgeRepository,
+        number: usize,
+    },
+    /// Uncommitted changes or a commit.
+    Changes { worktree: PathBuf, source: Source },
+}
 
 #[derive(Clone, Debug)]
 pub struct UnsentComment {
@@ -26,21 +39,14 @@ impl Projects {
     /// Adds to the ones that are kept already, which another window can have left.
     pub fn keep_unsent(
         &mut self,
-        repository: &ForgeRepository,
-        number: usize,
+        on: CommentsOn,
         comments: impl IntoIterator<Item = UnsentComment>,
     ) {
-        let pull = (repository.clone(), number);
-        self.unsent.entry(pull).or_default().extend(comments);
+        self.unsent.entry(on).or_default().extend(comments);
     }
 
     /// They're the caller's to keep from then on, so two windows never hold the same one.
-    pub fn take_unsent(
-        &mut self,
-        repository: &ForgeRepository,
-        number: usize,
-    ) -> Vec<UnsentComment> {
-        let pull = (repository.clone(), number);
-        self.unsent.remove(&pull).unwrap_or_default()
+    pub fn take_unsent(&mut self, on: &CommentsOn) -> Vec<UnsentComment> {
+        self.unsent.remove(on).unwrap_or_default()
     }
 }

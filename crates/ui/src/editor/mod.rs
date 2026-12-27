@@ -54,6 +54,8 @@ pub(crate) use diff_line::{LineStyle, line_rows, request_colors};
 pub(crate) use display_line::local_range;
 pub(crate) use keys::bind_keys;
 use line::Layouts;
+#[cfg(feature = "mocks")]
+pub(crate) use pane_render::ACCEPTS_ONE;
 pub(crate) use pane_render::{declare_settings as declare_conflict_settings, side_buttons};
 use pane_view::PaneView;
 pub use rows::Mode;

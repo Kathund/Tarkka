@@ -121,8 +121,10 @@ impl Mock {
     pub fn render_in(&self, cell: &matrix::Cell) -> gpui::Result<Option<image::RgbaImage>> {
         let window_size = size(px(cell.size.width as f32), px(cell.size.height as f32));
         headless::render_headless(window_size, |window, cx| {
+            let frame = self.frame(window, cx);
+            // Last, since a mock that loads settings replaces the ones set before it.
             theme::set_size(cell.density, cell.zoom, cx);
-            self.frame(window, cx)
+            frame
         })
     }
 

@@ -7,7 +7,7 @@ use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Task, Window};
 use mock::Mock;
 use model::{
-    CheckState, CommentsOn, ForgeProblem, FullPullRequest, ReviewThread, Verdict,
+    CheckState, CommentsOn, ForgeProblem, FullPullRequest, Projects, ReviewThread, Verdict,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -75,6 +75,17 @@ impl ReadingView {
     pub(crate) fn open_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let then: Then = |view, window, cx| view.show_keys(&ShowKeys, window, cx);
         once_laid_out(cx.entity(), then, window);
+    }
+
+    /// On the file that has a comment on all of it.
+    pub(crate) fn show_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let then: Then = |view, window, cx| view.go_to_file(3, window, cx);
+        once_laid_out(cx.entity(), then, window);
+    }
+
+    /// Only does something where the list is folded away.
+    pub(crate) fn open_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        once_laid_out(cx.entity(), Self::toggle_list, window);
     }
 
     pub(crate) fn show_dropped(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -261,21 +272,29 @@ fn asked(
     cx: &mut App,
 ) -> AnyView {
     let git = Arc::new(git);
-    let (full, repository) = reading::everyday_pull_request(&git, cx);
     let projects = cx.new(|_| {
-        let mut projects = fixtures::trusting(git);
+        let mut projects = fixtures::trusting(git.clone());
         projects.as_of = Some(fixtures::as_of());
         projects
     });
+    let build = |cx: &mut Context<_>| everyday_from(&git, answer, projects, cx);
+    show(build, then, window, cx)
+}
+
+/// `git` has to be what `projects` reads through.
+pub(crate) fn everyday_from(
+    git: &FakeGit,
+    answer: impl Fn(FullPullRequest, &mut App) -> Task<Result<FullPullRequest>> + 'static,
+    projects: Entity<Projects>,
+    cx: &mut Context<ReadingView>,
+) -> ReadingView {
+    let (full, repository) = reading::everyday_pull_request(git, cx);
     let worktree = fixtures::TARKKA_ROOT.into();
     let pull = full.pull.clone();
     let ask = move |cx: &mut App| answer(full.clone(), cx);
-    let build = |cx: &mut Context<_>| {
-        let mut view = ReadingView::pull_request(pull, ask, repository, worktree, projects, cx);
-        view.came_from("All open".into(), cx);
-        view
-    };
-    show(build, then, window, cx)
+    let mut view = ReadingView::pull_request(pull, ask, repository, worktree, projects, cx);
+    view.came_from("All open".into(), cx);
+    view
 }
 
 /// Its forge hasn't answered yet, and it's slow enough for a spinner.

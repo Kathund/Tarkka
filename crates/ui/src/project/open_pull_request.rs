@@ -37,6 +37,19 @@ impl ProjectView {
         let (worktree, projects) = (self.worktree.path.clone(), self.worktree.projects.clone());
         let view =
             cx.new(|cx| ReadingView::pull_request(pull, ask, repository, worktree, projects, cx));
+        self.show_pull_request(view, window, cx);
+    }
+
+    /// In place of the list, which has to be made by now.
+    pub(super) fn show_pull_request(
+        &mut self,
+        view: Entity<ReadingView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shown) = &mut self.pull_requests else {
+            return;
+        };
         let left = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
             if let ReadingEvent::Left = event {
                 this.close_pull_request(cx);

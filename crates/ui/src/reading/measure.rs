@@ -78,8 +78,9 @@ fn is_plain(byte: u8) -> bool {
 /// Under this much of the page, words around it give way to its names and code, as in the smallest
 /// window with a panel open.
 const NARROW: Dp = dp(440.);
-/// Under this much, a title's buttons take the place of what the list of files says too.
-const TIGHT: Dp = dp(300.);
+/// Under this much, a title's buttons take the place of what the list of files says too, and the
+/// list makes room for the page.
+pub(super) const TIGHT: Dp = dp(300.);
 
 pub(super) fn header_height(density: &Density) -> Dp {
     density.row_height + dp(8.)

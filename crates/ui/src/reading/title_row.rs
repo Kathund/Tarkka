@@ -1,12 +1,15 @@
-//! The row over the page: the way back to where it was opened from, what's being read, and the way
-//! to every comment.
+//! The row over the page: the way back to where it was opened from, the list of files while that's
+//! folded, what's being read, and the way to every comment.
 
 use components::{BackButton, Button, FadeText};
 use gpui::{Context, IntoElement, Window, div, prelude::*};
-use theme::{ActiveTheme, Typeset, dp};
+use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::{Dismiss, ReadingEvent, ReadingView};
 use crate::{shortcut::shortcut, view_callback};
+
+/// Room for a pull request's number, which stays when its title has none.
+const NUMBER: Dp = dp(36.);
 
 impl ReadingView {
     /// Only the number while the overview is read, which has the rest.
@@ -24,16 +27,21 @@ impl ReadingView {
     ) -> impl IntoElement + use<> {
         let colors = &cx.theme().colors;
         let density = cx.density();
+        let folds = self.folds_list(window);
         let about = (!self.files.is_empty() || self.waiting() > 0).then(|| {
             let comments = Button::new("comments", format!("Comments {}", self.waiting()))
-                .on_click(view_callback(cx, Self::toggle_comments));
+                .on_click(view_callback(cx, |this: &mut Self, window, cx| {
+                    this.close_list_over_page(window, cx);
+                    this.toggle_comments(window, cx)
+                }));
             self.arriving(
                 div().flex_none().ml_auto().child(comments),
                 "about-arriving",
             )
         });
         let back = self.came_from.clone().map(|place| {
-            let closed = self.has_something_open(window, cx);
+            // The key makes room for the button that opens the list.
+            let closed = self.has_something_open(window, cx) || folds;
             BackButton::new("way-back", place)
                 .keys(shortcut(&Dismiss, cx), closed)
                 .on_click(view_callback(cx, |_: &mut Self, _, cx| {
@@ -44,7 +52,10 @@ impl ReadingView {
             .flex()
             .flex_none()
             .items_center()
-            .gap_3()
+            .map(|row| match folds {
+                true => row.gap_2(),
+                false => row.gap_3(),
+            })
             .h(density.row_height + dp(10.))
             .map(|row| match back.is_some() {
                 true => row.pl(dp(6.)).border_b_1(),
@@ -55,9 +66,13 @@ impl ReadingView {
             .typeset(density.body)
             .text_color(colors.text_muted)
             .children(back)
+            .children(self.list_button(window, cx))
             .child(
+                // Takes what room the way back leaves it.
                 div()
+                    .flex_1()
                     .min_w_0()
+                    .when(self.subject.number().is_some(), |title| title.min_w(NUMBER))
                     .child(FadeText::new(self.title(), |colors| colors.surface_app)),
             )
             .children(about)

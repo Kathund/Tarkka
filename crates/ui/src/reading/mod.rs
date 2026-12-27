@@ -9,6 +9,7 @@ mod conversation;
 mod dropped;
 mod file_title;
 mod files_list;
+mod folded_list;
 mod follow;
 mod geometry;
 mod lines;
@@ -47,8 +48,8 @@ use std::{
 
 use components::{SmoothScroll, draw_again};
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels,
-    SharedString, Subscription, Task, WeakEntity, Window, actions, canvas, div, prelude::*,
+    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, SharedString,
+    Subscription, Task, WeakEntity, Window, actions, canvas, div, prelude::*,
 };
 use model::{Document, Projects, ReviewThread, Source, SyntaxViewport, list_order};
 use theme::ActiveTheme;
@@ -77,7 +78,7 @@ pub(crate) use self::{
     uncopied::{commented_place, copy_uncopied, uncopied},
 };
 use crate::{
-    PANEL, key_binding,
+    key_binding,
     text_input::{Changed, TextInput},
 };
 
@@ -373,7 +374,8 @@ impl ReadingView {
         -self.scroll.handle().offset().y
     }
 
-    fn show_keys(&mut self, _: &ShowKeys, _: &mut Window, cx: &mut Context<Self>) {
+    fn show_keys(&mut self, _: &ShowKeys, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_list_over_page(window, cx);
         self.keys_open = !self.keys_open;
         cx.notify();
     }
@@ -389,21 +391,21 @@ impl ReadingView {
     fn has_something_open(&self, window: &Window, cx: &App) -> bool {
         self.keys_open
             || self.find.focus_handle(cx).is_focused(window)
+            || self.list.open
             || self.comment_list.is_open()
             || self.writing.is_some()
             || self.is_finding(cx)
     }
 
-    /// Closes one thing at a time. The keys go first, then the search while its field has focus,
-    /// then the comments, then what's being written, then what a search left in the list, and then
-    /// the page if there's a place to go back to.
+    /// Closes one thing at a time. The keys go first, then the search while its field has focus or
+    /// the list that's over the page, then the comments, then what's being written, then what a
+    /// search left in the list, and then the page if there's a place to go back to.
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         let finding = self.find.focus_handle(cx).is_focused(window);
         if self.keys_open {
             self.keys_open = false;
-        } else if finding {
-            self.stop_finding(cx);
-            window.focus(&self.focus_handle, cx);
+        } else if finding || self.list.open {
+            self.close_list(window, cx);
         } else if self.comment_list.is_open() {
             self.close_comments(true, window, cx);
         } else if self.writing.is_some() {
@@ -428,6 +430,7 @@ impl Focusable for ReadingView {
 impl Render for ReadingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_documents(cx);
+        self.fold_list(window, cx);
         if let Some(was) = self.put_away.take()
             && was.is_focused(window)
         {
@@ -477,38 +480,13 @@ impl Render for ReadingView {
             .flex()
             .flex_col()
             .size_full()
+            .min_w_0()
             .min_h_0()
             .bg(colors.surface_app)
             .font_family(cx.theme().fonts.ui.clone())
             .text_color(colors.text)
             .child(title)
             .child(content)
-    }
-}
-
-impl ReadingView {
-    /// Leaves out its own list when the files are listed beside it.
-    fn files_and_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let page = self.page(window, cx);
-        let list = (!self.listed_beside).then(|| self.files_panel(window, cx));
-        let colors = &cx.theme().colors;
-        let list = list.map(|list| {
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .w(PANEL)
-                .bg(colors.surface_panel)
-                .border_r_1()
-                .border_color(colors.border_subtle)
-                .child(list)
-        });
-        let files = div().flex().flex_1().min_h_0().children(list).child(page);
-        match self.overview {
-            // It was already there while they were read.
-            Some(_) => files.into_any_element(),
-            None => self.arriving(files, "files-arriving"),
-        }
     }
 }
 

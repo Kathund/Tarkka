@@ -4,6 +4,7 @@
 use std::{fmt, time::SystemTime};
 
 use anyhow::Result;
+use gpui::SharedString;
 
 use crate::{FullPullRequest, NextPart, PullRequestPart};
 
@@ -38,26 +39,69 @@ pub trait ForgeBackend: Send + Sync + fmt::Debug {
 }
 
 /// Why a forge couldn't be read, when the person can do something about it or has to wait.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForgeProblem {
-    /// There's no token, or the forge no longer takes the one there is.
-    NoToken,
+    /// There's no token to read it with.
+    NoToken { cli: ForgeCli },
+    /// The forge doesn't take the token, such as one that expired or was revoked.
+    Refused { token: TokenSource },
     /// The token can't see the repository. Forges answer the same when there's no such repository.
-    Hidden,
-    /// The forge takes no more requests until then.
-    RateLimited { until: SystemTime },
+    Hidden {
+        /// The name the person looking goes by on the forge.
+        me: SharedString,
+        token: TokenSource,
+    },
+    /// The forge takes no more requests until then from anything signed in with their account.
+    RateLimited {
+        until: SystemTime,
+        /// `None` when the forge wouldn't say that either.
+        me: Option<SharedString>,
+    },
     /// The forge can't be reached.
     Offline,
 }
 
+/// Where a token came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenSource {
+    /// The environment variable with that name, which Tarkka reads only when it starts.
+    Variable(&'static str),
+    /// The forge's own command line tool, which is asked again for each read.
+    Cli,
+}
+
+/// Whether the forge's own command line tool is here to sign in with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForgeCli {
+    Installed,
+    Missing {
+        /// The command that installs it, or `None` when this machine has no one command for that.
+        install: Option<&'static str>,
+    },
+}
+
 impl fmt::Display for ForgeProblem {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(match self {
-            Self::NoToken => "There's no token to sign in with, or it has expired",
-            Self::Hidden => "The repository doesn't exist, or your token can't see it",
-            Self::RateLimited { .. } => "There were too many requests, so it takes no more for now",
-            Self::Offline => "It can't be reached",
-        })
+        match self {
+            Self::NoToken { .. } => f.write_str("There's no token to sign in with"),
+            Self::Refused { token } => write!(f, "{token} has expired or was revoked"),
+            Self::Hidden { me, .. } => {
+                write!(f, "The repository doesn't exist, or {me} can't see it")
+            }
+            Self::RateLimited { .. } => {
+                f.write_str("There were too many requests, so it takes no more for now")
+            }
+            Self::Offline => f.write_str("It can't be reached"),
+        }
+    }
+}
+
+impl fmt::Display for TokenSource {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Variable(name) => write!(f, "The token in {name}"),
+            Self::Cli => f.write_str("Your sign-in"),
+        }
     }
 }
 

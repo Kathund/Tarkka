@@ -41,7 +41,7 @@ impl FakeForge {
     }
 
     fn refuse(&self) -> Result<()> {
-        match *self.failing.lock().expect("not poisoned") {
+        match self.failing.lock().expect("not poisoned").clone() {
             Some(problem) => Err(problem.into()),
             None => Ok(()),
         }

@@ -57,13 +57,13 @@ pub(crate) struct About<T> {
 }
 
 #[derive(Deserialize)]
-struct Seen<T> {
-    viewer: Me,
+struct AboutAnswer<T> {
+    viewer: UserAnswer,
     repository: Option<T>,
 }
 
 #[derive(Deserialize)]
-struct Me {
+struct UserAnswer {
     login: String,
 }
 
@@ -72,12 +72,12 @@ struct Me {
 struct Answer<T> {
     data: Option<T>,
     #[serde(default)]
-    errors: Vec<Fault>,
+    errors: Vec<ErrorAnswer>,
 }
 
 /// One thing GitHub couldn't answer. The rest of the data can still be there.
 #[derive(Deserialize)]
-struct Fault {
+struct ErrorAnswer {
     #[serde(rename = "type")]
     kind: Option<String>,
     message: String,
@@ -95,7 +95,7 @@ impl fmt::Display for MissingScope {
 
 impl std::error::Error for MissingScope {}
 
-impl Fault {
+impl ErrorAnswer {
     /// Whether it's only about something the token can't see. Anything else, such as GitHub running
     /// out of time, leaves a null that would read as if there was nothing.
     fn is_unseen(&self) -> bool {
@@ -132,7 +132,7 @@ impl Api {
         variables["owner"] = owner.into();
         variables["name"] = name.into();
         let token = self.tokens.token()?;
-        let seen: Seen<T> = self.ask_with(&token, query, variables)?;
+        let seen: AboutAnswer<T> = self.ask_with(&token, query, variables)?;
         let me = seen.viewer.login;
         match seen.repository {
             Some(repository) => Ok(About { me, repository }),
@@ -167,16 +167,16 @@ impl Api {
         }
         let answer: Answer<T> =
             serde_json::from_str(&reply.body).context("couldn't read GitHub's answer")?;
-        if answer.errors.iter().any(Fault::is_limit) {
+        if answer.errors.iter().any(ErrorAnswer::is_limit) {
             let problem = self.limit(token, &reply);
             return Err(problem.unwrap_or_else(|| wait(BURST_WAIT)).into());
         }
-        let scope = |fault: &&Fault| fault.kind.as_deref() == Some("INSUFFICIENT_SCOPES");
+        let scope = |fault: &&ErrorAnswer| fault.kind.as_deref() == Some("INSUFFICIENT_SCOPES");
         if let Some(fault) = answer.errors.iter().find(scope) {
             return Err(MissingScope(fault.message.clone()).into());
         }
         match answer.data {
-            Some(data) if answer.errors.iter().all(Fault::is_unseen) => Ok(data),
+            Some(data) if answer.errors.iter().all(ErrorAnswer::is_unseen) => Ok(data),
             _ => {
                 let said = answer.errors.iter().map(|fault| fault.message.as_str());
                 let said: Vec<_> = said.collect();
@@ -202,7 +202,7 @@ impl Api {
 
     fn me(&self, token: &Token) -> Option<String> {
         let reply = self.transport.send(token, Request::Me).ok()?;
-        let me: Me = serde_json::from_str(&reply.body).ok()?;
+        let me: UserAnswer = serde_json::from_str(&reply.body).ok()?;
         Some(me.login)
     }
 }
@@ -218,11 +218,14 @@ fn wait(delay: Duration) -> ForgeProblem {
 /// The reason in an answer that isn't a query's, to follow its status.
 fn said(body: &str) -> String {
     #[derive(Deserialize)]
-    struct Said {
+    struct RefusalAnswer {
         message: String,
     }
     let said = serde_json::from_str(body);
-    said.map_or_else(|_| String::new(), |Said { message }| format!(": {message}"))
+    said.map_or_else(
+        |_| String::new(),
+        |RefusalAnswer { message }| format!(": {message}"),
+    )
 }
 
 /// The real GitHub.

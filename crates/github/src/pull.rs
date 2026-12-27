@@ -9,17 +9,18 @@ use serde::{Deserialize, de::IgnoredAny};
 
 use crate::{
     api::Api,
-    checks::{self, Rollup},
+    checks::{self, RollupAnswer},
+    pages::NodesAnswer,
 };
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Pull {
+pub(crate) struct PullRequestAnswer {
     id: String,
     number: usize,
     url: String,
     title: String,
-    author: Option<Actor>,
+    author: Option<ActorAnswer>,
     is_draft: bool,
     base_ref_name: String,
     base_ref_oid: String,
@@ -28,39 +29,33 @@ pub(crate) struct Pull {
     additions: usize,
     deletions: usize,
     changed_files: usize,
-    files: Option<Nodes<File>>,
-    labels: Option<Nodes<LabelNode>>,
+    files: Option<NodesAnswer<FileAnswer>>,
+    labels: Option<NodesAnswer<LabelAnswer>>,
     updated_at: Timestamp,
     mergeable: String,
     viewer_latest_review_request: Option<IgnoredAny>,
-    latest_reviews: Option<Nodes<ReviewNode>>,
-    latest_opinionated_reviews: Option<Nodes<ReviewNode>>,
-    stack: Option<Stack>,
-    commits: Nodes<CommitNode>,
-    status_check_rollup: Option<Rollup>,
+    latest_reviews: Option<NodesAnswer<LatestReviewAnswer>>,
+    latest_opinionated_reviews: Option<NodesAnswer<LatestReviewAnswer>>,
+    stack: Option<StackAnswer>,
+    commits: NodesAnswer<PullRequestCommitAnswer>,
+    status_check_rollup: Option<RollupAnswer>,
 }
 
 /// Who did something. GitHub gives none for an account that was deleted.
 #[derive(Deserialize)]
-pub(crate) struct Actor {
+pub(crate) struct ActorAnswer {
     #[serde(rename = "__typename")]
     kind: String,
     login: String,
 }
 
-/// A list short enough to read in one go.
 #[derive(Deserialize)]
-pub(crate) struct Nodes<T> {
-    nodes: Vec<Option<T>>,
-}
-
-#[derive(Deserialize)]
-struct File {
+struct FileAnswer {
     path: String,
 }
 
 #[derive(Deserialize)]
-struct LabelNode {
+struct LabelAnswer {
     name: String,
     /// Six hexadecimal digits.
     color: String,
@@ -68,15 +63,15 @@ struct LabelNode {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ReviewNode {
-    author: Option<Actor>,
-    state: ReviewState,
+struct LatestReviewAnswer {
+    author: Option<ActorAnswer>,
+    state: ReviewStateAnswer,
     submitted_at: Option<Timestamp>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub(crate) enum ReviewState {
+pub(crate) enum ReviewStateAnswer {
     Approved,
     ChangesRequested,
     Dismissed,
@@ -87,54 +82,56 @@ pub(crate) enum ReviewState {
 }
 
 #[derive(Deserialize)]
-struct Stack {
-    entries: Nodes<StackEntry>,
+struct StackAnswer {
+    entries: NodesAnswer<StackEntryAnswer>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StackEntry {
+struct StackEntryAnswer {
     position: usize,
-    pull_request: Option<Stacked>,
+    pull_request: Option<StackedAnswer>,
 }
 
 #[derive(Deserialize)]
-struct Stacked {
+struct StackedAnswer {
     number: usize,
     state: String,
 }
 
 #[derive(Deserialize)]
-struct CommitNode {
-    commit: Commit,
+struct PullRequestCommitAnswer {
+    commit: CommitAnswer,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Commit {
+struct CommitAnswer {
     committed_date: Timestamp,
-    check_suites: Option<Nodes<Suite>>,
+    check_suites: Option<NodesAnswer<FirstCheckSuiteAnswer>>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Suite {
+struct FirstCheckSuiteAnswer {
     created_at: Timestamp,
 }
 
-/// What to read of a pull request, for a [`Pull`].
+/// What to read of whoever wrote something, for an [`ActorAnswer`].
+pub(crate) const AUTHOR: &str = "author { __typename login }";
+
+/// What to read of a pull request, for a [`PullRequestAnswer`].
 pub(crate) fn fields() -> String {
     let checks = checks::fields();
+    let reviews = format!("nodes {{ {AUTHOR} state submittedAt }}");
     format!(
-        "id number url title author {{ __typename login }} isDraft
+        "id number url title {AUTHOR} isDraft
         baseRefName baseRefOid headRefName headRefOid additions deletions changedFiles
         files(first: 100) {{ nodes {{ path }} }}
         labels(first: 100) {{ nodes {{ name color }} }}
         updatedAt mergeable viewerLatestReviewRequest {{ id }}
-        latestReviews(first: 100) {{ nodes {{ author {{ __typename login }} state submittedAt }} }}
-        latestOpinionatedReviews(first: 100) {{
-            nodes {{ author {{ __typename login }} state submittedAt }}
-        }}
+        latestReviews(first: 100) {{ {reviews} }}
+        latestOpinionatedReviews(first: 100) {{ {reviews} }}
         stack {{ entries(first: 100) {{ nodes {{ position pullRequest {{ number state }} }} }} }}
         commits(last: 1) {{
             nodes {{ commit {{ committedDate checkSuites(first: 1) {{ nodes {{ createdAt }} }} }} }}
@@ -143,7 +140,7 @@ pub(crate) fn fields() -> String {
     )
 }
 
-impl Pull {
+impl PullRequestAnswer {
     /// The pull request, and the checks it counts.
     pub(crate) fn read(self, api: &Api) -> Result<(PullRequest, Vec<Check>)> {
         let checks = checks::read(api, self.status_check_rollup)?;
@@ -180,13 +177,13 @@ impl Pull {
             conflicts: self.mergeable == "CONFLICTING",
             reviews: reviews(self.latest_reviews, self.latest_opinionated_reviews),
             wants_you: self.viewer_latest_review_request.is_some(),
-            stack: self.stack.map(Stack::open).unwrap_or_default(),
+            stack: self.stack.map(StackAnswer::open).unwrap_or_default(),
         };
         Ok((pull, checks))
     }
 }
 
-impl Commit {
+impl CommitAnswer {
     /// GitHub no longer says when a commit was pushed. It starts the first checks right then, and
     /// that's later than the commit when it was made long before.
     fn pushed(self) -> Timestamp {
@@ -197,7 +194,7 @@ impl Commit {
     }
 }
 
-impl Stack {
+impl StackAnswer {
     fn open(self) -> Vec<usize> {
         let mut entries: Vec<_> = self.entries.into_iter().collect();
         entries.sort_by_key(|entry| entry.position);
@@ -210,7 +207,10 @@ impl Stack {
 /// Each reviewer's latest review. One who approved or asked for changes stands by that when they
 /// only comment later, as on GitHub, so `latest` gives the time and `opinions` the verdict. GitHub
 /// leaves whoever was asked to review again out of `latest`.
-fn reviews(latest: Option<Nodes<ReviewNode>>, opinions: Option<Nodes<ReviewNode>>) -> Vec<Review> {
+fn reviews(
+    latest: Option<NodesAnswer<LatestReviewAnswer>>,
+    opinions: Option<NodesAnswer<LatestReviewAnswer>>,
+) -> Vec<Review> {
     let mut reviews: Vec<Review> = Vec::new();
     for node in latest.into_iter().chain(opinions).flatten() {
         let (Some(verdict), Some(at)) = (node.state.verdict(), node.submitted_at) else {
@@ -230,7 +230,7 @@ fn reviews(latest: Option<Nodes<ReviewNode>>, opinions: Option<Nodes<ReviewNode>
     reviews
 }
 
-impl ReviewState {
+impl ReviewStateAnswer {
     /// `None` when it isn't sent.
     pub(crate) fn verdict(self) -> Option<Verdict> {
         match self {
@@ -243,14 +243,14 @@ impl ReviewState {
     }
 }
 
-impl Actor {
+impl ActorAnswer {
     pub(crate) fn is_bot(&self) -> bool {
         self.kind == "Bot"
     }
 }
 
 /// The name `actor` goes by, or the one GitHub shows for a deleted account.
-pub(crate) fn login(actor: Option<Actor>) -> String {
+pub(crate) fn login(actor: Option<ActorAnswer>) -> String {
     actor.map_or_else(|| "ghost".into(), |actor| actor.login)
 }
 
@@ -258,13 +258,4 @@ fn color(digits: &str) -> [u8; 3] {
     let color = u32::from_str_radix(digits, 16).unwrap_or_default();
     let [_, red, green, blue] = color.to_be_bytes();
     [red, green, blue]
-}
-
-impl<T> IntoIterator for Nodes<T> {
-    type Item = T;
-    type IntoIter = std::iter::Flatten<std::vec::IntoIter<Option<T>>>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.nodes.into_iter().flatten()
-    }
 }

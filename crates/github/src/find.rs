@@ -41,12 +41,12 @@ fn on_github(remote: &str) -> Option<ForgeRepository> {
 
 /// A repository, and the one it was forked from.
 #[derive(Deserialize)]
-struct Fork {
+struct ForkAnswer {
     id: String,
-    parent: Option<Box<Fork>>,
+    parent: Option<Box<ForkAnswer>>,
 }
 
-impl Fork {
+impl ForkAnswer {
     /// The repositories it came from, its parent first.
     fn origins(&self) -> impl Iterator<Item = &str> {
         let parents = std::iter::successors(self.parent.as_deref(), |it| it.parent.as_deref());
@@ -55,7 +55,7 @@ impl Fork {
 }
 
 /// Each of `repositories` as GitHub knows it, or `None` for one the token can't see.
-fn forks(api: &Api, repositories: &[ForgeRepository]) -> Result<Vec<Option<Fork>>> {
+fn forks(api: &Api, repositories: &[ForgeRepository]) -> Result<Vec<Option<ForkAnswer>>> {
     let mut parameters = String::new();
     let mut fields = String::new();
     let mut variables = Map::new();
@@ -68,14 +68,15 @@ fn forks(api: &Api, repositories: &[ForgeRepository]) -> Result<Vec<Option<Fork>
         variables.insert(format!("name{index}"), name.into());
     }
     let query = format!("query Forks({parameters}) {{\n{fields}}}");
-    let mut answer: HashMap<String, Option<Fork>> = api.ask(&query, Value::Object(variables))?;
+    let mut answer: HashMap<String, Option<ForkAnswer>> =
+        api.ask(&query, Value::Object(variables))?;
     let taken = (0..repositories.len()).map(|index| answer.remove(&format!("r{index}")).flatten());
     Ok(taken.collect())
 }
 
 /// The index of the one that others are forks of and that isn't a fork of any of them, or the
 /// first.
-fn original(forks: &[Option<Fork>]) -> usize {
+fn original(forks: &[Option<ForkAnswer>]) -> usize {
     let known = || forks.iter().flatten();
     let has_fork = |id: &str| known().any(|fork| fork.origins().any(|origin| origin == id));
     let original = forks.iter().position(|fork| {

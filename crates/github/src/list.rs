@@ -7,26 +7,27 @@ use serde_json::json;
 
 use crate::{
     api::Api,
-    pages::PageInfo,
-    pull::{self, Pull},
+    pages::PageAnswer,
+    pull::{self, PullRequestAnswer},
 };
 
 /// How many are in a part. On a repository with 70 checks to a pull request, 25 take 3 to 4 seconds
 /// and 100 take up to 10, which is when GitHub gives up.
 const PART: usize = 25;
 
+/// A repository, with some of its open pull requests.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Repository {
-    pull_requests: Pulls,
+struct OpenAnswer {
+    pull_requests: PullRequestsAnswer,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Pulls {
+struct PullRequestsAnswer {
     total_count: usize,
-    page_info: PageInfo,
-    nodes: Vec<Option<Pull>>,
+    #[serde(flatten)]
+    page: PageAnswer<PullRequestAnswer>,
 }
 
 pub(crate) fn open(
@@ -47,18 +48,17 @@ pub(crate) fn open(
         pull::fields()
     );
     let after = after.map(|NextPart(cursor)| cursor);
-    let about = api.ask_about::<Repository>(repository, &query, json!({ "after": after }))?;
-    let Pulls {
-        total_count,
-        page_info,
-        nodes,
-    } = about.repository.pull_requests;
-    let pulls = nodes.into_iter().flatten();
-    let pulls = pulls.map(|pull| pull.read(api).map(|(pull, _)| pull));
+    let about = api.ask_about::<OpenAnswer>(repository, &query, json!({ "after": after }))?;
+    let PullRequestsAnswer { total_count, page } = about.repository.pull_requests;
+    let next = page.next().map(NextPart);
+    let pulls = page
+        .items
+        .into_iter()
+        .map(|pull| pull.read(api).map(|(pull, _)| pull));
     Ok(PullRequestPart {
         me: about.me.into(),
         pulls: pulls.collect::<Result<_>>()?,
         total: total_count,
-        next: page_info.next().map(NextPart),
+        next,
     })
 }

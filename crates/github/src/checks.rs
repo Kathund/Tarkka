@@ -7,73 +7,73 @@ use serde::Deserialize;
 
 use crate::{
     api::Api,
-    pages::{Page, Paged},
+    pages::{PageAnswer, Paged},
 };
 
 /// The checks on a pull request's newest commit.
 #[derive(Deserialize)]
-pub(crate) struct Rollup {
+pub(crate) struct RollupAnswer {
     id: String,
-    contexts: Page<Context>,
+    contexts: PageAnswer<ContextAnswer>,
 }
 
 /// GitHub has two kinds of check: a run, which apps and its own workflows make, and a status, which
 /// older services set.
 #[derive(Deserialize)]
 #[serde(tag = "__typename")]
-enum Context {
-    CheckRun(Run),
+enum ContextAnswer {
+    CheckRun(CheckRunAnswer),
     #[serde(rename_all = "camelCase")]
     StatusContext {
         context: String,
-        state: StatusState,
+        state: StatusStateAnswer,
         target_url: Option<String>,
     },
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Run {
+struct CheckRunAnswer {
     name: String,
     /// `None` until it ends.
-    conclusion: Option<Conclusion>,
+    conclusion: Option<ConclusionAnswer>,
     started_at: Option<Timestamp>,
     completed_at: Option<Timestamp>,
     details_url: Option<String>,
-    check_suite: Suite,
+    check_suite: CheckSuiteAnswer,
 }
 
 /// The runs that one app, or one run of a workflow, made together.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Suite {
+struct CheckSuiteAnswer {
     id: String,
     created_at: Timestamp,
-    app: Option<App>,
-    workflow_run: Option<WorkflowRun>,
+    app: Option<AppAnswer>,
+    workflow_run: Option<WorkflowRunAnswer>,
 }
 
 #[derive(Deserialize)]
-struct App {
+struct AppAnswer {
     slug: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WorkflowRun {
+struct WorkflowRunAnswer {
     run_number: u64,
     event: String,
-    workflow: Workflow,
+    workflow: WorkflowAnswer,
 }
 
 #[derive(Deserialize)]
-struct Workflow {
+struct WorkflowAnswer {
     id: String,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum Conclusion {
+enum ConclusionAnswer {
     Success,
     Neutral,
     Skipped,
@@ -85,7 +85,7 @@ enum Conclusion {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum StatusState {
+enum StatusStateAnswer {
     Success,
     Pending,
     Expected,
@@ -106,35 +106,35 @@ fn contexts() -> Paged {
     }
 }
 
-/// What to read of a pull request's `statusCheckRollup`, for a [`Rollup`].
+/// What to read of a pull request's `statusCheckRollup`, for a [`RollupAnswer`].
 pub(crate) fn fields() -> String {
     format!("id {}", contexts().first())
 }
 
 /// Each check, in GitHub's order. A commit nothing checks has no `rollup`.
-pub(crate) fn read(api: &Api, rollup: Option<Rollup>) -> Result<Vec<Check>> {
-    let Some(Rollup {
+pub(crate) fn read(api: &Api, rollup: Option<RollupAnswer>) -> Result<Vec<Check>> {
+    let Some(RollupAnswer {
         id,
         contexts: first,
     }) = rollup
     else {
         return Ok(Vec::new());
     };
-    let all: Vec<Context> = contexts().all(api, &id, first)?;
+    let all: Vec<ContextAnswer> = contexts().all(api, &id, first)?;
     let runs = || {
         all.iter().filter_map(|context| match context {
-            Context::CheckRun(run) => Some(run),
-            Context::StatusContext { .. } => None,
+            ContextAnswer::CheckRun(run) => Some(run),
+            ContextAnswer::StatusContext { .. } => None,
         })
     };
     let kept = all.iter().filter(|context| match context {
-        Context::CheckRun(run) => !runs().any(|newer| newer.replaces(run)),
-        Context::StatusContext { .. } => true,
+        ContextAnswer::CheckRun(run) => !runs().any(|newer| newer.replaces(run)),
+        ContextAnswer::StatusContext { .. } => true,
     });
-    Ok(kept.map(Context::check).collect())
+    Ok(kept.map(ContextAnswer::check).collect())
 }
 
-impl Run {
+impl CheckRunAnswer {
     /// Whether this is from a newer run of the same workflow, and either of the same check or in
     /// place of one that was cancelled. A cancelled job can lose its name: one of a matrix is called
     /// `build (${{ matrix.name }})` when it's cancelled before it starts. Two checks in one suite
@@ -144,11 +144,11 @@ impl Run {
         suite.id != other.id
             && suite.source() == other.source()
             && suite.age() > other.age()
-            && (self.name == older.name || older.conclusion == Some(Conclusion::Cancelled))
+            && (self.name == older.name || older.conclusion == Some(ConclusionAnswer::Cancelled))
     }
 }
 
-impl Suite {
+impl CheckSuiteAnswer {
     /// What makes the same checks again: a workflow started by the same kind of event, or an app.
     fn source(&self) -> (Option<&str>, Option<&str>) {
         match &self.workflow_run {
@@ -164,20 +164,24 @@ impl Suite {
     }
 }
 
-impl Context {
+impl ContextAnswer {
     fn check(&self) -> Check {
         match self {
             Self::CheckRun(run) => {
                 // GitHub gives one it skipped the time it decided to.
-                let ran = run.conclusion != Some(Conclusion::Skipped);
+                let ran = run.conclusion != Some(ConclusionAnswer::Skipped);
                 let time = |at: Option<Timestamp>| at.filter(|_| ran).map(Into::into);
                 Check {
                     name: run.name.clone().into(),
                     state: match run.conclusion {
                         None => CheckState::Running,
-                        Some(Conclusion::Success) => CheckState::Passed,
-                        Some(Conclusion::Neutral | Conclusion::Skipped) => CheckState::Skipped,
-                        Some(Conclusion::Cancelled | Conclusion::Failure) => CheckState::Failed,
+                        Some(ConclusionAnswer::Success) => CheckState::Passed,
+                        Some(ConclusionAnswer::Neutral | ConclusionAnswer::Skipped) => {
+                            CheckState::Skipped
+                        }
+                        Some(ConclusionAnswer::Cancelled | ConclusionAnswer::Failure) => {
+                            CheckState::Failed
+                        }
                     },
                     started: time(run.started_at),
                     ended: time(run.completed_at),
@@ -191,9 +195,9 @@ impl Context {
             } => Check {
                 name: context.clone().into(),
                 state: match state {
-                    StatusState::Success => CheckState::Passed,
-                    StatusState::Pending | StatusState::Expected => CheckState::Running,
-                    StatusState::Failure => CheckState::Failed,
+                    StatusStateAnswer::Success => CheckState::Passed,
+                    StatusStateAnswer::Pending | StatusStateAnswer::Expected => CheckState::Running,
+                    StatusStateAnswer::Failure => CheckState::Failed,
                 },
                 started: None,
                 ended: None,

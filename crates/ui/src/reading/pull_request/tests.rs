@@ -16,7 +16,7 @@ use crate::{
         tests::settle,
     },
     slow_load::SLOW,
-    test_support::{click, init, px, run_frames},
+    test_support::{click, init, px, run_frames, secondary},
 };
 
 fn page(
@@ -386,4 +386,20 @@ fn escape_closes_whatever_is_open_before_it_leaves_the_page(cx: &mut TestAppCont
     }
     press(cx, "escape");
     assert_eq!(left.get(), 1);
+}
+
+#[gpui::test]
+fn a_comment_is_copied_for_an_agent_where_nothing_sends_it(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
+    press(cx, "space c");
+    cx.simulate_input("Say which berth this is");
+    press(cx, &secondary("enter"));
+    let list = cx.debug_bounds("button:Comments 10").unwrap();
+    click(cx, list.center());
+    assert!(cx.debug_bounds("button:Send 1 to #418").is_none());
+    let copy = cx.debug_bounds("button:Copy 1 as prompt").unwrap();
+    click(cx, copy.center());
+    let copied = cx.read_from_clipboard().and_then(|it| it.text()).unwrap();
+    assert!(copied.contains("Say which berth this is"), "{copied}");
 }

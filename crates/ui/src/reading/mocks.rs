@@ -379,6 +379,30 @@ pub(crate) fn mocks() -> Vec<Mock> {
                 cx,
             )
         }),
+        mock_window::mock("reading", "pull_request_comments", |window, cx| {
+            from_git(
+                FakeGit::default(),
+                |_| {},
+                |view, _, cx| view.open_comments(Status::OnForge, cx),
+                window,
+                cx,
+            )
+        }),
+        // Nothing sends them yet, so they can only be copied.
+        mock_window::mock("reading", "pull_request_unsent", |window, cx| {
+            from_git(
+                FakeGit::default(),
+                |_| {},
+                |view, window, cx| {
+                    step(view, 1, window, cx);
+                    comment(view, 1, "Say which berth this is.", window, cx);
+                    view.add_comment(&AddComment, window, cx);
+                    view.open_comments(Status::Unsent, cx);
+                },
+                window,
+                cx,
+            )
+        }),
         // Long names in the smallest window, and nothing written.
         mock_window::fixed("reading", "pull_request_bare", |window, cx| {
             let bare = |full: &mut FullPullRequest| {

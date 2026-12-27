@@ -186,7 +186,8 @@ impl ReadingView {
         let count = self.included().len();
         let copy = format!("Copy {count} as prompt");
         let copy = (self.copy_button(Copying::Included, copy, cx)).disabled(count == 0);
-        let sends = self.subject.number().filter(|_| !self.lists_sent());
+        let sends = self.subject.number();
+        let sends = sends.filter(|_| self.sends_comments() && !self.lists_sent());
         let buttons = match sends {
             Some(number) => [
                 Button::new("send-comments", format!("Send {count} to #{number}"))

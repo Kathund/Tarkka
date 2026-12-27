@@ -230,7 +230,7 @@ fn a_narrow_page_makes_room_for_the_buttons_that_wrap_where_a_comment_is_written
         (row, form)
     };
     let (row, form) = heights(cx);
-    cx.simulate_resize(size(px(560.), px(900.)));
+    cx.simulate_resize(size(px(280.), px(900.)));
     settle(cx);
     let (narrow_row, narrow_form) = heights(cx);
     assert!(narrow_form > form, "its buttons wrapped");
@@ -475,7 +475,7 @@ fn steps_faster_than_the_page_glides_each_go_on(cx: &mut TestAppContext) {
 }
 
 /// Starts a comment on lines 3 to 5 of the first file, and says which those are.
-fn draft(cx: &mut VisualTestContext) -> (DiffLine, DiffLine) {
+pub(super) fn draft(cx: &mut VisualTestContext) -> (DiffLine, DiffLine) {
     press(cx, "down shift-down shift-down c");
     cx.simulate_input("Which one is this?");
     (DiffLine::New(2), DiffLine::New(4))

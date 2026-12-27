@@ -123,6 +123,7 @@ impl ReadingView {
 
     /// Puts the box under the lines of `pick`, ready to type in.
     pub(super) fn move_writing(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_list_over_page(window, cx);
         let Some(writing) = &mut self.writing else {
             return;
         };

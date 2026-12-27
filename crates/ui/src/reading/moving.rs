@@ -146,7 +146,10 @@ impl ReadingView {
             Next::More { scroll, .. } => self.glide(scroll, window, cx),
             Next::Change(change) => self.go_to_change(change, window, cx),
             Next::Done if self.comments.unsent().next().is_none() => {}
-            Next::Done => self.open_comments(Status::Unsent, cx),
+            Next::Done => {
+                self.close_list_over_page(window, cx);
+                self.open_comments(Status::Unsent, cx)
+            }
         }
         cx.notify();
     }

@@ -46,6 +46,10 @@ pub(super) struct FilesList {
     entries: Vec<Entry>,
     toggled: Toggled,
     scroll: SmoothScroll,
+    /// Whether it's over the page, where the page has no room beside it.
+    pub open: bool,
+    /// Where the list and the page were painted last.
+    pub room: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where the list was painted last.
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Where the highlight was drawn last, or is sliding to.
@@ -68,6 +72,8 @@ impl FilesList {
             layout,
             toggled: Toggled::new(),
             scroll: SmoothScroll::new(),
+            open: false,
+            room: Rc::default(),
             bounds: Rc::default(),
             at: None,
             sliding: Slide::default(),
@@ -130,9 +136,7 @@ impl FilesList {
 
 impl ReadingView {
     fn open_file(&mut self, file: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_finding(cx) {
-            self.stop_finding(cx);
-        }
+        self.close_list(window, cx);
         self.go_to_file(file, window, cx);
     }
 
@@ -243,9 +247,7 @@ impl ReadingView {
             .on_click(view_callback_with(
                 cx,
                 |this: &mut Self, _: usize, window, cx| {
-                    if this.is_finding(cx) {
-                        this.stop_finding(cx);
-                    }
+                    this.close_list(window, cx);
                     this.go_to_overview(window, cx);
                 },
             ));

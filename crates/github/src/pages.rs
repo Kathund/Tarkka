@@ -1,5 +1,5 @@
-//! Reads lists longer than GitHub gives at once: the first page comes with whatever has the list,
-//! and the rest are asked for one by one.
+//! The lists in GitHub's answers. One longer than GitHub gives at once comes in pages: the first with
+//! whatever has the list, and the rest asked for one by one.
 
 use anyhow::Result;
 use serde::{Deserialize, de::DeserializeOwned};
@@ -16,25 +16,46 @@ pub(crate) struct Paged {
     pub item: String,
 }
 
+/// A list short enough to read in one go, or what one page has of a longer one. The list and
+/// anything in it are null when the token can't see them.
+#[derive(Deserialize)]
+pub(crate) struct NodesAnswer<T> {
+    nodes: Option<Vec<Option<T>>>,
+}
+
+impl<T> IntoIterator for NodesAnswer<T> {
+    type Item = T;
+    type IntoIter = std::iter::Flatten<std::vec::IntoIter<Option<T>>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.nodes.unwrap_or_default().into_iter().flatten()
+    }
+}
+
 /// One page of a list.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Page<T> {
-    page_info: PageInfo,
-    nodes: Vec<Option<T>>,
+pub(crate) struct PageAnswer<T> {
+    page_info: PageInfoAnswer,
+    #[serde(flatten)]
+    pub items: NodesAnswer<T>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PageInfo {
+struct PageInfoAnswer {
     has_next_page: bool,
     end_cursor: Option<String>,
 }
 
-impl PageInfo {
+impl<T> PageAnswer<T> {
     /// Where the next page starts, or `None` when this is the last.
-    pub(crate) fn next(self) -> Option<String> {
-        self.end_cursor.filter(|_| self.has_next_page)
+    pub(crate) fn next(&self) -> Option<String> {
+        let PageInfoAnswer {
+            has_next_page,
+            end_cursor,
+        } = &self.page_info;
+        end_cursor.clone().filter(|_| *has_next_page)
     }
 }
 
@@ -51,38 +72,39 @@ impl Paged {
         )
     }
 
-    /// Every item, starting with those in `page`, of the list on what has `id`.
+    /// Every item, starting with those on the `first` page, of the list on what has `id`. A list the
+    /// token can't see has no first page, and no items.
     pub(crate) fn all<T: DeserializeOwned>(
         &self,
         api: &Api,
         id: &str,
-        mut page: Page<T>,
+        first: impl Into<Option<PageAnswer<T>>>,
     ) -> Result<Vec<T>> {
         #[derive(Deserialize)]
-        struct Holder<T> {
-            node: Option<Next<T>>,
+        struct NextAnswer<T> {
+            /// `None` once it was deleted.
+            node: Option<HolderAnswer<T>>,
         }
         #[derive(Deserialize)]
-        struct Next<T> {
-            page: Page<T>,
+        struct HolderAnswer<T> {
+            page: Option<PageAnswer<T>>,
         }
         let mut items = Vec::new();
-        loop {
-            items.extend(page.nodes.into_iter().flatten());
-            let Some(after) = page.page_info.next() else {
-                return Ok(items);
+        let mut page = first.into();
+        while let Some(read) = page {
+            let after = read.next();
+            items.extend(read.items);
+            let Some(after) = after else {
+                break;
             };
             let query = format!(
                 "query Page($id: ID!, $after: String) {{ node(id: $id) {{ ... on {} {{ page: {} }} }} }}",
                 self.on,
                 self.page("first: 100, after: $after"),
             );
-            let next: Holder<T> = api.ask(&query, json!({ "id": id, "after": after }))?;
-            let Some(next) = next.node else {
-                // It was deleted since the first page.
-                return Ok(items);
-            };
-            page = next.page;
+            let next: NextAnswer<T> = api.ask(&query, json!({ "id": id, "after": after }))?;
+            page = next.node.and_then(|holder| holder.page);
         }
+        Ok(items)
     }
 }

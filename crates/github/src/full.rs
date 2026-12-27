@@ -11,47 +11,48 @@ use serde_json::json;
 
 use crate::{
     api::{Api, MissingScope},
-    pages::{Page, Paged},
-    pull::{self, Actor, Pull, ReviewState, login},
+    pages::{PageAnswer, Paged},
+    pull::{self, AUTHOR, ActorAnswer, PullRequestAnswer, ReviewStateAnswer, login},
 };
 
 /// How many lines of the old diff to show for an outdated thread that was on fewer, as GitHub does.
 const OUTDATED_LINES: usize = 4;
 
+/// A repository, with one of its pull requests.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Repository {
-    pull_request: Option<Full>,
+struct FullAnswer {
+    pull_request: Option<FullPullRequestAnswer>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Full {
+struct FullPullRequestAnswer {
     #[serde(flatten)]
-    pull: Pull,
+    pull: PullRequestAnswer,
     body: String,
-    review_requests: Page<Request>,
-    review_threads: Page<Thread>,
-    comments: Page<Comment>,
-    reviews: Page<Review>,
+    review_requests: Option<PageAnswer<ReviewRequestAnswer>>,
+    review_threads: PageAnswer<ReviewThreadAnswer>,
+    comments: PageAnswer<IssueCommentAnswer>,
+    reviews: Option<PageAnswer<ReviewAnswer>>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Request {
-    requested_reviewer: Option<Reviewer>,
+struct ReviewRequestAnswer {
+    requested_reviewer: Option<ReviewerAnswer>,
 }
 
 /// A person or a bot has a login, and a team a name.
 #[derive(Deserialize)]
-struct Reviewer {
+struct ReviewerAnswer {
     login: Option<String>,
     name: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Thread {
+struct ReviewThreadAnswer {
     id: String,
     path: String,
     subject_type: String,
@@ -62,27 +63,27 @@ struct Thread {
     /// Counted from 1, on `diff_side`. `None` once the code it was on has changed, which `isOutdated`
     /// can say of a thread that still has its line.
     line: Option<usize>,
-    diff_side: Side,
+    diff_side: DiffSideAnswer,
     /// `None` for a thread on one line.
     start_line: Option<usize>,
-    start_diff_side: Option<Side>,
+    start_diff_side: Option<DiffSideAnswer>,
     original_line: Option<usize>,
     original_start_line: Option<usize>,
-    comments: Page<ThreadComment>,
+    comments: PageAnswer<ReviewCommentAnswer>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum Side {
+enum DiffSideAnswer {
     Left,
     Right,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ThreadComment {
+struct ReviewCommentAnswer {
     id: String,
-    author: Option<Actor>,
+    author: Option<ActorAnswer>,
     body: String,
     created_at: Timestamp,
     state: String,
@@ -91,28 +92,28 @@ struct ThreadComment {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Comment {
+struct IssueCommentAnswer {
     id: String,
-    author: Option<Actor>,
+    author: Option<ActorAnswer>,
     body: String,
     created_at: Timestamp,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Review {
+struct ReviewAnswer {
     id: String,
-    author: Option<Actor>,
+    author: Option<ActorAnswer>,
     body: String,
-    state: ReviewState,
+    state: ReviewStateAnswer,
     submitted_at: Option<Timestamp>,
 }
 
-fn on_pull(field: &'static str, item: impl Into<String>) -> Paged {
+fn on_pull(field: &'static str, item: String) -> Paged {
     Paged {
         on: "PullRequest",
         field,
-        item: item.into(),
+        item,
     }
 }
 
@@ -120,7 +121,7 @@ fn thread_comments() -> Paged {
     Paged {
         on: "PullRequestReviewThread",
         field: "comments",
-        item: "id author { __typename login } body createdAt state diffHunk".into(),
+        item: format!("id {AUTHOR} body createdAt state diffHunk"),
     }
 }
 
@@ -158,11 +159,8 @@ fn read_with(
             thread_comments().first()
         ),
     );
-    let comments = on_pull("comments", "id author { __typename login } body createdAt");
-    let reviews = on_pull(
-        "reviews",
-        "id author { __typename login } body state submittedAt",
-    );
+    let comments = on_pull("comments", format!("id {AUTHOR} body createdAt"));
+    let reviews = on_pull("reviews", format!("id {AUTHOR} body state submittedAt"));
     let query = format!(
         "query Full($owner: String!, $name: String!, $number: Int!) {{
             viewer {{ login }}
@@ -177,7 +175,7 @@ fn read_with(
         reviews.first(),
     );
     let variables = json!({ "number": number });
-    let about = api.ask_about::<Repository>(repository, &query, variables)?;
+    let about = api.ask_about::<FullAnswer>(repository, &query, variables)?;
     let full = about.repository.pull_request;
     let full = full.with_context(|| format!("there's no pull request #{number}"))?;
 
@@ -188,8 +186,8 @@ fn read_with(
     let threads = threads.all(api, id, full.review_threads)?.into_iter();
     let comments = comments.all(api, id, full.comments)?.into_iter();
     let reviews = reviews.all(api, id, full.reviews)?.into_iter();
-    let mut remarks: Vec<_> = (comments.map(Comment::remark))
-        .chain(reviews.filter_map(Review::remark))
+    let mut remarks: Vec<_> = (comments.map(IssueCommentAnswer::remark))
+        .chain(reviews.filter_map(ReviewAnswer::remark))
         .collect();
     remarks.sort_by_key(|remark| remark.at);
     Ok(FullPullRequest {
@@ -207,7 +205,7 @@ fn read_with(
     })
 }
 
-impl Thread {
+impl ReviewThreadAnswer {
     fn read(self, api: &Api) -> Result<ReviewThread> {
         let place = self.place();
         let comments = thread_comments().all(api, &self.id, self.comments)?;
@@ -217,7 +215,10 @@ impl Thread {
                 let hunk = comments.first().map(|comment| comment.diff_hunk.as_str());
                 ReviewPlace::Outdated(end_of(hunk.unwrap_or_default(), lines))
             }),
-            comments: comments.into_iter().map(ThreadComment::read).collect(),
+            comments: comments
+                .into_iter()
+                .map(ReviewCommentAnswer::read)
+                .collect(),
             resolved: self.is_resolved,
             on_forge: Some(ThreadOnForge {
                 id: ForgeId(self.id),
@@ -246,7 +247,7 @@ impl Thread {
     }
 }
 
-impl Side {
+impl DiffSideAnswer {
     fn line(self, from_one: usize) -> DiffLine {
         let line = from_one.saturating_sub(1);
         match self {
@@ -264,7 +265,7 @@ fn end_of(hunk: &str, lines: usize) -> String {
     body[body.len().saturating_sub(lines)..].join("\n")
 }
 
-impl ThreadComment {
+impl ReviewCommentAnswer {
     fn read(self) -> ReviewComment {
         ReviewComment {
             author: login(self.author),
@@ -278,11 +279,11 @@ impl ThreadComment {
     }
 }
 
-impl Comment {
+impl IssueCommentAnswer {
     fn remark(self) -> Remark {
         Remark {
             id: ForgeId(self.id),
-            by_bot: self.author.as_ref().is_some_and(Actor::is_bot),
+            by_bot: self.author.as_ref().is_some_and(ActorAnswer::is_bot),
             author: login(self.author),
             text: self.body,
             at: self.created_at.into(),
@@ -291,7 +292,7 @@ impl Comment {
     }
 }
 
-impl Review {
+impl ReviewAnswer {
     /// `None` for one that isn't sent, or that only holds its threads.
     fn remark(self) -> Option<Remark> {
         let verdict = self.state.verdict()?;
@@ -300,7 +301,7 @@ impl Review {
         }
         Some(Remark {
             id: ForgeId(self.id),
-            by_bot: self.author.as_ref().is_some_and(Actor::is_bot),
+            by_bot: self.author.as_ref().is_some_and(ActorAnswer::is_bot),
             author: login(self.author),
             text: self.body,
             at: self.submitted_at?.into(),

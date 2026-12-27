@@ -432,3 +432,26 @@ fn a_token_that_cant_name_teams_reads_the_rest() {
     let read = github.pull_request(&repository.unwrap().unwrap(), 12);
     assert_eq!(read.unwrap().waiting_on, ["vera", "A team"]);
 }
+
+#[test]
+fn lists_the_token_cant_see_read_as_empty() {
+    let api = api(|_| {
+        let hidden = json!({
+            "reviewThreads": { "pageInfo": { "hasNextPage": false }, "nodes": null },
+            "reviewRequests": null,
+            "reviews": null,
+        });
+        let pull = with(discussed().0, hidden);
+        let error = json!({ "type": "FORBIDDEN", "message": "It isn't yours to see" });
+        let data = json!({ "viewer": { "login": "vera" }, "repository": { "pullRequest": pull } });
+        Ok(ok(json!({ "data": data, "errors": [error] })))
+    });
+    let github = GitHub { api };
+    let repository = github.find(&["github.com/ferry/ferry".into()]);
+    let read = github.pull_request(&repository.unwrap().unwrap(), 12);
+    let mut expected = discussed().1;
+    expected.threads.clear();
+    expected.waiting_on.clear();
+    expected.remarks.retain(|remark| remark.id.0 == "covered");
+    assert_eq!(read.unwrap(), expected);
+}

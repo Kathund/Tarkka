@@ -145,7 +145,13 @@ impl ReadingView {
         cx: &Context<Self>,
     ) -> Option<CommentCard> {
         let comment = self.comments.get(id)?;
-        let card = CommentCard::new(("comment", id), comment.said(), width)
+        let on_file = comment.is_on_file();
+        let said: Vec<_> = match on_file {
+            true => comment.said_by(self.projects.read(cx).now()).collect(),
+            false => comment.said().collect(),
+        };
+        let card = CommentCard::new(("comment", id), said, width)
+            .on_file(on_file)
             .open(comment.open)
             .current(self.comment_list.chosen() == Some(id))
             .on_turn(view_callback_with(

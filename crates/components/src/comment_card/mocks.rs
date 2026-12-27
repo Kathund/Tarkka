@@ -24,6 +24,11 @@ const THREAD: [(&str, &str); 3] = [
     ("mira", "Good, then this is fine."),
 ];
 
+fn aged() -> Vec<Said> {
+    let said = said(&THREAD[1..]).into_iter().zip(["2h", "1h"]);
+    said.map(|(said, age)| said.age(age)).collect()
+}
+
 const LONG: &str = "I ran this against last week's timetable. Two rows are wrong:\n\n| Sailing | Train | Late by | Held for | Left at | What the screens said |\n|---|---|--:|--:|---|---|\n| 09:40 North pier | 09:12 from Alder | 14 min | 10 min | 09:50 | Waiting for the 09:12, then nothing |\n| 10:05 Mill island | 09:41 from Fenwick | 6 min | 4 min | 10:09 | On time, which is wrong |\n\n## Holds that overlap\n\nWhen two trains are late for the same boat, the second hold replaces the first instead of taking the longer of the two. On Tuesday the 09:40 left while the 09:12 was still coming in.\n\n## Cancelled trains\n\nA cancelled train counts as late forever, so its boat waits the full ten minutes for nobody.\n\n1. The train is cancelled at 09:05\n2. The keeper holds the boat until 09:50\n3. The boat leaves with nobody on it\n\n> [!NOTE]\n> The office asked for cancelled trains to show on the screens too.\n\n```rust\nif train.is_cancelled() {\n    return None;\n}\n```\n\nI can open one for each if that's easier.";
 
 /// A page's width of cards.
@@ -85,6 +90,14 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             "Being read in the list",
                             sample("current", said(&THREAD), |card| card.current(true)),
                         ),
+                        (
+                            "On the whole file",
+                            sample("on-file", aged(), |card| card.on_file(true).open(true)),
+                        ),
+                        (
+                            "The same, closed",
+                            sample("on-file-closed", aged(), |card| card.on_file(true)),
+                        ),
                     ],
                 )
                 .section(
@@ -109,7 +122,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(930., 1200.),
+        .size(930., 1420.),
         mock::Mock::component("comment_card", "long", || {
             let long = || said(&[("kaito", LONG), ("jonas", "Both fixed.")]);
             crate::Gallery::new("CommentCard")

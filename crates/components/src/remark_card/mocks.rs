@@ -17,7 +17,7 @@ impl RenderOnce for Sample {
     fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let width = self.width.to_pixels(window.rem_size());
         let said = said(&[(self.who, self.text)]).remove(0);
-        let card = RemarkCard::new(self.id, said, "2h", width);
+        let card = RemarkCard::new(self.id, said.age("2h"), width);
         div().w(self.width).child((self.with)(card))
     }
 }

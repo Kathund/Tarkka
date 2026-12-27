@@ -1,6 +1,6 @@
 //! Every comment on the page: the threads others started and the ones you haven't sent.
 
-use std::{collections::BTreeSet, rc::Rc};
+use std::{collections::BTreeSet, rc::Rc, time::SystemTime};
 
 use components::{CodeLook, Part, Said};
 use gpui::{App, Pixels, Task};
@@ -13,7 +13,10 @@ use super::{
     measure::Measured,
     page_file::PageFile,
 };
-use crate::written::{Replaced, Written};
+use crate::{
+    age::age_or_now,
+    written::{Replaced, Written},
+};
 
 /// Who a comment that isn't sent is from.
 const YOU: &str = "You";
@@ -122,6 +125,29 @@ impl Comment {
         })
     }
 
+    /// The same with how long before `now` each was said, where the forge knows it.
+    pub fn said_by(&self, now: SystemTime) -> impl Iterator<Item = Said> {
+        let comments = self.thread.comments.iter().zip(self.said());
+        comments.map(move |(comment, said)| match &comment.on_forge {
+            Some(known) => said.age(age_or_now(now, known.at)),
+            None => said,
+        })
+    }
+
+    pub fn is_on_file(&self) -> bool {
+        self.thread.place == ReviewPlace::File
+    }
+
+    /// The row it goes under. `None` when its lines don't show.
+    fn row(&self, lines: &Lines) -> Option<usize> {
+        let file = self.file?;
+        if self.is_on_file() {
+            return Some(lines.header(file));
+        }
+        let (_, last) = self.lines()?;
+        lines.row_of(file, last)
+    }
+
     pub fn toggle(&mut self) {
         self.open = !self.open;
         self.height = None;
@@ -226,6 +252,7 @@ impl Comments {
             None => Document::comment(&comment.text),
         });
         let written = written.map(Written::new);
+        let open = status == Status::Unsent || thread.place == ReviewPlace::File;
         self.all.push(Comment {
             id,
             file,
@@ -237,7 +264,7 @@ impl Comments {
             thread,
             status,
             included,
-            open: status == Status::Unsent,
+            open,
             code: None,
         });
         id
@@ -265,10 +292,7 @@ impl Comments {
     pub fn put_in_order(&mut self, lines: &Lines) {
         let mut comments: Vec<_> = self.all.iter().collect();
         comments.sort_by_cached_key(|comment| {
-            let row = comment
-                .file
-                .zip(comment.lines())
-                .and_then(|(file, (_, last))| lines.row_of(file, last));
+            let row = comment.row(lines);
             // Those with no lines to show go last, together with others on their file.
             (row.is_none(), row, comment.thread.path.clone(), comment.id)
         });
@@ -304,9 +328,10 @@ impl Comments {
     /// Leaves out resolved ones, which are only in the list.
     pub fn rows(&self) -> impl Iterator<Item = Under> {
         self.all.iter().filter_map(|comment| {
-            let (file, (_, line)) = comment.file.zip(comment.lines())?;
-            (!comment.thread.resolved).then_some(Under {
-                file,
+            let line = comment.lines().map(|(_, last)| last);
+            let shows = !comment.thread.resolved && (line.is_some() || comment.is_on_file());
+            shows.then_some(Under {
+                file: comment.file?,
                 line,
                 kind: RowKind::Comment(comment.id),
             })

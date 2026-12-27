@@ -10,6 +10,7 @@ use gpui::{App, AppContext, Entity};
 
 use self::blocks::{BLOCKS, Block, GUIDE, HEAD, MANIFEST};
 pub(super) use self::threads::on_forge;
+use self::threads::on_whole_file;
 pub use self::threads::{everyday_threads, sweeping_threads};
 use super::{
     FakeGit, as_of,
@@ -96,6 +97,7 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
         review("mira", Verdict::Commented),
     ];
     full.threads = everyday_threads(&everyday(cx), cx);
+    full.threads.push(on_whole_file());
     full.remarks = everyday_remarks();
     let repository = ForgeRepository {
         remote: "github.com/ferry/ferry".into(),

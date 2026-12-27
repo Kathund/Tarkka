@@ -247,7 +247,7 @@ impl ReadingView {
         })
     }
 
-    /// Brings the comment's lines into view beside the list.
+    /// Brings the comment's lines into view beside the list, or its file.
     fn choose_comment(&mut self, id: Option<CommentId>, window: &Window, cx: &mut Context<Self>) {
         let list = &mut self.comment_list;
         list.chosen = id;
@@ -269,6 +269,16 @@ impl ReadingView {
                 self.set_current(change.unwrap_or(self.lines.changes_in(file).start), cx);
                 self.glide(landing, window, cx);
             }
+        }
+        let on_file = id.and_then(|id| self.comments.get(id));
+        let file = on_file.filter(|comment| comment.is_on_file());
+        if let Some(file) = file.and_then(|comment| comment.file)
+            && self.is_measured(window, cx)
+        {
+            self.pick = None;
+            self.set_current(self.lines.changes_in(file).start, cx);
+            let top = self.geometry.top(self.lines.header(file));
+            self.glide(top, window, cx);
         }
         cx.notify();
     }

@@ -38,6 +38,7 @@ pub struct Said {
     text: Rc<Document>,
     look: Rc<[CodeLook]>,
     turned: BTreeSet<Part>,
+    age: Option<SharedString>,
 }
 
 /// A part of a comment that opens and closes.
@@ -56,7 +57,14 @@ impl Said {
             text,
             look: Rc::default(),
             turned: BTreeSet::new(),
+            age: None,
         }
+    }
+
+    /// How long ago it was said, such as `2h`.
+    pub fn age(mut self, age: impl Into<SharedString>) -> Self {
+        self.age = Some(age.into());
+        self
     }
 
     /// The colors and changed lines of each block of code in it.
@@ -141,6 +149,14 @@ impl Said {
             .child(Avatar::new(self.author.clone()))
     }
 
+    pub(crate) fn aged(&self, cx: &App) -> Option<Div> {
+        let age = div()
+            .flex_none()
+            .typeset(cx.density().small)
+            .text_color(cx.theme().colors.text_faint);
+        Some(age.child(self.age.clone()?))
+    }
+
     /// The picture and the name, as they start the line over what was said.
     pub(crate) fn titled(&self, cx: &App) -> Div {
         div()
@@ -160,6 +176,19 @@ impl Said {
             .text_color(cx.theme().colors.text_strong)
             .child(self.author.clone())
     }
+}
+
+/// What goes right after someone's name to say what they did, or where.
+pub(crate) fn after_name(icon: Icon, words: &'static str, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1p5()
+        .typeset(cx.density().small)
+        .text_color(cx.theme().colors.text_muted)
+        .child(icon)
+        .child(words)
 }
 
 /// Who replied to the first of `said` and how many times, or nothing when nobody has.
@@ -329,6 +358,7 @@ impl RenderOnce for SaidInFull {
             .child(self.said.name(cx).min_w_0().overflow_hidden())
             .children(self.beside)
             .child(div().flex_1())
+            .children(self.said.aged(cx))
             .children(self.after);
         div()
             .relative()

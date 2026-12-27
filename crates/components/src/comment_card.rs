@@ -4,11 +4,12 @@
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Div, ElementId, Pixels, Stateful, Window, div, prelude::*};
-use theme::{ActiveTheme, ColorRole, Dp, Typeset, dp};
+use theme::{ActiveTheme, ColorRole, Dp, IconSize, Typeset, dp};
 
 use crate::{
-    Button, ButtonStyle, Callback, DiffRow, OnClick as _, Part, Said, callback, child_id,
-    comment_text::{SaidInFull, replies},
+    Button, ButtonStyle, Callback, DiffRow, Icon, IconName, OnClick as _, Part, Said, callback,
+    child_id,
+    comment_text::{SaidInFull, after_name, replies},
     height_at, natural_width,
 };
 
@@ -32,6 +33,7 @@ pub struct CommentCard {
     /// What changing and deleting it do, when it's yours to change.
     changes: Option<[Callback<()>; 2]>,
     not_sent: bool,
+    on_file: bool,
     on_turn: Option<Callback<(usize, Part)>>,
 }
 
@@ -51,6 +53,7 @@ impl CommentCard {
             on_click: None,
             changes: None,
             not_sent: false,
+            on_file: false,
             on_turn: None,
         }
     }
@@ -85,6 +88,12 @@ impl CommentCard {
     /// Says that one you can change isn't sent yet, for where it can be.
     pub fn not_sent(mut self) -> Self {
         self.not_sent = true;
+        self
+    }
+
+    /// Says that it's on the whole file, for one that isn't under a line.
+    pub fn on_file(mut self, on_file: bool) -> Self {
+        self.on_file = on_file;
         self
     }
 
@@ -172,6 +181,12 @@ impl RenderOnce for CommentCard {
             true => (changes, None),
             false => (None, changes),
         };
+        let mut place = self.on_file.then(|| {
+            let icon = Icon::new(IconName::FileText)
+                .size(IconSize::Medium)
+                .color(colors.text_muted);
+            after_name(icon, "on the whole file", cx).into_any_element()
+        });
         let rows: Vec<AnyElement> = match self.open {
             true => {
                 let said = self.said.into_iter().enumerate();
@@ -179,6 +194,7 @@ impl RenderOnce for CommentCard {
                     let id = child_id(&id, index.to_string());
                     SaidInFull::new(id, said, inside, (PADDING_X, PADDING_X))
                         .when(index % 2 == 1, SaidInFull::stripe)
+                        .beside(place.take())
                         .after(beside.take())
                         .on_turn(turns(&self.on_turn, index))
                         .into_any_element()
@@ -195,6 +211,7 @@ impl RenderOnce for CommentCard {
                         .px(PADDING_X)
                         .py(PADDING_Y)
                         .child(said.brief(child_id(&id, "brief"), true, background, cx))
+                        .children(place)
                         .children(replies)
                         .into_any_element()
                 });

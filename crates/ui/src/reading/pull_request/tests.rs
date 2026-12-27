@@ -43,7 +43,7 @@ fn page_with(
     (view, cx)
 }
 
-/// How many threads are on the page, each under the last line it's on.
+/// How many threads are on the page, each under the last line it's on or its file's name.
 fn placed(view: &ReadingView) -> usize {
     let rows = view.lines.rows.iter().enumerate();
     let threads = rows.filter_map(|(at, row)| match row.kind {
@@ -52,11 +52,11 @@ fn placed(view: &ReadingView) -> usize {
     });
     let mut placed = 0;
     for (at, comment) in threads {
-        let above = view.lines.rows[..at]
-            .iter()
-            .rev()
-            .find_map(|row| row.line());
-        assert_eq!(above, comment.lines().map(|(_, last)| last));
+        let above = &view.lines.rows[at - 1];
+        match comment.is_on_file() {
+            true => assert_eq!(above.kind, RowKind::Header),
+            false => assert_eq!(above.line(), comment.lines().map(|(_, last)| last)),
+        }
         placed += 1;
     }
     placed
@@ -154,7 +154,7 @@ fn closing_the_comments_goes_back_to_where_the_overview_was(cx: &mut TestAppCont
     view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
     scroll(&view, 40., cx);
     let there = scrolled(&view, cx);
-    let comments = cx.debug_bounds("button:Comments 8").unwrap();
+    let comments = cx.debug_bounds("button:Comments 9").unwrap();
     click(cx, comments.center());
     press(cx, "space");
     assert!(reading(&view, cx).is_some());
@@ -247,7 +247,7 @@ fn a_bot_s_remark_opens_and_folds_when_it_s_clicked(cx: &mut TestAppContext) {
 fn a_review_counts_the_threads_its_button_lists(cx: &mut TestAppContext) {
     let (view, cx) = page(Arc::new(FakeGit::default()), cx);
     for (button, count) in [
-        ("button:4 line comments", "4"),
+        ("button:5 line comments", "5"),
         ("button:6 line comments", "6"),
     ] {
         let button = cx.debug_bounds(button).unwrap();
@@ -258,4 +258,27 @@ fn a_review_counts_the_threads_its_button_lists(cx: &mut TestAppContext) {
         view.update_in(cx, |view, window, cx| view.close_comments(true, window, cx));
         settle(cx);
     }
+}
+
+#[gpui::test]
+fn choosing_a_comment_on_a_whole_file_goes_to_the_file(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
+    let comments = cx.debug_bounds("button:Comments 9").unwrap();
+    click(cx, comments.center());
+    let mut on_file = None;
+    for _ in 0..9 {
+        press(cx, "space");
+        on_file = view.read_with(cx, |view, _| {
+            let comment = view.comments.get(view.comment_list.chosen()?)?;
+            comment.is_on_file().then_some(comment.file).flatten()
+        });
+        if on_file.is_some() {
+            break;
+        }
+    }
+    let file = on_file.expect("one of them is on a whole file");
+    assert_eq!(reading(&view, cx), Some(file));
+    let header = view.read_with(cx, |view, _| view.geometry.top(view.lines.header(file)));
+    assert_eq!(scrolled(&view, cx), header);
 }

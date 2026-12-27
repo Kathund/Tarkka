@@ -10,7 +10,7 @@ use model::{
 };
 
 use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
-use crate::sign_in::SignIn;
+use crate::sign_in::{SignIn, StepEnded};
 
 /// Asks the forge for everything about it.
 type Ask = Box<dyn Fn(&mut App) -> Task<Result<FullPullRequest>>>;
@@ -24,6 +24,8 @@ pub(super) struct Reader {
     pub sign_in: Entity<SignIn>,
     /// These go on the page once its files are there.
     awaited: Vec<ReviewThread>,
+    /// Whether the forge hasn't answered yet.
+    asking: bool,
     _reading: Task<()>,
 }
 
@@ -62,6 +64,12 @@ impl ReadingView {
         view.comments.issues = Some(issues);
         cx.observe(&sign_in, |this, _, cx| this.explain_again(cx))
             .detach();
+        cx.subscribe(&sign_in, |this, _, _: &StepEnded, cx| {
+            if let Some(Unread::Problem(_)) = this.unread() {
+                this.read_itself(cx);
+            }
+        })
+        .detach();
         view.reader = Some(Reader {
             ask: Box::new(ask),
             commits: PullRequestCommits::new(&repository, &pull),
@@ -69,6 +77,7 @@ impl ReadingView {
             worktree,
             sign_in,
             awaited: Vec::new(),
+            asking: false,
             _reading: Task::ready(()),
         });
         view.overview = Some(Overview::opening(pull, cx));
@@ -88,28 +97,40 @@ impl ReadingView {
         view
     }
 
-    /// Asks the forge and Git at once, or only Git when the forge has answered.
     fn read_itself(&mut self, cx: &mut Context<Self>) {
         self.wait_again(cx);
+        self.start_reading(cx);
+    }
+
+    /// Asks the forge and Git at once, or only Git when the forge has answered. Does nothing while
+    /// the forge is being asked.
+    fn start_reading(&mut self, cx: &mut Context<Self>) {
         let opening = self.is_opening();
-        let Some(reader) = &mut self.reader else {
+        let Some(reader) = self.reader.as_mut().filter(|reader| !reader.asking) else {
             return;
         };
+        reader.asking = opening;
         let asking = opening.then(|| (reader.ask)(cx));
         let mut comparing = reader.compare(&self.projects, cx);
         reader._reading = cx.spawn(async move |this, cx| {
             if let Some(asking) = asking {
                 let answer = asking.await;
-                let opened = this.update(cx, |this, cx| match answer {
-                    Ok(full) => {
-                        if let Some(newer) = this.opened(full, cx) {
-                            comparing = newer;
-                        }
-                        true
+                let opened = this.update(cx, |this, cx| {
+                    if let Some(reader) = &mut this.reader {
+                        reader.asking = false;
                     }
-                    Err(error) => {
-                        this.failed(error, cx);
-                        false
+                    match answer {
+                        Ok(full) => {
+                            this.wait_again(cx);
+                            if let Some(newer) = this.opened(full, cx) {
+                                comparing = newer;
+                            }
+                            true
+                        }
+                        Err(error) => {
+                            this.failed(error, cx);
+                            false
+                        }
                     }
                 });
                 if !opened.unwrap_or(false) {
@@ -143,11 +164,12 @@ impl ReadingView {
     }
 
     /// Reads it again if the forge refused and may not anymore, for when someone comes back to it.
+    /// Why it refused stays until it answers, since nobody asked for this.
     pub fn read_if_unread(&mut self, now: SystemTime, cx: &mut Context<Self>) {
         if let Some(Unread::Problem(problem)) = self.unread()
             && problem.may_be_over(now)
         {
-            self.read_itself(cx);
+            self.start_reading(cx);
         }
     }
 

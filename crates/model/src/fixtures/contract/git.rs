@@ -5,6 +5,7 @@ mod commits;
 mod files;
 mod history;
 mod merges;
+mod pull_requests;
 mod rebases;
 mod settling;
 mod staging;
@@ -19,6 +20,7 @@ use std::path::Path;
 use crate::GitBackend;
 
 pub use merges::{a_merge_that_stops, merge_commit};
+pub use pull_requests::a_pull_request_is_downloaded_and_read;
 pub use rebases::{a_rebase_refused_partway, a_rebase_that_stops_twice};
 pub use settling::{
     a_pop_says_when_a_new_file_was_left_out, a_popped_stash_is_dropped_with_its_conflicts,

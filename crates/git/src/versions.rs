@@ -22,14 +22,15 @@ pub(crate) fn versions(
     files: &[ChangedFile],
 ) -> Result<Vec<Result<FileVersions>>> {
     let old_paths: Vec<_> = files.iter().map(ChangedFile::old_path).collect();
-    let (old, new) = match source {
-        Source::Uncommitted => (Tree::read(cli, "HEAD", &old_paths)?, None),
-        Source::Commit(sha) => {
-            let paths: Vec<_> = files.iter().map(|file| file.path.as_path()).collect();
-            let new = Tree::read(cli, sha, &paths)?;
-            (Tree::read(cli, &format!("{sha}^"), &old_paths)?, Some(new))
-        }
+    let old = match source {
+        Source::Uncommitted => "HEAD".to_owned(),
+        Source::Commit(sha) => format!("{sha}^"),
+        Source::Between { from, .. } => from.to_string(),
     };
+    let old = Tree::read(cli, &old, &old_paths)?;
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_path()).collect();
+    let new = source.commit().map(|sha| Tree::read(cli, sha, &paths));
+    let new = new.transpose()?;
     let wanted: Vec<_> = (files.iter())
         .flat_map(|file| {
             let new = new.as_ref().and_then(|new| new.blob(&file.path));

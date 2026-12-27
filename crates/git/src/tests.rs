@@ -1440,6 +1440,84 @@ fn keeps_the_contract_for_a_merge_that_stops() {
     contract::a_merge_that_stops(&git, &repo.path(), WORK_SETUP, &files);
 }
 
+/// A repository whose remote has pull request 1, which the repository lacks. The base branch has
+/// gone on since the pull request's started.
+fn with_pull_request() -> (Repo, PullRequestCommits) {
+    let repo = Repo::new();
+    repo.write("edited", "a\n");
+    repo.write("moved from", "one\ntwo\nthree\n");
+    repo.write("removed", "gone\n");
+    repo.commit_all("first");
+    repo.run(&["clone", "-q", "--bare", ".", "../remote.git"]);
+    let remote = repo.dir.path().join("remote.git");
+    repo.run(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    // Pushed from a clone, so the repository never has the commits.
+    let forked = Repo {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    let (from, to) = (remote.to_str().unwrap(), forked.path());
+    repo.run(&["clone", "-q", from, to.to_str().unwrap()]);
+    fs::write(forked.dir.path().join("gitconfig"), "").unwrap();
+    forked.write("on base", "later\n");
+    forked.commit_all("on main");
+    forked.run(&["push", "-q", "origin", "HEAD"]);
+    let base = forked.rev_parse("HEAD");
+    forked.run(&["checkout", "-q", "-b", "feat", "HEAD~1"]);
+    forked.write("added", "new\n");
+    forked.write("edited", "b\n");
+    forked.run(&["mv", "moved from", "moved to"]);
+    forked.run(&["rm", "-q", "removed"]);
+    forked.commit_all("on feat");
+    forked.run(&["push", "-q", "origin", "HEAD:refs/pull/1/head"]);
+    let commits = PullRequestCommits {
+        remote: model::remote_key(remote.to_str().unwrap()),
+        base,
+        head: forked.rev_parse("HEAD"),
+        head_ref: "refs/pull/1/head".into(),
+    };
+    (repo, commits)
+}
+
+#[test]
+fn keeps_the_contract_for_a_pull_request() {
+    let (repo, commits) = with_pull_request();
+    contract::a_pull_request_is_downloaded_and_read(&GitCli::from_env(), &repo.path(), &commits);
+}
+
+/// `git pull` reads `FETCH_HEAD` after its fetch, so a download at that moment can't replace it.
+#[test]
+fn downloading_a_pull_request_writes_no_ref_even_when_the_remote_tracks_them() {
+    let (repo, commits) = with_pull_request();
+    let refspec = "+refs/pull/*/head:refs/remotes/origin/pull/*";
+    repo.run(&["config", "--add", "remote.origin.fetch", refspec]);
+    repo.run(&["config", "remote.origin.tagOpt", "--tags"]);
+    let remote = repo.dir.path().join("remote.git");
+    repo.run(&["-C", remote.to_str().unwrap(), "tag", "v1", &commits.head]);
+    let fetch_head = repo.path().join(".git/FETCH_HEAD");
+    fs::write(&fetch_head, "left by a fetch").unwrap();
+    let refs = || {
+        let output = repo.command().args(["for-each-ref"]).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+
+    let before = refs();
+    GitCli::from_env()
+        .pull_request_changes(&repo.path(), Trust::Trusted, &commits)
+        .unwrap();
+    assert_eq!(refs(), before);
+    assert_eq!(fs::read_to_string(fetch_head).unwrap(), "left by a fetch");
+}
+
+#[test]
+fn a_pull_request_reads_as_it_was_listed_after_a_force_push() {
+    let (repo, commits) = with_pull_request();
+    let remote = repo.dir.path().join("remote.git");
+    let at = remote.to_str().unwrap();
+    repo.run(&["-C", at, "update-ref", "refs/pull/1/head", &commits.base]);
+    let read = GitCli::from_env().pull_request_changes(&repo.path(), Trust::Trusted, &commits);
+    assert_eq!(read.unwrap().files.len(), 4);
+}
+
 /// Leaves `repo` as the sample dotfiles are on their work-setup branch, with `commits` that main,
 /// its upstream, lacks.
 fn on_work_setup(repo: &Repo, commits: &[model::fixtures::BranchCommit]) {

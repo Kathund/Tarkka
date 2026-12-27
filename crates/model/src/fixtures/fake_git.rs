@@ -2,6 +2,7 @@
 //! the samples, along with the repositories' branches and stashes.
 
 mod leftovers;
+mod pull_requests;
 mod rebase;
 mod removal;
 mod worktree;
@@ -22,10 +23,11 @@ use gpui::SharedString;
 use super::states::State;
 use super::{BranchCommit, changes};
 use crate::{
-    Base, Branch, ChangedFile, Changes, Checkout, ConflictSide, ConflictSides, Earlier, FileSource,
-    FileVersions, FixtureGap, GitBackend, Head, InProgress, LeftBy, Loss, Merged, Popped, Prompts,
-    Rebasing, Reconcile, RemoteBranch, Repository, Restore, Restored, Source, Stash, TomlFile,
-    Tracking, Trust, Unmerged, Upstream, Version, Worktree, WorktreeFiles, clock, git_order,
+    Base, Branch, ChangedFile, Changes, Checkout, Comparison, ConflictSide, ConflictSides, Earlier,
+    FileSource, FileVersions, FixtureGap, GitBackend, Head, InProgress, LeftBy, Loss, Merged,
+    Popped, Prompts, PullRequestCommits, Rebasing, Reconcile, RemoteBranch, Repository, Restore,
+    Restored, Source, Stash, TomlFile, Tracking, Trust, Unmerged, Upstream, Version, Worktree,
+    WorktreeFiles, clock, git_order,
 };
 pub(super) use rebase::BeforeRebase;
 pub(super) use worktree::{ConflictStages, Described, FakeWorktree, Recorded, SetAside, set};
@@ -87,12 +89,15 @@ pub struct FakeGit {
     links: Mutex<HashMap<PathBuf, PathBuf>>,
     /// What each branch's base lacks of it, apart from its worktree's commits.
     lacked: Mutex<removal::Lacked>,
+    offered: Mutex<Vec<pull_requests::Offered>>,
 }
 
 /// A call to [`FakeGit`] that talks to a remote.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemoteCall {
     Fetch(Prompts),
+    /// Downloading a pull request's commits.
+    PullRequest,
     Pull,
     Push,
 }
@@ -247,6 +252,7 @@ impl FakeGit {
             reached_remote: Mutex::default(),
             links: Mutex::default(),
             lacked: Mutex::new(removal::sample_lacked()),
+            offered: Mutex::default(),
         }
     }
 
@@ -364,10 +370,14 @@ impl FakeGit {
         self.note_read(worktree, Some(&file.path), trust);
         let revision = match source {
             Source::Commit(sha) => sha.as_ref(),
+            Source::Between { to, .. } => to.as_ref(),
             Source::Uncommitted => "HEAD",
         };
         let show = format!("show {revision}:{}", file.path.display());
         self.refuse(FailingRead::Versions, worktree, &show)?;
+        if let Source::Between { from, to } = source {
+            return self.versions_between(from, to, file);
+        }
         let from = file.old_path();
         let editor_sample = changes::editor_sample(worktree, &file.path);
         let versions = self.in_worktree(worktree, |state| {
@@ -753,6 +763,16 @@ impl GitBackend for FakeGit {
         Ok(read
             .map(|file| self.file_versions(worktree, trust, source, file))
             .collect())
+    }
+
+    fn pull_request_changes(
+        &self,
+        worktree: &Path,
+        trust: Trust,
+        commits: &PullRequestCommits,
+    ) -> Result<Comparison> {
+        self.note_trust("pull_request_changes", worktree, trust)?;
+        self.compare(worktree, trust, commits)
     }
 
     fn conflict_sides(&self, worktree: &Path, trust: Trust, path: &Path) -> Result<ConflictSides> {

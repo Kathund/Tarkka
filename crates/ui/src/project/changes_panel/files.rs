@@ -238,6 +238,7 @@ fn element_name(key: &FileKey) -> String {
     match &key.source {
         Source::Uncommitted => format!("uncommitted-{path}"),
         Source::Commit(sha) => format!("{sha}-{path}"),
+        Source::Between { from, to } => format!("{from}-{to}-{path}"),
     }
 }
 

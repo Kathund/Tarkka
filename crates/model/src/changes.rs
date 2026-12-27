@@ -157,6 +157,21 @@ pub fn list_order(path: &Path) -> impl Ord + use<> {
 pub enum Source {
     Uncommitted,
     Commit(SharedString),
+    /// What the commit `to` has against `from`, such as a pull request's. Both are in full.
+    Between {
+        from: SharedString,
+        to: SharedString,
+    },
+}
+
+impl Source {
+    /// The commit its new text is in. `None` for uncommitted files, which are on disk.
+    pub fn commit(&self) -> Option<&SharedString> {
+        match self {
+            Source::Uncommitted => None,
+            Source::Commit(sha) | Source::Between { to: sha, .. } => Some(sha),
+        }
+    }
 }
 
 /// A file in one of a worktree's lists, by its path.
@@ -741,11 +756,13 @@ impl Changes {
         files.find(|file| file.path == key.path)
     }
 
-    /// The uncommitted files, or a commit's. A commit that isn't listed has none.
+    /// The uncommitted files, or a commit's. A commit that isn't listed has none, and nor does
+    /// what's between two.
     pub fn files(&self, source: &Source) -> &[FileChange] {
         match source {
             Source::Uncommitted => &self.uncommitted,
             Source::Commit(sha) => self.commit(sha).map_or(&[], |commit| &commit.files),
+            Source::Between { .. } => &[],
         }
     }
 }

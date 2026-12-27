@@ -328,7 +328,7 @@ pub(crate) fn log(output: &[u8]) -> Vec<LoggedCommit> {
                 merge: parents.split_ascii_whitespace().count() > 1,
                 title,
                 description,
-                files: logged_files(record.get(header_end + 1..).unwrap_or_default()),
+                files: compared_files(record.get(header_end + 1..).unwrap_or_default()),
             })
         })
         .collect()
@@ -382,8 +382,8 @@ pub(crate) fn differences(output: &[u8]) -> Vec<Difference> {
     differences
 }
 
-/// The `--raw` entries of one commit, followed by the `--numstat` entries for the same files.
-fn logged_files(entries: &[u8]) -> Vec<FileChange> {
+/// The files in `--raw` entries followed by the `--numstat` entries for the same files.
+pub(crate) fn compared_files(entries: &[u8]) -> Vec<FileChange> {
     let mut files: Vec<FileChange> = Vec::new();
     let mut by_path = HashMap::new();
     let mut fields = entries.split(|&byte| byte == 0);

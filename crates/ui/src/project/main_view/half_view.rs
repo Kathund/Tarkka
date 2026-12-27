@@ -179,10 +179,7 @@ impl MainView {
             .unsaved(tab.unsaved(cx))
             .when_some(folder.filter(|_| shared), components::Tab::detail)
             .when_some(
-                match source {
-                    Source::Commit(sha) => Some(short_sha(sha).to_owned()),
-                    Source::Uncommitted => None,
-                },
+                source.commit().map(|sha| short_sha(sha).to_owned()),
                 components::Tab::sha,
             )
             .when(conflicted, |tab| {
@@ -290,7 +287,7 @@ impl MainView {
         let theme = cx.theme();
         let colors = &theme.colors;
         let mut crumbs = Vec::new();
-        if let Source::Commit(sha) = source {
+        if let Some(sha) = source.commit() {
             crumbs.push(
                 div()
                     .flex()

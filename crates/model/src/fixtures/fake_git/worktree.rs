@@ -230,6 +230,7 @@ impl FakeWorktree {
         let (old_origin, new_origin) = self.origins(source)?;
         let (old, new) = match source {
             Source::Uncommitted => (read(&self.head, from), read(&self.disk, path)),
+            Source::Between { .. } => return None,
             Source::Commit(sha) => {
                 let recorded = self.commits.iter().find(|it| it.commit.sha == *sha)?;
                 let files = || recorded.commit.files.iter().zip(&recorded.versions);
@@ -268,6 +269,7 @@ impl FakeWorktree {
                     FileOrigin::Commit(Some(made.to_string())),
                 ))
             }
+            Source::Between { .. } => None,
         }
     }
 
@@ -733,7 +735,7 @@ fn popped_onto(ours: Option<&Version>, theirs: Option<&Version>) -> Version {
 /// What `to` changes against `from`, as each path, the path a rename came from, and its status.
 /// With `renames`, a deleted file pairs with an added one when at least half their lines match,
 /// as Git pairs them.
-fn tree_changes(
+pub(super) fn tree_changes(
     from: &Tree,
     to: &Tree,
     renames: bool,
@@ -774,7 +776,7 @@ fn similar(old: &Version, new: &Version) -> bool {
 }
 
 /// The lines `new` adds and removes from `old`. A binary file has none.
-fn line_counts(old: &Version, new: &Version) -> (usize, usize) {
+pub(super) fn line_counts(old: &Version, new: &Version) -> (usize, usize) {
     fn text(version: &Version) -> Option<&str> {
         match version {
             Version::Text(text) => Some(text),

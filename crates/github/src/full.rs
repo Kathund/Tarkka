@@ -52,7 +52,7 @@ struct ReviewerAnswer {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ReviewThreadAnswer {
+pub(crate) struct ReviewThreadAnswer {
     id: String,
     path: String,
     subject_type: String,
@@ -81,7 +81,7 @@ enum DiffSideAnswer {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ReviewCommentAnswer {
+pub(crate) struct ReviewCommentAnswer {
     id: String,
     author: Option<ActorAnswer>,
     body: String,
@@ -121,8 +121,22 @@ fn thread_comments() -> Paged {
     Paged {
         on: "PullRequestReviewThread",
         field: "comments",
-        item: format!("id {AUTHOR} body createdAt state diffHunk"),
+        item: comment_fields(),
     }
+}
+
+/// What to read of a comment on code, for a [`ReviewCommentAnswer`].
+pub(crate) fn comment_fields() -> String {
+    format!("id {AUTHOR} body createdAt state diffHunk")
+}
+
+/// What to read of a thread, for a [`ReviewThreadAnswer`].
+pub(crate) fn thread_fields() -> String {
+    format!(
+        "id path subjectType isResolved viewerCanReply viewerCanResolve viewerCanUnresolve \
+         line diffSide startLine startDiffSide originalLine originalStartLine {}",
+        thread_comments().first()
+    )
 }
 
 pub(crate) fn read(
@@ -151,14 +165,7 @@ fn read_with(
              ... on Mannequin {{ login }}{team} }}"
         ),
     );
-    let threads = on_pull(
-        "reviewThreads",
-        format!(
-            "id path subjectType isResolved viewerCanReply viewerCanResolve viewerCanUnresolve \
-             line diffSide startLine startDiffSide originalLine originalStartLine {}",
-            thread_comments().first()
-        ),
-    );
+    let threads = on_pull("reviewThreads", thread_fields());
     let comments = on_pull("comments", format!("id {AUTHOR} body createdAt"));
     let reviews = on_pull("reviews", format!("id {AUTHOR} body state submittedAt"));
     let query = format!(
@@ -206,7 +213,7 @@ fn read_with(
 }
 
 impl ReviewThreadAnswer {
-    fn read(self, api: &Api) -> Result<ReviewThread> {
+    pub(crate) fn read(self, api: &Api) -> Result<ReviewThread> {
         let place = self.place();
         let comments = thread_comments().all(api, &self.id, self.comments)?;
         Ok(ReviewThread {
@@ -266,7 +273,7 @@ fn end_of(hunk: &str, lines: usize) -> String {
 }
 
 impl ReviewCommentAnswer {
-    fn read(self) -> ReviewComment {
+    pub(crate) fn read(self) -> ReviewComment {
         ReviewComment {
             author: login(self.author),
             text: self.body,

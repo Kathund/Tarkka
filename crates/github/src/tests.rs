@@ -4,16 +4,19 @@ use jiff::Timestamp;
 use model::{
     ChangedPaths, Check, CheckState, Checks, CommentOnForge, DiffLine, ForgeId, ForgeProblem,
     Label, PullRequest, Remark, Review, ReviewComment, ReviewPlace, ReviewThread, ThreadOnForge,
-    TokenSource, Verdict,
+    TokenSource, Verdict, WriteProblem,
     fixtures::contract::forge::{Served, fails_with},
 };
 use serde_json::{Value, json};
 
+use self::discussed::Discussed;
 use super::*;
 use crate::{
     api::Request,
     test_support::{api, ok},
 };
+
+mod discussed;
 
 /// A time on the `day`th of March.
 fn day(day: u32) -> String {
@@ -342,20 +345,31 @@ fn more_threads() -> Value {
     page(&[on_file, thread("outdated", json!({}))])
 }
 
-/// A GitHub with [`busy`] and two quiet pull requests open, and a page for each two.
+/// A GitHub with [`busy`] and two quiet pull requests open, and a page for each two. [`busy`] can be
+/// written on.
 fn github() -> GitHub {
-    let api = api(|request| {
+    let discussed = Mutex::new(Discussed::new(discussed().0, more_threads()));
+    let api = api(move |request| {
         let Request::Query(body) = request else {
             panic!("it knows who is signed in");
         };
         let body: Value = serde_json::from_str(&body)?;
         let query = body["query"].as_str().unwrap();
         let variables = &body["variables"];
+        let mut discussed = discussed.lock().unwrap();
+        if let Some(change) = query.split_once("changed: ") {
+            let (mutation, _) = change.1.split_once('(').unwrap();
+            return Ok(ok(discussed.change(mutation, &variables["input"])));
+        }
         if query.starts_with("query Page") {
             assert_eq!(variables["after"], "more");
             return Ok(ok(
-                json!({ "data": { "node": { "page": more_threads() } } }),
+                json!({ "data": { "node": { "page": discussed.more_threads() } } }),
             ));
+        }
+        if query.starts_with("query Pending") {
+            assert_eq!(variables["id"], "pull-12");
+            return Ok(ok(json!({ "data": { "node": discussed.pending() } })));
         }
         let (repository, errors) = if query.starts_with("query Open") {
             let pulls = match variables["after"].as_str() {
@@ -366,7 +380,7 @@ fn github() -> GitHub {
             let pulls = with(pulls, json!({ "totalCount": 3 }));
             (json!({ "pullRequests": pulls }), json!([]))
         } else if variables["number"] == 12 {
-            (json!({ "pullRequest": discussed().0 }), json!([]))
+            (json!({ "pullRequest": discussed.pull() }), json!([]))
         } else {
             let error = json!({ "type": "NOT_FOUND", "message": "No such pull request" });
             (json!({ "pullRequest": null }), json!([error]))
@@ -454,4 +468,34 @@ fn lists_the_token_cant_see_read_as_empty() {
     expected.waiting_on.clear();
     expected.remarks.retain(|remark| remark.id.0 == "covered");
     assert_eq!(read.unwrap(), expected);
+}
+
+#[test]
+fn a_review_started_for_a_reply_stays_when_github_doesnt_answer() {
+    let started = Mutex::new(Vec::new());
+    let api = api(move |request| {
+        let Request::Query(body) = request else {
+            panic!("it knows who is signed in");
+        };
+        if body.contains("query Pending") {
+            let reviews = json!({ "nodes": *started.lock().unwrap() });
+            return Ok(ok(json!({ "data": { "node": { "reviews": reviews } } })));
+        }
+        if body.contains("changed: addPullRequestReview(") {
+            let empty = json!({ "id": "started", "body": "", "comments": { "totalCount": 0 } });
+            started.lock().unwrap().push(empty.clone());
+            let changed = json!({ "pullRequestReview": empty });
+            return Ok(ok(json!({ "data": { "changed": changed } })));
+        }
+        // The reply may still get into the review, so deleting that could lose it.
+        assert!(body.contains("changed: addPullRequestReviewThreadReply("));
+        Ok(crate::api::Reply {
+            status: 502,
+            ..Default::default()
+        })
+    });
+    let [pull, thread] = ["pull-12", "on-lines"].map(|id| ForgeId(id.into()));
+    let reply = GitHub { api }.reply(&pull, &thread, "Because.", true);
+    let error = reply.unwrap_err();
+    assert_eq!(error.downcast_ref(), Some(&WriteProblem::Unanswered));
 }

@@ -1,13 +1,18 @@
-//! A `ForgeBackend` that answers from the ferry company's pull requests, a part at a time.
+//! A `ForgeBackend` that answers from the ferry company's pull requests, a part at a time, and keeps
+//! what's written on them.
 
 use std::sync::Mutex;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 
-use super::pull_requests::{busy, discussed, unsaid};
+use super::{
+    as_of,
+    pull_requests::{busy, discussed, unsaid},
+};
 use crate::{
-    ForgeBackend, ForgeProblem, ForgeRepository, FullPullRequest, NextPart, PullRequestPart,
-    PullRequests,
+    CommentOnForge, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, FullPullRequest,
+    NewComment, NewReview, NextPart, PullRequestPart, PullRequests, Remark, ReviewComment,
+    ReviewPlace, ReviewThread, ThreadOnForge, Verdict, WriteProblem,
 };
 
 /// The only host it knows. Every repository there has the same pull requests.
@@ -18,7 +23,18 @@ const PART: usize = 25;
 #[derive(Debug)]
 pub struct FakeForge {
     pulls: Mutex<PullRequests>,
+    /// The ones that were read, with what was written on them since.
+    said: Mutex<Vec<Said>>,
     failing: Mutex<Option<ForgeProblem>>,
+}
+
+#[derive(Debug)]
+struct Said {
+    full: FullPullRequest,
+    /// Whether the person has an unsent review of it.
+    in_review: bool,
+    /// How many things were written.
+    written: usize,
 }
 
 impl Default for FakeForge {
@@ -31,6 +47,7 @@ impl FakeForge {
     pub fn new(pulls: PullRequests) -> Self {
         Self {
             pulls: Mutex::new(pulls),
+            said: Mutex::default(),
             failing: Mutex::default(),
         }
     }
@@ -40,7 +57,7 @@ impl FakeForge {
         *self.pulls.lock().expect("not poisoned") = pulls;
     }
 
-    /// Every read fails with `problem` from now on, or works again with `None`.
+    /// Every read and write fails with `problem` from now on, or works again with `None`.
     pub fn fail(&self, problem: Option<ForgeProblem>) {
         *self.failing.lock().expect("not poisoned") = problem;
     }
@@ -51,6 +68,74 @@ impl FakeForge {
             None => Ok(()),
         }
     }
+
+    /// Changes the pull request that `is_it` picks out of the ones that were read.
+    fn write<T>(
+        &self,
+        is_it: impl Fn(&FullPullRequest) -> bool,
+        write: impl FnOnce(&mut Said) -> Result<T>,
+    ) -> Result<T> {
+        self.refuse()?;
+        let mut said = self.said.lock().expect("not poisoned");
+        let said = said.iter_mut().find(|said| is_it(&said.full));
+        write(said.context(WriteProblem::Gone)?)
+    }
+
+    fn me(&self) -> String {
+        self.pulls.lock().expect("not poisoned").me.to_string()
+    }
+}
+
+impl Said {
+    fn new(full: FullPullRequest) -> Self {
+        let mut said = Self {
+            full,
+            in_review: false,
+            written: 0,
+        };
+        said.in_review = said.has_unsent();
+        said
+    }
+
+    /// What the forge knows about each comment that waits for a review.
+    fn unsent(&mut self) -> impl Iterator<Item = &mut CommentOnForge> {
+        let comments = self.full.threads.iter_mut();
+        let comments = comments.flat_map(|thread| &mut thread.comments);
+        let on_forge = comments.filter_map(|comment| comment.on_forge.as_mut());
+        on_forge.filter(|comment| comment.pending)
+    }
+
+    fn has_unsent(&mut self) -> bool {
+        self.unsent().next().is_some()
+    }
+
+    fn new_id(&mut self) -> ForgeId {
+        self.written += 1;
+        ForgeId(format!(
+            "written-{}-{}",
+            self.full.pull.number, self.written
+        ))
+    }
+
+    fn comment(&mut self, author: String, text: &str) -> ReviewComment {
+        ReviewComment {
+            author,
+            text: text.into(),
+            on_forge: Some(CommentOnForge {
+                id: self.new_id(),
+                at: as_of(),
+                pending: self.in_review,
+            }),
+        }
+    }
+}
+
+fn has_thread(id: &ForgeId) -> impl Fn(&ReviewThread) -> bool {
+    move |thread| thread.on_forge.as_ref().is_some_and(|it| it.id == *id)
+}
+
+fn has_comment(id: &ForgeId) -> impl Fn(&ReviewComment) -> bool {
+    move |comment| comment.on_forge.as_ref().is_some_and(|it| it.id == *id)
 }
 
 impl ForgeBackend for FakeForge {
@@ -88,11 +173,166 @@ impl ForgeBackend for FakeForge {
         let pulls = self.pulls.lock().expect("not poisoned");
         let pull = pulls.get(number);
         let pull = pull.with_context(|| format!("there's no pull request #{number}"))?;
+        let mut all = self.said.lock().expect("not poisoned");
+        if let Some(said) = all.iter_mut().find(|said| said.full.pull.id == pull.id) {
+            if said.full.pull != *pull {
+                said.full = FullPullRequest {
+                    description: std::mem::take(&mut said.full.description),
+                    threads: std::mem::take(&mut said.full.threads),
+                    remarks: std::mem::take(&mut said.full.remarks),
+                    ..unsaid(pull.clone())
+                };
+            }
+            return Ok(said.full.clone());
+        }
         let discussed = discussed();
-        Ok(match *pull == discussed.pull {
+        let full = match *pull == discussed.pull {
             true => discussed,
             false => unsaid(pull.clone()),
-        })
+        };
+        all.push(Said::new(full.clone()));
+        Ok(full)
+    }
+
+    fn save_comment(
+        &self,
+        pull: &ForgeId,
+        commit: &str,
+        comment: &NewComment,
+    ) -> Result<ReviewThread> {
+        let me = self.me();
+        self.write(
+            |full| full.pull.id == *pull,
+            |said| {
+                let pull = &said.full.pull;
+                let place = match comment.lines {
+                    Some((first, last)) => ReviewPlace::Lines { first, last },
+                    None => ReviewPlace::File,
+                };
+                ensure!(
+                    pull.paths.paths().contains(&comment.path),
+                    WriteProblem::NoPlace
+                );
+                ensure!(
+                    place == ReviewPlace::File || pull.head_commit == commit,
+                    WriteProblem::NewerCommits
+                );
+                said.in_review = true;
+                let first = said.comment(me, &comment.text);
+                let thread = ReviewThread {
+                    on_forge: Some(ThreadOnForge {
+                        id: said.new_id(),
+                        can_reply: true,
+                        can_resolve: false,
+                    }),
+                    ..ReviewThread::local(comment.path.clone(), place, vec![first])
+                };
+                said.full.threads.push(thread.clone());
+                Ok(thread)
+            },
+        )
+    }
+
+    fn edit_comment(&self, id: &ForgeId, text: &str) -> Result<ReviewComment> {
+        let in_thread = |thread: &ReviewThread| thread.comments.iter().any(has_comment(id));
+        self.write(
+            |full| full.threads.iter().any(in_thread),
+            |said| {
+                let threads = said.full.threads.iter_mut();
+                let mut comments = threads.flat_map(|thread| &mut thread.comments);
+                let comment = comments.find(|comment| has_comment(id)(comment));
+                let comment = comment.context(WriteProblem::Gone)?;
+                comment.text = text.into();
+                Ok(comment.clone())
+            },
+        )
+    }
+
+    fn delete_comment(&self, id: &ForgeId) -> Result<()> {
+        let in_thread = |thread: &ReviewThread| thread.comments.iter().any(has_comment(id));
+        let deleted = self.write(
+            |full| full.threads.iter().any(in_thread),
+            |said| {
+                for thread in &mut said.full.threads {
+                    thread.comments.retain(|comment| !has_comment(id)(comment));
+                }
+                let threads = &mut said.full.threads;
+                threads.retain(|thread| !thread.comments.is_empty());
+                said.in_review = said.has_unsent();
+                Ok(())
+            },
+        );
+        match deleted {
+            Err(error) if error.downcast_ref() == Some(&WriteProblem::Gone) => Ok(()),
+            deleted => deleted,
+        }
+    }
+
+    fn reply(
+        &self,
+        pull: &ForgeId,
+        id: &ForgeId,
+        text: &str,
+        in_review: bool,
+    ) -> Result<ReviewComment> {
+        let me = self.me();
+        self.write(
+            |full| full.pull.id == *pull && full.threads.iter().any(has_thread(id)),
+            |said| {
+                said.in_review |= in_review;
+                let reply = said.comment(me, text);
+                let mut threads = said.full.threads.iter_mut();
+                let thread = threads.find(|thread| has_thread(id)(thread));
+                let thread = thread.context(WriteProblem::Gone)?;
+                thread.comments.push(reply.clone());
+                Ok(reply)
+            },
+        )
+    }
+
+    fn set_resolved(&self, id: &ForgeId, resolved: bool) -> Result<()> {
+        self.write(
+            |full| full.threads.iter().any(has_thread(id)),
+            |said| {
+                let mut threads = said.full.threads.iter_mut();
+                let thread = threads.find(|thread| has_thread(id)(thread));
+                thread.context(WriteProblem::Gone)?.resolved = resolved;
+                Ok(())
+            },
+        )
+    }
+
+    fn send_review(&self, pull: &ForgeId, _: &str, review: &NewReview) -> Result<()> {
+        let me = self.me();
+        let NewReview { verdict, text } = review.clone();
+        self.write(
+            |full| full.pull.id == *pull,
+            |said| {
+                let own = said.full.pull.author.as_ref() == me;
+                ensure!(
+                    verdict == Verdict::Commented || !own,
+                    "it's your own pull request"
+                );
+                ensure!(
+                    verdict == Verdict::Approved || said.in_review || !text.trim().is_empty(),
+                    "there's nothing to send"
+                );
+                said.unsent().for_each(|comment| comment.pending = false);
+                said.in_review = false;
+                if verdict != Verdict::Commented || !text.is_empty() {
+                    let remark = Remark {
+                        id: said.new_id(),
+                        author: me,
+                        by_bot: false,
+                        text,
+                        at: as_of(),
+                        verdict: Some(verdict),
+                    };
+                    said.full.remarks.push(remark);
+                }
+                Ok(())
+            },
+        )
     }
 }
 

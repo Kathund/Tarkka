@@ -13,6 +13,31 @@ fn a_path_in_the_home_folder_starts_with_a_tilde() {
     assert_eq!(desktop.shown(Path::new("/etc/nord.toml")), "/etc/nord.toml");
 }
 
+#[test]
+fn an_error_names_the_home_folder_with_a_tilde() {
+    let desktop = Desktop {
+        home: Some("/home/you".into()),
+        ..Desktop::default()
+    };
+    for (error, shown) in [
+        (
+            "`git switch` failed in /home/you/code/app: Unable to create \
+             '/home/you/code/app/.git/index.lock': File exists.",
+            "`git switch` failed in ~/code/app: Unable to create \
+             '~/code/app/.git/index.lock': File exists.",
+        ),
+        ("/home/you: not a repository", "~: not a repository"),
+        (
+            "/home/your/code and /home/you.old",
+            "/home/your/code and /home/you.old",
+        ),
+        ("/mnt/home/you/code", "/mnt/home/you/code"),
+        ("file:///home/you/code", "file:///home/you/code"),
+    ] {
+        assert_eq!(desktop.shown_in(error), shown);
+    }
+}
+
 /// `path` as Windows shows it, where `app_data` is the folder `%APPDATA%` names.
 #[track_caller]
 fn assert_shown_on_windows(app_data: Option<&str>, path: &str, shown: &str) {

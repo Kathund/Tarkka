@@ -24,9 +24,11 @@ mod confirm_button;
 mod conflict_panes;
 mod conflict_row;
 mod context_menu;
+mod copy_button;
 mod dialog;
 mod diff;
 mod diff_stat;
+mod error_text;
 mod fade_text;
 mod file_icon;
 mod file_preview;
@@ -124,6 +126,7 @@ pub use confirm_button::{ConfirmButton, ConfirmState};
 pub use conflict_panes::{AnswerBar, Pane, PaneGap, PaneHeads, PaneRow, ResultBar};
 pub use conflict_row::{ConflictEdge, ConflictEnd, CurrentRow, SideLabel, SideName};
 pub use context_menu::ContextMenu;
+pub use copy_button::CopyButton;
 pub use diff::{DiffRow, LineKind, Picked};
 pub use diff_stat::DiffStat;
 pub use fade_text::{FadeText, fade_cut};
@@ -278,6 +281,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         button_group::mocks(),
         button_row::mocks(),
         icon_button::mocks(),
+        copy_button::mocks(),
         confirm_button::mocks(),
         spinner::mocks(),
         panel_message::mocks(),

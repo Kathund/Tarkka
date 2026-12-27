@@ -43,6 +43,33 @@ impl Desktop {
         }
         .into()
     }
+
+    /// `text`, such as an error from Git, with the home folder in its paths written as `~`. As in
+    /// [`Self::shown`], Windows has no name for it.
+    pub fn shown_in(&self, text: &str) -> SharedString {
+        let home = self.home.as_deref().filter(|_| !self.windows);
+        let home = home.map(Path::to_string_lossy).unwrap_or_default();
+        shorten_home(text, home.trim_end_matches('/')).into()
+    }
+}
+
+/// Leaves `home` alone inside a longer path, and where it only starts another folder's name.
+fn shorten_home(text: &str, home: &str) -> String {
+    if home.is_empty() {
+        return text.to_owned();
+    }
+    let mut shortened = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(home) {
+        let starts = !(shortened.chars().chain(before.chars()).next_back())
+            .is_some_and(|c| c.is_alphanumeric() || "/._-~".contains(c));
+        let ends =
+            !(after.chars().next()).is_some_and(|c| c.is_alphanumeric() || "._-".contains(c));
+        shortened.push_str(before);
+        shortened.push_str(if starts && ends { "~" } else { home });
+        rest = after;
+    }
+    shortened + rest
 }
 
 /// `path` with the home folder written as `~`.

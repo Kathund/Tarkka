@@ -3,14 +3,14 @@
 use gpui::{AnyElement, AnyView, App, Context, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, HAIRLINE, IconSize, Shadow, Typeset, dp};
 
-use crate::{Kbd, Tag, Tone};
+use crate::{Kbd, Tag, Tone, error_text::ErrorText};
 
 #[derive(IntoElement)]
 pub struct Tooltip {
     content: AnyElement,
     tone: Tone,
     tag: Option<Tag>,
-    detail: Option<SharedString>,
+    detail: Option<AnyElement>,
     shortcut: Option<(SharedString, SharedString)>,
 }
 
@@ -36,9 +36,16 @@ impl Tooltip {
         self
     }
 
-    /// A second line in muted text, which wraps where the first never does.
+    /// A second line in the code font, such as the error's message. It wraps where the first line
+    /// never does.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
-        self.detail = Some(detail.into());
+        self.detail = Some(ErrorText(detail.into()).into_any_element());
+        self
+    }
+
+    /// A second line in the interface's font, which wraps like [`Self::detail`].
+    pub fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.detail = Some(note.into().into_any_element());
         self
     }
 

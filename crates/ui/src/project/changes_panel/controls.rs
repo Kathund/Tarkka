@@ -133,7 +133,7 @@ impl ChangesPanel {
         let notice = self
             .notice
             .read(cx)
-            .tooltip(control)
+            .tooltip(control, cx)
             .filter(|_| !control.in_header());
         div()
             .id(SharedString::from(format!("notice-{control:?}")))
@@ -167,7 +167,7 @@ impl ChangesPanel {
         let notices = self.notice.read(cx);
         let says_why = |control: Control| control.in_header() && notices.says_why(control);
         let (control, _) = notices.newest(says_why)?;
-        let tooltip = notices.tooltip(control)?;
+        let tooltip = notices.tooltip(control, cx)?;
         Some(
             div().absolute().right_2().top_full().mt_1().child(
                 // A tooltip wider than the panel reaches over the rail, but never past the window.

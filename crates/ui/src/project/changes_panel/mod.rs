@@ -27,7 +27,7 @@ use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Window,
     div, prelude::*,
 };
-use model::{FileKey, Load, Source, Stopped};
+use model::{Desktop, FileKey, Load, Source, Stopped};
 use settings::Settings;
 use theme::ActiveTheme;
 
@@ -213,10 +213,14 @@ impl ChangesPanel {
         match self.worktree.state.read(cx).changes_load() {
             Some(Load::Ready(_)) => None,
             Some(Load::Failed(why)) => Some(
-                PanelMessage::failed("changes-message", "Couldn't read changes", why.clone())
-                    .on_retry(view_callback(cx, |this: &mut Self, _, cx| {
-                        this.read_changes(cx)
-                    })),
+                PanelMessage::failed(
+                    "changes-message",
+                    "Couldn't read changes",
+                    Desktop::global(cx).shown_in(why),
+                )
+                .on_retry(view_callback(cx, |this: &mut Self, _, cx| {
+                    this.read_changes(cx)
+                })),
             ),
             Some(Load::Loading) | None => {
                 Some(PanelMessage::loading("changes-message", "Reading changes"))

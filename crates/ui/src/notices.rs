@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use components::{Fix, NoticeList, NoticeRow, Tag, Toast, Tone, Tooltip};
 use gpui::{App, Context, Entity, Subscription, Window, div, prelude::*};
-use model::{Countdown, Detail, Notice, Notices, Origin, Severity};
+use model::{Countdown, Desktop, Detail, Notice, Notices, Origin, Severity};
 use settings::{AnySetting, Category, Choice, Control, Page, Setting, Settings};
 use theme::{ActiveTheme, dp};
 
@@ -28,8 +28,9 @@ pub(crate) fn tag(origin: Origin) -> Tag {
     }
 }
 
-pub(crate) fn tooltip(notice: &Notice) -> Tooltip {
-    let title = notice.title.clone();
+pub(crate) fn tooltip(notice: &Notice, cx: &App) -> Tooltip {
+    let desktop = Desktop::global(cx);
+    let title = desktop.shown_in(&notice.title);
     let says = div()
         .debug_selector(|| format!("notice-tooltip:{title}"))
         .child(title.clone());
@@ -37,7 +38,7 @@ pub(crate) fn tooltip(notice: &Notice) -> Tooltip {
         .tone(tone(notice.severity))
         .tag(tag(notice.origin));
     match &notice.detail {
-        Some(detail) => tooltip.detail(detail.to_string()),
+        Some(detail) => tooltip.detail(desktop.shown_in(&detail.to_string())),
         None => tooltip,
     }
 }
@@ -184,10 +185,11 @@ impl NoticeOverlay {
     fn toast(&self, shown: &Shown, total: Duration, cx: &mut Context<Self>) -> Toast {
         let id = shown.id;
         let notice = &shown.notice;
+        let desktop = Desktop::global(cx);
         let toast = Toast::new(
             ("toast", id as usize),
             tone(notice.severity),
-            notice.title.clone(),
+            desktop.shown_in(&notice.title),
         )
         .tag(tag(notice.origin))
         .on_close(view_callback(cx, move |this: &mut Self, _, cx| {
@@ -198,7 +200,10 @@ impl NoticeOverlay {
             move |this: &mut Self, hovered, _, cx| this.hover(id, hovered, cx),
         ));
         let toast = match &notice.detail {
-            Some(detail) => toast.detail(detail.text.clone()).fixes(fixes(detail)),
+            Some(detail) => toast
+                .detail(desktop.shown_in(&detail.text))
+                .fixes(fixes(detail))
+                .copies(notice.to_string()),
             None => toast,
         };
         if !shown.shows_timer() {
@@ -211,6 +216,7 @@ impl NoticeOverlay {
     fn list(&self, cx: &mut Context<Self>) -> NoticeList {
         let notices = self.notices.read(cx);
         let now = notices.now();
+        let desktop = Desktop::global(cx);
         let rows: Vec<NoticeRow> = notices
             .held()
             .into_iter()
@@ -220,13 +226,16 @@ impl NoticeOverlay {
                 let row = NoticeRow::new(
                     ("held", id as usize),
                     tone(notice.severity),
-                    notice.title.clone(),
+                    desktop.shown_in(&notice.title),
                 )
                 .tag(tag(notice.origin))
                 .count(held.count)
                 .age(age(now, held.at));
                 match &notice.detail {
-                    Some(detail) => row.detail(detail.text.clone()).fixes(fixes(detail)),
+                    Some(detail) => row
+                        .detail(desktop.shown_in(&detail.text))
+                        .fixes(fixes(detail))
+                        .copies(notice.to_string()),
                     None => row,
                 }
                 .on_dismiss(view_callback(cx, move |this: &mut Self, _, cx| {

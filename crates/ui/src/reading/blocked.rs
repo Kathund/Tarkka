@@ -2,6 +2,7 @@
 
 use components::{Button, ButtonStyle, DiffRow, FadeText, IconName, LineKind, Tone};
 use gpui::{AnyElement, Context, Window, div, prelude::*};
+use model::Desktop;
 use theme::{ActiveTheme, Density, Dp, IconSize, Typeset, dp};
 
 use super::{ReadingEvent, ReadingView, lines::NoLines};
@@ -54,7 +55,8 @@ impl ReadingView {
         let two_lines = self.is_under(ONE_LINE, window);
         let theme = cx.theme();
         let density = cx.density();
-        let detail = read.failed.clone().map(|why| {
+        let detail = read.failed.as_ref().map(|why| {
+            let why = Desktop::global(cx).shown_in(why);
             div()
                 .min_w_0()
                 .text_color(theme.colors.text_faint)

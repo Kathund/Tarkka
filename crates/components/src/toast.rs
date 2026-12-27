@@ -10,8 +10,8 @@ use theme::{ActiveTheme, Dp, HAIRLINE, IconSize, Shadow, Typeset, dp};
 use web_time::Instant;
 
 use crate::{
-    Animate, Button, ButtonStyle, Callback, Fix, IconButton, IconName, Tag, Tone, callback,
-    child_id,
+    Animate, Button, ButtonStyle, Callback, CopyButton, Fix, IconButton, IconName, Tag, Tone,
+    callback, child_id, error_text::ErrorText,
 };
 
 /// Wide enough for a path in its detail before it wraps.
@@ -23,11 +23,11 @@ pub struct Toast {
     tone: Tone,
     title: SharedString,
     tag: Option<Tag>,
-    /// The second line, and whether it's in the code font.
-    detail: Option<(SharedString, bool)>,
+    detail: Option<AnyElement>,
     fixes: Vec<Fix>,
     timer: Option<Timer>,
     action: Option<(SharedString, Callback<()>)>,
+    copied: Option<SharedString>,
     on_close: Option<Callback<()>>,
     on_hover: Option<Callback<bool>>,
 }
@@ -43,6 +43,7 @@ impl Toast {
             fixes: Vec::new(),
             timer: None,
             action: None,
+            copied: None,
             on_close: None,
             on_hover: None,
         }
@@ -56,13 +57,13 @@ impl Toast {
 
     /// A second line in the code font, such as the error's message.
     pub fn detail(mut self, detail: impl Into<SharedString>) -> Self {
-        self.detail = Some((detail.into(), true));
+        self.detail = Some(ErrorText(detail.into()).into_any_element());
         self
     }
 
     /// A second line in the interface's font, such as what happens next.
     pub fn note(mut self, note: impl Into<SharedString>) -> Self {
-        self.detail = Some((note.into(), false));
+        self.detail = Some(note.into().into_any_element());
         self
     }
 
@@ -87,6 +88,12 @@ impl Toast {
         handler: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         self.action = Some((label.into(), callback(handler)));
+        self
+    }
+
+    /// A button before the x that copies `text`.
+    pub fn copies(mut self, text: impl Into<SharedString>) -> Self {
+        self.copied = Some(text.into());
         self
     }
 
@@ -117,6 +124,36 @@ impl RenderOnce for Toast {
                 .h(HAIRLINE)
                 .child(timer.line(child_id(&self.id, "timer"), hue))
         });
+        let buttons = div()
+            // A button taller than the title doesn't push the detail down.
+            .h(density.body.line_height)
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .children(self.action.map(|(label, handler)| {
+                let selector = format!("toast-{}", label.to_lowercase());
+                div().debug_selector(|| selector).child(
+                    Button::new("action", label)
+                        .style(ButtonStyle::Outline)
+                        .small()
+                        .on_click(move |window, cx| handler((), window, cx)),
+                )
+            }))
+            .children(self.copied.map(|text| {
+                CopyButton::new("copy", text)
+                    .look(|button| button.size(dp(20.)).color(|colors| colors.text_faint))
+            }))
+            .child(
+                div().debug_selector(|| "toast-close".into()).child(
+                    IconButton::new("close", IconName::X)
+                        .size(dp(20.))
+                        .on_raised()
+                        .color(|colors| colors.text_faint)
+                        .when_some(self.on_close, |button, handler| {
+                            button.on_click(move |window, cx| handler((), window, cx))
+                        }),
+                ),
+            );
         div()
             .id(self.id)
             .debug_selector(|| "toast".into())
@@ -148,54 +185,34 @@ impl RenderOnce for Toast {
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap_2()
-                            .typeset(density.body)
-                            .text_color(colors.text_strong)
-                            .child({
-                                let title = self.title;
+                            .gap_2p5()
+                            .child(
                                 div()
-                                    .debug_selector(|| format!("toast:{title}"))
+                                    .flex()
+                                    .flex_1()
                                     .min_w_0()
-                                    .child(title)
-                            })
-                            .children(self.tag),
+                                    .items_center()
+                                    .gap_2()
+                                    .typeset(density.body)
+                                    .text_color(colors.text_strong)
+                                    .child({
+                                        let title = self.title;
+                                        div()
+                                            .debug_selector(|| format!("toast:{title}"))
+                                            .min_w_0()
+                                            .child(title)
+                                    })
+                                    .children(self.tag),
+                            )
+                            .child(buttons),
                     )
-                    .children(self.detail.map(|(detail, code)| {
+                    .children(self.detail.map(|detail| {
                         div()
-                            .when(code, |line| line.font_family(theme.fonts.code.clone()))
                             .typeset(density.small)
                             .text_color(colors.text_muted)
                             .child(detail)
                     }))
                     .children(self.fixes),
-            )
-            .child(
-                div()
-                    .self_start()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .children(self.action.map(|(label, handler)| {
-                        let selector = format!("toast-{}", label.to_lowercase());
-                        div().debug_selector(|| selector).child(
-                            Button::new("action", label)
-                                .style(ButtonStyle::Outline)
-                                .small()
-                                .on_click(move |window, cx| handler((), window, cx)),
-                        )
-                    }))
-                    .child(
-                        div().debug_selector(|| "toast-close".into()).child(
-                            IconButton::new("close", IconName::X)
-                                .size(dp(20.))
-                                .on_raised()
-                                .color(|colors| colors.text_faint)
-                                .when_some(self.on_close, |button, handler| {
-                                    button.on_click(move |window, cx| handler((), window, cx))
-                                }),
-                        ),
-                    ),
             )
             .children(line)
             .when_some(self.on_hover, |toast, handler| {

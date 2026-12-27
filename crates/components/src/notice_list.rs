@@ -3,7 +3,9 @@
 use gpui::{App, ElementId, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, IconSize, Shadow, Typeset, dp};
 
-use crate::{Callback, Fix, IconButton, IconName, Tag, Tone, callback};
+use crate::{
+    Callback, CopyButton, Fix, IconButton, IconName, Tag, Tone, callback, error_text::ErrorText,
+};
 
 /// Wider than a toast, since a row has its age and dismiss button too.
 const WIDTH: Dp = dp(380.);
@@ -38,6 +40,7 @@ pub struct NoticeRow {
     detail: Option<SharedString>,
     fixes: Vec<Fix>,
     age: SharedString,
+    copied: Option<SharedString>,
     on_dismiss: Option<Callback<()>>,
 }
 
@@ -52,6 +55,7 @@ impl NoticeRow {
             detail: None,
             fixes: Vec::new(),
             age: SharedString::default(),
+            copied: None,
             on_dismiss: None,
         }
     }
@@ -81,6 +85,12 @@ impl NoticeRow {
     /// How long ago it last happened, such as `4m`.
     pub fn age(mut self, age: impl Into<SharedString>) -> Self {
         self.age = age.into();
+        self
+    }
+
+    /// A button before the dismiss button that copies `text`.
+    pub fn copies(mut self, text: impl Into<SharedString>) -> Self {
+        self.copied = Some(text.into());
         self
     }
 
@@ -145,10 +155,9 @@ impl RenderOnce for NoticeList {
                         )
                         .children(row.detail.map(|detail| {
                             div()
-                                .font_family(theme.fonts.code.clone())
                                 .typeset(density.small)
                                 .text_color(colors.text_muted)
-                                .child(detail)
+                                .child(ErrorText(detail))
                         }))
                         .children(row.fixes),
                 )
@@ -163,7 +172,17 @@ impl RenderOnce for NoticeList {
                         .child(
                             div()
                                 .invisible()
-                                .group_hover(group, |dismiss| dismiss.visible())
+                                .group_hover(group, |buttons| buttons.visible())
+                                .flex()
+                                .gap_1()
+                                .children(row.copied.map(|text| {
+                                    CopyButton::new("copy", text).look(|button| {
+                                        button
+                                            .size(dp(20.))
+                                            .on_selected()
+                                            .color(|colors| colors.text_faint)
+                                    })
+                                }))
                                 .child(
                                     IconButton::new("dismiss", IconName::X)
                                         .size(dp(20.))

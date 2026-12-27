@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use components::{Tone, Tooltip};
-use gpui::{Context, Task};
+use gpui::{App, Context, Task};
 use model::{Notice, Severity};
 
 use crate::notices;
@@ -117,9 +117,9 @@ impl<C: Copy + PartialEq + 'static> ControlNotice<C> {
     }
 
     /// A success has no tooltip, since it shows on the control alone.
-    pub(crate) fn tooltip(&self, control: C) -> Option<Tooltip> {
+    pub(crate) fn tooltip(&self, control: C, cx: &App) -> Option<Tooltip> {
         self.says_why(control)
-            .then(|| self.on(control).map(notices::tooltip))
+            .then(|| self.on(control).map(|notice| notices::tooltip(notice, cx)))
             .flatten()
     }
 }

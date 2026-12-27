@@ -172,7 +172,7 @@ impl ChangesPanel {
                 let held = file.merged_in.filter(|_| file.is_held());
                 row.below(
                     Tooltip::new(path_label(file, cx))
-                        .when_some(held, |it, joining| it.detail(part_of(joining)))
+                        .when_some(held, |it, joining| it.note(part_of(joining)))
                         .when_some(copy, |tooltip, keys| tooltip.shortcut("Copy", keys)),
                 )
             }

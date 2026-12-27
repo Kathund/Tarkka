@@ -4,7 +4,10 @@
 use gpui::{App, ElementId, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
-use crate::{Button, ButtonStyle, Callback, IconName, Spinner, Tone, callback, child_id};
+use crate::{
+    Button, ButtonStyle, Callback, IconName, Spinner, Tone, callback, child_id,
+    error_text::ErrorText,
+};
 
 /// The widest a failure's text runs, so it stays readable in a wide panel.
 const MAX_WIDTH: Dp = dp(480.);
@@ -103,7 +106,7 @@ impl RenderOnce for PanelMessage {
                             div()
                                 .typeset(density.small)
                                 .text_color(colors.text_muted)
-                                .child(detail),
+                                .child(ErrorText(detail)),
                         )
                         .children(on_retry.map(|retry| {
                             div().mt_1().child(

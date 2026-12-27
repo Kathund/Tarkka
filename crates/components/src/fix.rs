@@ -1,7 +1,7 @@
 //! One way to fix a problem: what to do, then the commands to run or addresses to open, each on
 //! its own line and broken only between words.
 
-use gpui::{App, SharedString, Window, div, prelude::*};
+use gpui::{App, FontWeight, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Typeset};
 
 #[derive(IntoElement)]
@@ -47,7 +47,8 @@ impl RenderOnce for Fix {
             .gap_1()
             .mt_1()
             .font_family(theme.fonts.code.clone())
-            .typeset(cx.density().small)
+            .typeset(cx.density().label)
+            .font_weight(FontWeight::NORMAL)
             .text_color(theme.colors.text_muted)
             .child(self.how)
             .children(lines)

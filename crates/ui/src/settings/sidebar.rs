@@ -69,7 +69,7 @@ impl SettingsView {
             false => "Show names",
         };
         let tool = |tool: Tool, icon: IconName, name: &'static str| {
-            let notice = self.notice.tooltip(tool);
+            let notice = self.notice.tooltip(tool, cx);
             div()
                 .relative()
                 .child(

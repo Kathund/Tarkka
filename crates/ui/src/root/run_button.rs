@@ -73,7 +73,7 @@ impl Tarkka {
             .on_close(popover::dismiss(cx))
             .notice(
                 self.run_notice
-                    .tooltip(RunControl)
+                    .tooltip(RunControl, cx)
                     .map(IntoElement::into_any_element),
             )
             .outcome(self.run_notice.tone(RunControl))

@@ -141,6 +141,10 @@ pub(crate) fn bind_keys(cx: &mut App) {
 }
 
 /// Asks for these comments to be sent to the pull request.
+#[cfg_attr(
+    not(feature = "mocks"),
+    expect(dead_code, reason = "only mocks send comments so far")
+)]
 pub(crate) struct SendComments(pub Vec<CommentId>);
 
 #[derive(Clone, Debug)]

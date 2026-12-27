@@ -12,6 +12,7 @@ mod files_panel;
 mod main_view;
 #[cfg(feature = "mocks")]
 mod mocks;
+mod open_pull_request;
 mod pull_request_page;
 mod rail;
 mod resolving;
@@ -366,10 +367,14 @@ impl ProjectView {
         }
     }
 
-    /// Changes also brings the uncommitted changes back after the user closed every tab.
+    /// Changes also brings the uncommitted changes back after the user closed every tab. Pull
+    /// requests goes back to the list from the one that's open.
     fn press_rail(&mut self, panel: Panel, cx: &mut Context<Self>) {
         if panel == Panel::Changes {
             (self.main_view).update(cx, |main_view, _| main_view.stop_being_emptied());
+        }
+        if panel == Panel::PullRequests && panel == self.panel(cx) {
+            self.close_pull_request(cx);
         }
         self.show_panel(panel, cx);
     }
@@ -542,7 +547,7 @@ impl Focusable for ProjectView {
 }
 
 impl Render for ProjectView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(screen) = self.conflict_screen().cloned() {
             return div()
                 .flex()
@@ -551,6 +556,7 @@ impl Render for ProjectView {
                 .child(screen)
                 .into_any_element();
         }
+        self.focus_pull_request(window, cx);
         div()
             .id("project")
             .key_context(CONTEXT)
@@ -564,8 +570,9 @@ impl Render for ProjectView {
             .flex_1()
             .min_h_0()
             .child(self.rail.clone())
-            .child(match &self.pull_requests {
-                Some(shown) if self.panel(cx) == Panel::PullRequests => {
+            .child(match (self.shown_pull_request(cx), &self.pull_requests) {
+                (Some(open), _) => open.clone().into_any_element(),
+                (None, Some(shown)) if self.panel(cx) == Panel::PullRequests => {
                     shown.page.clone().into_any_element()
                 }
                 _ => self.main_view.clone().into_any_element(),

@@ -12,6 +12,7 @@ use super::{
 use crate::{
     ChangedFile, Comparison, FileChange, FileOrigin, FileSource, FileVersions, PullRequestCommits,
     Source, Trust,
+    fixtures::{pull_requests::is_listed, reading},
 };
 
 #[derive(Debug)]
@@ -34,6 +35,8 @@ impl FakeGit {
         });
     }
 
+    /// One of the sample lists' pull requests changes the everyday files, unless others are
+    /// [offered](Self::offer) for it.
     pub(super) fn compare(
         &self,
         worktree: &Path,
@@ -41,7 +44,17 @@ impl FakeGit {
         commits: &PullRequestCommits,
     ) -> Result<Comparison> {
         let mut offered = self.offered.lock().expect("not poisoned");
-        let found = offered.iter_mut().find(|it| it.commits == *commits);
+        let known = |it: &Offered| it.commits == *commits;
+        if !offered.iter().any(known) && is_listed(commits) {
+            let (base, head) = reading::everyday_trees();
+            offered.push(Offered {
+                commits: commits.clone(),
+                base,
+                head,
+                downloaded: false,
+            });
+        }
+        let found = offered.iter_mut().find(|it| known(it));
         if !found.as_ref().is_some_and(|it| it.downloaded) {
             trust.allow_write()?;
             self.reach_remote(RemoteCall::PullRequest);

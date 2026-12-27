@@ -4,7 +4,7 @@
 mod blocks;
 mod threads;
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{App, AppContext, Entity};
 
@@ -14,6 +14,7 @@ use self::threads::on_whole_file;
 pub use self::threads::{everyday_threads, sweeping_threads};
 use super::{
     FakeGit, as_of,
+    fake_git::Tree,
     pull_requests::{everyday_pull, unsaid},
 };
 use crate::{
@@ -104,7 +105,14 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
         host: "github.com".into(),
         path: "ferry/ferry".into(),
     };
-    let (mut base, mut head) = (BTreeMap::new(), BTreeMap::new());
+    let (base, head) = everyday_trees();
+    git.offer(PullRequestCommits::new(&repository, &full.pull), base, head);
+    (full, repository)
+}
+
+/// The files [`everyday`] changes, before and after.
+pub(super) fn everyday_trees() -> (Tree, Tree) {
+    let (mut base, mut head) = (Tree::new(), Tree::new());
     for (path, edit) in everyday_edits() {
         let (old, new) = versions(path, edit);
         let old_path = match edit {
@@ -117,8 +125,7 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
     for tree in [&mut base, &mut head] {
         tree.retain(|_, version| *version != Version::Missing);
     }
-    git.offer(PullRequestCommits::new(&repository, &full.pull), base, head);
-    (full, repository)
+    (base, head)
 }
 
 /// `minutes` old, and a bot's when its author is called one.

@@ -7,7 +7,7 @@ use gpui::{
     App, Context, Div, Entity, EntityId, FocusHandle, Focusable, Pixels, ScrollEvent, SharedString,
     UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
-use model::Projects;
+use model::{Projects, PullRequest};
 use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::{
@@ -71,6 +71,7 @@ pub(crate) struct Page {
     projects: Entity<Projects>,
     /// Runs a command in a new terminal.
     pub(super) run: Callback<SharedString>,
+    open: Callback<PullRequest>,
     focus_handle: FocusHandle,
     pub(super) search: Entity<TextInput>,
     pub(super) name: Entity<TextInput>,
@@ -112,6 +113,7 @@ impl Page {
         finder: Entity<Finder>,
         projects: Entity<Projects>,
         run: Callback<SharedString>,
+        open: Callback<PullRequest>,
         cx: &mut Context<Self>,
     ) -> Self {
         let input = |placeholder: &'static str, cx: &mut Context<Self>| {
@@ -143,6 +145,7 @@ impl Page {
             finder,
             projects,
             run,
+            open,
             focus_handle: cx.focus_handle(),
             search,
             name,
@@ -183,6 +186,16 @@ impl Page {
         self.follow_reading(cx);
         self.fill_choices(cx);
         self.update_listed(cx);
+    }
+
+    /// What the pointer is on goes too, since it never leaves a row that's taken away.
+    pub(super) fn open(&mut self, number: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.hovered = None;
+        self.hovered_row = None;
+        let pulls = self.finder.read(cx).pulls(cx);
+        if let Some(pull) = pulls.and_then(|pulls| pulls.get(number)).cloned() {
+            (self.open)(pull, window, cx);
+        }
     }
 
     pub(super) fn sort_by(&mut self, sort: Sort, cx: &mut Context<Self>) {

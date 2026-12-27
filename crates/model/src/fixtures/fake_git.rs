@@ -30,7 +30,7 @@ use crate::{
     WorktreeFiles, clock, git_order,
 };
 pub(super) use rebase::BeforeRebase;
-pub(super) use worktree::{ConflictStages, Described, FakeWorktree, Recorded, SetAside, set};
+pub(super) use worktree::{ConflictStages, Described, FakeWorktree, Recorded, SetAside, Tree, set};
 
 /// The tarkka sample's `.tarkka/project.toml`. The other samples have none.
 pub(crate) const SAMPLE_PROJECT_FILE: &str = r#"[[run]]

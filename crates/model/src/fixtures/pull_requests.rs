@@ -10,8 +10,8 @@ use std::{
 use super::{HOUR, as_of, reading::on_forge};
 use crate::{
     ChangedPaths, Check, CheckState, Checks, DiffLine, ForgeId, FullPullRequest, Label,
-    PullRequest, PullRequestPart, PullRequests, Remark, Review, ReviewComment, ReviewPlace,
-    ReviewThread, Verdict,
+    PullRequest, PullRequestCommits, PullRequestPart, PullRequests, Remark, Review, ReviewComment,
+    ReviewPlace, ReviewThread, Verdict,
 };
 
 const ME: &str = "vera";
@@ -514,6 +514,12 @@ pub fn busy() -> PullRequests {
     );
     pulls.unread = HashSet::from([911, 889]);
     pulls
+}
+
+/// Whether `commits` are those of one in [`busy`] or [`small`].
+pub(super) fn is_listed(commits: &PullRequestCommits) -> bool {
+    let mut listed = busy().open.into_iter().chain(small().open);
+    listed.any(|pull| pull.base_commit == commits.base && pull.head_commit == commits.head)
 }
 
 /// The files the person's own branch changes, which some of [`busy`]'s change too.

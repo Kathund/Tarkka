@@ -9,7 +9,7 @@ use model::{
     fixtures::{FakeForge, TARKKA, TARKKA_ROOT, pull_requests::busy},
 };
 
-use crate::driver::{App, Area, Window};
+use crate::driver::{App, Area, Key, Window};
 
 fn shows_the_list(window: &mut Window) -> bool {
     let newest = busy().open.into_iter().max_by_key(|pull| pull.updated);
@@ -136,4 +136,86 @@ fn the_list_is_read_by_itself_once_a_limit_ends(cx: &mut TestAppContext) {
     assert!(!shows_the_list(&mut window), "it asked again too soon");
     window.wait(Duration::from_secs(1));
     assert!(shows_the_list(&mut window));
+}
+
+/// A window on the list, with the forge it's read from.
+fn listing(cx: &mut TestAppContext) -> (Window, Arc<FakeForge>) {
+    let forge = Arc::new(FakeForge::default());
+    let mut window = App::new(cx).with_forge(forge.clone()).open(TARKKA);
+    window.activate();
+    window.click("rail:Pull requests");
+    (window, forge)
+}
+
+#[gpui::test]
+fn a_pull_request_opens_in_place_of_the_list_which_comes_back_as_it_was(cx: &mut TestAppContext) {
+    let (mut window, _) = listing(cx);
+    window.click("filter:Folder");
+    window.click("menu-item:berths");
+    window.click("button:Save as filter");
+    window.press(Key::Dismiss);
+    let row = "pull:884";
+    window.scroll(row, 4.);
+    let before = window.bounds(row);
+    window.click(row);
+    assert!(window.shows("back:berths"));
+    assert!(window.shows("rail-selected:Pull requests"));
+    assert!(window.shows("button:Comments 0"), "its files never came");
+    assert!(!window.shows(row) && !window.shows("row:berths"));
+
+    window.press(Key::Dismiss);
+    assert_eq!(window.bounds(row), before);
+    assert!(window.shows("row:berths"));
+}
+
+#[gpui::test]
+fn an_open_pull_request_waits_behind_another_panel(cx: &mut TestAppContext) {
+    let (mut window, _) = listing(cx);
+    window.click("pull:913");
+    assert!(window.shows("row-selected:Overview"));
+    window.press(Key::StepForward);
+    assert!(window.shows("row-selected:Cargo.toml"));
+    window.click("rail:Files");
+    assert!(window.shows("row:README.md") && !window.shows("back:All open"));
+    window.click("rail:Pull requests");
+    assert!(window.shows("row-selected:Cargo.toml"));
+
+    window.click("rail:Pull requests");
+    assert!(shows_the_list(&mut window));
+}
+
+#[gpui::test]
+fn a_comment_on_a_pull_request_outlives_its_page(cx: &mut TestAppContext) {
+    let (mut window, _) = listing(cx);
+    window.click("pull:913");
+    window.press(Key::StepForward);
+    window.type_text("c");
+    window.type_text("Why this one?");
+    window.press(Key::Commit);
+    window.press(Key::Dismiss);
+    window.click("pull:884");
+    assert!(window.shows("button:Comments 0"));
+    window.press(Key::Dismiss);
+
+    window.pick_in_palette("worktree:fuzzy-ranking");
+    window.click("pull:913");
+    window.click("button:Comments 1");
+    window.click("button:Copy 1 as prompt");
+    assert!(window.clipboard().unwrap().contains("Why this one?"));
+}
+
+#[gpui::test]
+fn opening_a_pull_request_waits_for_trust_since_it_downloads(cx: &mut TestAppContext) {
+    let mut app = App::new(cx).with_forge(Arc::new(FakeForge::default()));
+    let mut window = app.open(TARKKA);
+    window.activate();
+    app.trust_none();
+    window.press(Key::Dismiss);
+    window.click("rail:Pull requests");
+    window.click("pull:913");
+    assert!(window.shows("trust-repository"));
+    assert!(!window.shows("back:All open"));
+    window.click("trust-repository");
+    assert!(window.shows("back:All open"));
+    assert!(window.shows("button:Comments 0"), "its files never came");
 }

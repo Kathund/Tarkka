@@ -161,6 +161,8 @@ impl Page {
             .overflow_hidden()
             .pl_6()
             .bg(background(colors))
+            .cursor_pointer()
+            .on_click(cx.listener(move |page, _, window, cx| page.open(id.number, window, cx)))
             .on_hover(cx.listener(move |page, hovered: &bool, _, cx| {
                 if *hovered {
                     page.hovered_row = Some(id);

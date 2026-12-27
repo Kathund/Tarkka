@@ -29,6 +29,10 @@ impl ReadingView {
     }
 
     /// Call it once the forge has the comments.
+    #[cfg_attr(
+        not(any(test, feature = "mocks")),
+        expect(dead_code, reason = "only mocks send comments so far")
+    )]
     pub(crate) fn comments_sent(&mut self, ids: &[CommentId], cx: &mut Context<Self>) {
         for &id in ids {
             if let Some(comment) = self.comments.get_mut(id) {

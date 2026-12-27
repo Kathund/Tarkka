@@ -131,8 +131,10 @@ impl ReadingView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let change = &self.files[file].file.change;
-        let editable =
-            change.status() != FileStatus::Deleted && self.files[file].file.document.is_some();
+        // A pull request's branch can be any, not the one that's checked out.
+        let editable = self.reader.is_none()
+            && change.status() != FileStatus::Deleted
+            && self.files[file].file.document.is_some();
         let path = change.path.clone();
         let edit = (self.is_near(file) && editable).then(|| {
             IconButton::new(("edit", file), IconName::Pencil)

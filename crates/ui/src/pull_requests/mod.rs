@@ -13,6 +13,7 @@ mod look;
 mod mocks;
 mod page;
 mod panel;
+mod reading;
 mod row;
 mod stack;
 

@@ -5,7 +5,7 @@ use components::{
     ReviewMark, StatusMark, label_color,
 };
 use gpui::{AnyElement, App, Context, Div, Focusable, Window, actions, div, prelude::*};
-use model::PullRequest;
+use model::{PullRequest, PullRequestList};
 use strum::VariantArray;
 use theme::{ActiveTheme, IconSize, Typeset, dp, program_color};
 
@@ -23,16 +23,35 @@ use crate::{
 /// How many choices a menu lists. Finding narrows a longer list down to them.
 const LISTED: usize = 10;
 
+/// What an open menu lists. Held still, since parts of the list that arrive meanwhile would move
+/// the choices from under the pointer.
+#[derive(Default)]
+pub(super) struct Choices {
+    values: Vec<Value>,
+    /// How many pull requests they're from, while that's not all of them.
+    so_far: Option<usize>,
+}
+
+impl Choices {
+    fn of(by: By, list: &PullRequestList) -> Self {
+        let open = list.pulls().map_or(&[][..], |pulls| &pulls.open);
+        Self {
+            values: Value::choices(by, open),
+            so_far: (!list.is_whole()).then_some(open.len()),
+        }
+    }
+
+    /// A longer list has a field to find in.
+    fn is_long(&self) -> bool {
+        self.values.len() > LISTED
+    }
+}
+
 actions!(pull_requests, [PickFound]);
 
 pub(crate) fn bind_keys(cx: &mut App) {
     let menu = format!("{CONTEXT} > {MENU_CONTEXT}");
     cx.bind_keys([key_binding("enter", PickFound, Some(&menu), cx)]);
-}
-
-/// A longer list has a field to find in.
-fn has_long_list(by: By, open: &[PullRequest]) -> bool {
-    Value::choices(by, open).len() > LISTED
 }
 
 impl Page {
@@ -44,10 +63,10 @@ impl Page {
             .mr_2();
         let filter = finder.filter().cloned().unwrap_or_default();
         let open = finder.open(cx);
-        // A repository without labels has nothing to filter by under Label. Until the list is
-        // read nobody knows, so they all show. One that's set shows too, to clear it.
+        // A repository without labels has nothing to filter by under Label. Until the whole list
+        // is read nobody knows, so they all show. One that's set shows too, to clear it.
         let useful = |by| match by {
-            _ if finder.pulls(cx).is_none() || filter.value(by).is_some() => true,
+            _ if !finder.list().read(cx).is_whole() || filter.value(by).is_some() => true,
             By::Label => open.iter().any(|pull| !pull.labels.is_empty()),
             By::Folder => open.iter().any(|pull| !pull.folders().is_empty()),
             By::Base => Value::choices(by, open).len() > 1,
@@ -105,8 +124,8 @@ impl Page {
     ) -> FilterMenu {
         let open = self.finder.read(cx).open(cx);
         let chosen = filter.value(by).cloned();
-        let long = has_long_list(by, open);
-        let values = self.listed_choices(by, filter, open, cx);
+        let long = self.choices.is_long();
+        let values = self.listed_choices(by, filter, cx);
         if self.found_choice(cx).is_some() {
             opened.highlighted = Some(0);
         }
@@ -115,7 +134,22 @@ impl Page {
             mark: choice_mark(value, open, cx),
             chosen: Some(value) == chosen.as_ref(),
         });
-        let below = (by == By::Size).then(|| self.custom_size(filter.size(), open, cx));
+        let below = match by {
+            By::Size => Some(self.custom_size(filter.size(), open, cx)),
+            // These are the same for every repository.
+            By::State | By::Review => None,
+            By::Author | By::Label | By::Folder | By::Base => {
+                let so_far = self.choices.so_far;
+                so_far.map(|read| {
+                    div()
+                        .px_2p5()
+                        .py_1p5()
+                        .typeset(cx.density().small)
+                        .text_color(cx.theme().colors.text_faint)
+                        .child(format!("From the {read} read so far"))
+                })
+            }
+        };
         menu.opened(opened, choices.collect())
             .find(long.then(|| search_field(&self.find, None, window, cx)))
             .below(below)
@@ -137,15 +171,9 @@ impl Page {
     }
 
     /// Lists the choices that hold what's typed in the menu, as many as it has room for.
-    fn listed_choices(
-        &self,
-        by: By,
-        filter: &Filter,
-        open: &[PullRequest],
-        cx: &App,
-    ) -> Vec<Value> {
-        let mut values = Value::choices(by, open);
-        if has_long_list(by, open) {
+    pub(super) fn listed_choices(&self, by: By, filter: &Filter, cx: &App) -> Vec<Value> {
+        let mut values = self.choices.values.clone();
+        if self.choices.is_long() {
             let words = self.find.read(cx).text().to_lowercase();
             values.retain(|value| value.label().to_lowercase().contains(&words));
             // The one it's set to is always in reach to unset.
@@ -162,7 +190,7 @@ impl Page {
         };
         let finder = self.finder.read(cx);
         let typed = !self.find.read(cx).text().is_empty();
-        let found = self.listed_choices(by, finder.filter()?, finder.open(cx), cx);
+        let found = self.listed_choices(by, finder.filter()?, cx);
         found.into_iter().next().filter(|_| typed)
     }
 
@@ -178,11 +206,21 @@ impl Page {
         }
     }
 
+    /// Fills a menu that was opened before anything was read.
+    pub(super) fn fill_choices(&mut self, cx: &App) {
+        if let Some(&Menu::Filter(by)) = self.menu.key()
+            && self.choices.values.is_empty()
+        {
+            self.choices = Choices::of(by, self.finder.read(cx).list().read(cx));
+        }
+    }
+
     /// Focuses the field to find in when the list is long.
     pub(super) fn open_filter(&mut self, by: By, window: &mut Window, cx: &mut Context<Self>) {
         self.find.update(cx, |find, cx| find.set_text("", cx));
+        self.choices = Choices::of(by, self.finder.read(cx).list().read(cx));
         self.open_popover(Menu::Filter(by), window, cx);
-        if has_long_list(by, self.finder.read(cx).open(cx)) {
+        if self.choices.is_long() {
             window.focus(&self.find.focus_handle(cx), cx);
         }
     }

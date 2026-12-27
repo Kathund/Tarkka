@@ -24,6 +24,8 @@ use crate::{mock_window, popover::PopoverHost};
 
 /// Its index in `look::COLORS`.
 const PURPLE: usize = 6;
+/// How many are read in the mocks of a list that's being read.
+const READ: usize = 50;
 
 pub(crate) fn mocks() -> Vec<Mock> {
     vec![
@@ -139,6 +141,41 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::mock("pull_requests", "first_read", |window, cx| {
             with_filters(PullRequestList::asked(), |_, _, _| {}, window, cx)
         }),
+        mock_window::mock("pull_requests", "loading", |window, cx| {
+            loading(|_, _, _| {}, window, cx)
+        }),
+        mock_window::mock("pull_requests", "loading_a_filter", |window, cx| {
+            loading(|page, _, cx| show_own(page, cx), window, cx)
+        }),
+        mock_window::mock("pull_requests", "nothing_matches_yet", |window, cx| {
+            loading(
+                |page, _, cx| {
+                    set(page, Value::Author("vera".into()), cx);
+                    set(page, Value::State(State::Conflicts), cx);
+                },
+                window,
+                cx,
+            )
+        }),
+        mock_window::mock("pull_requests", "picking_while_loading", |window, cx| {
+            loading(
+                |page, window, cx| page.open_filter(By::Author, window, cx),
+                window,
+                cx,
+            )
+        }),
+        mock_window::mock("pull_requests", "for_you_loading", |window, cx| {
+            loading(|page, _, cx| go(page, Place::ForYou, cx), window, cx)
+        }),
+        mock_window::mock("pull_requests", "lost_partway", |window, cx| {
+            let list = PullRequestList::partly_read(pull_requests::busy(), READ);
+            let lost = list.stopped(Unread::Problem(ForgeProblem::Offline));
+            with_filters(lost, |_, _, _| {}, window, cx)
+        }),
+        mock_window::mock("pull_requests", "reading_again", |window, cx| {
+            let list = PullRequestList::read_whole(pull_requests::busy(), as_of());
+            with_filters(list.asked_again(), |_, _, _| {}, window, cx)
+        }),
         mock_window::mock("pull_requests", "cant_reach_github", |window, cx| {
             let read = as_of() - Duration::from_secs(2 * 60 * 60);
             let list = PullRequestList::read_whole(pull_requests::busy(), read);
@@ -194,6 +231,11 @@ fn unfiltered(pulls: PullRequests, window: &mut Window, cx: &mut App) -> AnyView
 
 fn busy(setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
     let list = PullRequestList::read_whole(pull_requests::busy(), as_of());
+    with_filters(list, setup, window, cx)
+}
+
+fn loading(setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
+    let list = PullRequestList::partly_read(pull_requests::busy(), READ);
     with_filters(list, setup, window, cx)
 }
 

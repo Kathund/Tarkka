@@ -188,6 +188,22 @@ impl PullRequestList {
         Some(self.ended.as_ref()?.started)
     }
 
+    /// Whether every open one was read at least once.
+    pub fn is_whole(&self) -> bool {
+        self.ended.is_some()
+    }
+
+    /// How many of [`Self::total`] are still to come the first time they're read.
+    pub fn missing(&self) -> usize {
+        match self.is_whole() {
+            true => 0,
+            false => {
+                let read = self.pulls.as_ref().map_or(0, |pulls| pulls.open.len());
+                self.total.saturating_sub(read)
+            }
+        }
+    }
+
     pub fn is_reading(&self) -> bool {
         self.reading.is_some()
     }

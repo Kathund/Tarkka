@@ -1,5 +1,10 @@
+use std::{sync::Arc, time::Duration};
+
 use gpui::{Modifiers, ScrollDelta, TestAppContext, VisualTestContext, point};
-use model::fixtures::{self, just_read, pull_requests::busy};
+use model::{
+    ForgeProblem, PullRequestList, PullRequestLists,
+    fixtures::{self, FakeForge, as_of, just_read, pull_requests::busy},
+};
 
 use super::*;
 use crate::{
@@ -8,12 +13,19 @@ use crate::{
 };
 
 fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
+    let list = cx.update(|cx| just_read(busy(), cx));
+    page_of(list, cx)
+}
+
+fn page_of(
+    list: Entity<PullRequestList>,
+    cx: &mut TestAppContext,
+) -> (Entity<Page>, &mut VisualTestContext) {
     init(cx);
     let projects = cx.update(|cx| {
         let projects = fixtures::projects(cx);
         cx.new(|_| projects)
     });
-    let list = cx.update(|cx| just_read(busy(), cx));
     let finder = cx.new(|cx| Finder::new(list, cx));
     let (page, cx) = cx.add_window_view(|_, cx| Page::new(finder, projects, cx));
     cx.update(|window, _| window.activate_window());
@@ -267,4 +279,80 @@ fn a_list_starts_at_its_top_once_it_lists_something_else(cx: &mut TestAppContext
     scroll(cx);
     page.update(cx, |page, cx| page.sort_by(Sort::Lines, cx));
     assert_eq!(top(cx), Pixels::ZERO);
+}
+
+fn author_choices(page: &Entity<Page>, cx: &mut VisualTestContext) -> Vec<Value> {
+    page.read_with(cx, |page, cx| {
+        page.listed_choices(By::Author, &Filter::default(), cx)
+    })
+}
+
+#[gpui::test]
+fn the_bar_goes_once_reading_stops_or_ends(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let mut lists = PullRequestLists::new(Some(forge.clone()));
+    let list = cx.update(|cx| lists.of(&["github.com/ferry/ferry".into()], cx));
+    let list = list.expect("there's a forge");
+    let losing = forge.clone();
+    let watching = cx.update(|cx| {
+        cx.observe(&list, move |list, cx| {
+            if list.read(cx).progress().is_some() {
+                losing.fail(Some(ForgeProblem::Offline));
+            }
+        })
+    });
+    let (page, cx) = page_of(list, cx);
+    let read = |cx: &mut VisualTestContext| {
+        page.update(cx, |page, cx| page.read(cx));
+        cx.run_until_parked();
+    };
+    read(cx);
+    drop(watching);
+    assert!(cx.debug_bounds("button:Try again").is_some());
+    assert!(page.read_with(cx, |page, _| page.bar.is_none()));
+
+    forge.fail(None);
+    read(cx);
+    assert!(cx.debug_bounds("reading:154 of 154").is_some());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(page.read_with(cx, |page, _| page.bar.is_none()));
+}
+
+#[gpui::test]
+fn moving_to_another_list_takes_the_bar_off(cx: &mut TestAppContext) {
+    let list = cx.new(|_| PullRequestList::partly_read(busy(), 50));
+    let (page, cx) = page_of(list, cx);
+    assert!(page.read_with(cx, |page, _| page.bar.is_some()));
+    let other = cx.update(|_, cx| just_read(busy(), cx));
+    page.update(cx, |page, cx| {
+        (page.finder).update(cx, |finder, cx| finder.set_list(other, cx))
+    });
+    cx.run_until_parked();
+    assert!(page.read_with(cx, |page, _| page.bar.is_none()));
+}
+
+#[gpui::test]
+fn an_open_menu_holds_still_while_more_are_read(cx: &mut TestAppContext) {
+    let list = cx.new(|_| PullRequestList::asked());
+    let (page, cx) = page_of(list.clone(), cx);
+    press(cx, "filter:Author");
+    assert!(author_choices(&page, cx).is_empty());
+
+    let mut becomes = |read| {
+        list.update(cx, |list, cx| {
+            *list = read;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        author_choices(&page, cx)
+    };
+    let filled = becomes(PullRequestList::partly_read(busy(), 50));
+    assert!(!filled.is_empty(), "it stays empty");
+    let later = becomes(PullRequestList::read_whole(busy(), as_of()));
+    assert_eq!(later, filled);
+
+    press(cx, "filter:Author");
+    press(cx, "filter:Author");
+    assert_ne!(author_choices(&page, cx), filled);
 }

@@ -16,6 +16,7 @@ fn a_prompt_has_each_comment_under_its_lines_and_their_code() {
     let subject = Subject::PullRequest {
         number: 418,
         title: "Hold boats for late trains".into(),
+        source: None,
     };
     let first = [said("mira", "Is this read out?"), said("jonas", "Not yet.")];
     let second = [said("nadia", "Is a limit needed?")];

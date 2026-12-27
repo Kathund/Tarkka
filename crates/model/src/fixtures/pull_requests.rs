@@ -633,6 +633,11 @@ pub fn discussed() -> FullPullRequest {
     }
 }
 
+/// The one [`super::reading::everyday`] has the files of.
+pub(super) fn everyday_pull() -> PullRequest {
+    pull(418, "ragna", "Hold boats for late trains", (342, 44), 1)
+}
+
 /// A repository with five open, two of them stacked.
 pub fn small() -> PullRequests {
     let open = vec![

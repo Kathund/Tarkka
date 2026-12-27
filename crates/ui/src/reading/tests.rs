@@ -38,6 +38,7 @@ pub(super) fn page_of(sample: Sample, width: f32, cx: &mut TestAppContext) -> Pa
         let subject = Subject::PullRequest {
             number: 418,
             title: "Hold boats for late trains".into(),
+            source: None,
         };
         let projects = cx.new(|_| fixtures::clean_projects());
         ReadingView::new(subject, files.collect(), threads, projects, cx)

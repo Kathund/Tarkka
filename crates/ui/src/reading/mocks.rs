@@ -1,12 +1,14 @@
 //! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
 
+use std::sync::Arc;
+
 use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
     ReviewThread,
     fixtures::{
-        self,
+        self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
     },
 };
@@ -107,10 +109,20 @@ fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    let projects = cx.new(|_| fixtures::clean_projects());
+    let build = |cx: &mut Context<_>| ReadingView::new(subject, read, threads, projects, cx);
+    show(build, then, window, cx)
+}
+
+fn show(
+    build: impl FnOnce(&mut Context<ReadingView>) -> ReadingView,
+    then: Then,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     crate::declare_settings(cx);
     FileLayout::Tree.show_in(Scope::Everywhere, cx);
-    let projects = cx.new(|_| fixtures::clean_projects());
-    let view = cx.new(|cx| ReadingView::new(subject, read, threads, projects, cx));
+    let view = cx.new(build);
     let sending = view.downgrade();
     cx.subscribe(&view, move |_, SendComments(ids), cx| {
         sending
@@ -137,6 +149,7 @@ fn pull_request(number: usize, title: &str) -> Subject {
     Subject::PullRequest {
         number,
         title: title.into(),
+        source: None,
     }
 }
 
@@ -145,6 +158,17 @@ fn everyday(then: Then, window: &mut Window, cx: &mut App) -> AnyView {
     let threads = reading::everyday_threads(&read, cx);
     let subject = pull_request(418, "Hold boats for late trains");
     open(subject, files(read), threads, then, window, cx)
+}
+
+/// The everyday one, read from `git`.
+fn from_git(git: FakeGit, then: Then, window: &mut Window, cx: &mut App) -> AnyView {
+    let git = Arc::new(git);
+    let (full, repository) = reading::everyday_pull_request(&git, cx);
+    let projects = cx.new(|_| fixtures::trusting(git));
+    let worktree = fixtures::TARKKA_ROOT.into();
+    let build =
+        |cx: &mut Context<_>| ReadingView::pull_request(full, &repository, worktree, projects, cx);
+    show(build, then, window, cx)
 }
 
 fn sweeping(then: Then, window: &mut Window, cx: &mut App) -> AnyView {
@@ -191,6 +215,15 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::mock("reading", "everyday", |window, cx| {
             everyday(|_, _, _| {}, window, cx)
         }),
+        mock_window::mock("reading", "pull_request", |window, cx| {
+            from_git(FakeGit::default(), |_, _, _| {}, window, cx)
+        }),
+        mock_window::fixed("reading", "pull_request_failed", |window, cx| {
+            let git = FakeGit::default();
+            git.refuse_writes(Some(RefusedWrite::PullRequest));
+            from_git(git, |_, _, _| {}, window, cx)
+        })
+        .size(960., 540.),
         // Partway, with the highlight on the one that's deleted.
         mock_window::mock("reading", "partway", |window, cx| {
             everyday(|view, window, cx| step(view, 17, window, cx), window, cx)

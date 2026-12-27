@@ -56,6 +56,13 @@ impl ReadingView {
         cx.notify();
     }
 
+    /// Leaves out why it failed while it's tried again.
+    pub(super) fn wait_again(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.loading, Loading::Failed(_)) {
+            self.wait(cx);
+        }
+    }
+
     /// Shows `files` once all of them are read, unless it's told to read others before then. The
     /// ones on the page stay until they are.
     pub fn read(
@@ -63,9 +70,7 @@ impl ReadingView {
         files: Vec<(FileChange, impl Future<Output = Load<Opened>> + 'static)>,
         cx: &mut Context<Self>,
     ) {
-        if matches!(self.loading, Loading::Failed(_)) {
-            self.wait(cx);
-        }
+        self.wait_again(cx);
         self.incoming = Some(cx.spawn(async move |this, cx| {
             let mut read = Vec::with_capacity(files.len());
             for (change, opening) in files {
@@ -93,6 +98,7 @@ impl ReadingView {
             self.loading = Loading::Done { after_spinner };
         }
         self.set_files(files, cx);
+        self.add_awaited_threads(cx);
     }
 
     /// `None` once there are files to show.

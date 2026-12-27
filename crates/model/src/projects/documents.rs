@@ -280,7 +280,7 @@ impl Projects {
         cx.notify();
     }
 
-    /// Both versions of each file at `paths` in `source`, following renames in the changes list.
+    /// Both versions of each file at `paths` in `source`, following the renames it's known to have.
     /// Those that can't be read are reported together, and each still has its own result.
     fn read_versions(
         &self,
@@ -289,9 +289,9 @@ impl Projects {
         paths: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Task<Vec<Result<FileVersions>>> {
-        let changes = self.changes(worktree, cx);
-        let renames: HashMap<_, _> = changes
-            .map_or(&[][..], |changes| changes.files(source))
+        let state = self.read_worktree(worktree, cx);
+        let renames: HashMap<_, _> = state
+            .map_or(&[][..], |state| state.changed_files(source))
             .iter()
             .filter_map(|file| Some((&file.path, file.renamed_from.as_ref()?)))
             .collect();

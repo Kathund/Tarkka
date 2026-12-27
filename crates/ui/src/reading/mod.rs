@@ -21,6 +21,7 @@ mod page_file;
 mod paging;
 mod picking;
 mod prompt;
+mod pull_request;
 mod retry;
 mod snippet;
 mod step_bar;
@@ -58,6 +59,7 @@ use self::{
     moving::Wanted,
     page_file::PageFile,
     picking::{Drag, Pick, PickedBy},
+    pull_request::FromGit,
     retry::Retry,
     writing::Writing,
 };
@@ -154,6 +156,8 @@ pub(crate) enum ReadingEvent {
 
 pub(crate) struct ReadingView {
     subject: Subject,
+    /// Set for a pull request that reads its own files.
+    from_git: Option<FromGit>,
     projects: Entity<Projects>,
     loading: Loading,
     /// Waits for the files that take the place of the ones on the page.
@@ -216,18 +220,8 @@ impl ReadingView {
     ) -> Self {
         files.sort_by_cached_key(|file| list_order(&file.change.path));
         let paths: Vec<PathBuf> = files.iter().map(|file| file.change.path.clone()).collect();
-        let mut files: Vec<_> = files
-            .into_iter()
-            .map(|file| PageFile::new(file, cx))
-            .collect();
-        let mut comments = Comments::default();
-        for thread in threads {
-            let file = paths.iter().position(|path| *path == thread.path);
-            if let Some(file) = file.filter(|_| !thread.resolved) {
-                files[file].reveal_place(&thread.place, cx);
-            }
-            comments.add_thread(file, thread);
-        }
+        let files = files.into_iter().map(|file| PageFile::new(file, cx));
+        let files = files.collect();
         let find = cx.new(|cx| {
             let mut input = TextInput::new(cx);
             input.set_placeholder("Find a file", cx);
@@ -239,6 +233,7 @@ impl ReadingView {
         });
         let mut view = Self {
             subject,
+            from_git: None,
             projects,
             loading: Loading::Done {
                 after_spinner: false,
@@ -264,7 +259,7 @@ impl ReadingView {
             hovered_title: None,
             find,
             keys_open: false,
-            comments,
+            comments: Comments::default(),
             comment_list: CommentsList::default(),
             pick: None,
             picked_by: PickedBy::default(),
@@ -274,9 +269,22 @@ impl ReadingView {
             focus_handle: cx.focus_handle(),
             _find: typed,
         };
-        view.lay_out();
+        view.add_threads(threads, cx);
         view.pick_change(0);
         view
+    }
+
+    /// Opens the folds their lines are in too, except for resolved ones.
+    fn add_threads(&mut self, threads: Vec<ReviewThread>, cx: &App) {
+        for thread in threads {
+            let mut files = self.files.iter();
+            let file = files.position(|file| file.file.change.path == thread.path);
+            if let Some(file) = file.filter(|_| !thread.resolved) {
+                self.files[file].reveal_place(&thread.place, cx);
+            }
+            self.comments.add_thread(file, thread);
+        }
+        self.lay_out();
     }
 
     /// Leaves out its own list of the files, for a view beside one that has them.
@@ -285,7 +293,7 @@ impl ReadingView {
         self
     }
 
-    /// `None` for a pull request.
+    /// `None` for a pull request until Git has said what it changes.
     pub fn source(&self) -> Option<Source> {
         self.subject.source()
     }

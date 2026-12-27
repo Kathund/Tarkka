@@ -383,7 +383,11 @@ fn only_a_page_that_can_send_comments_says_that_one_is_not_sent(cx: &mut TestApp
         sha: "a81be07".into(),
         title: title.clone(),
     };
-    let pull_request = Subject::PullRequest { number: 418, title };
+    let pull_request = Subject::PullRequest {
+        number: 418,
+        title,
+        source: None,
+    };
     for (subject, says) in [
         (pull_request, true),
         (commit, false),

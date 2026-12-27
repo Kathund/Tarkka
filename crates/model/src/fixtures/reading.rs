@@ -4,17 +4,21 @@
 mod blocks;
 mod threads;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use gpui::{App, AppContext, Entity};
 
 use self::blocks::{BLOCKS, Block, GUIDE, HEAD, MANIFEST};
 pub(super) use self::threads::on_forge;
 pub use self::threads::{everyday_threads, sweeping_threads};
-use super::FakeGit;
+use super::{
+    FakeGit,
+    pull_requests::{everyday_pull, unsaid},
+};
 use crate::{
     Backend, Document, FileChange, FileKey, FileOrigin, FileSource, FileStatus, FileVersions,
-    GitBackend, Origin, Source, Version, document::Contents,
+    ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequestCommits, Source, Version,
+    document::Contents,
 };
 
 /// A changed file with both of its versions open.
@@ -54,6 +58,40 @@ const FEW: Edit = Edit::Edited {
 
 /// 18 files, two of them long, where boats learn to wait for late trains.
 pub fn everyday(cx: &mut App) -> Vec<ChangedFile> {
+    let edits = everyday_edits().into_iter();
+    edits
+        .map(|(path, edit)| changed_file(path.to_string(), edit, cx))
+        .collect()
+}
+
+/// A pull request that changes what [`everyday`] does, with its threads, and the repository it's
+/// open in, whose remote in `git` has it.
+pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, ForgeRepository) {
+    let mut full = unsaid(everyday_pull());
+    full.threads = everyday_threads(&everyday(cx), cx);
+    let repository = ForgeRepository {
+        remote: "github.com/ferry/ferry".into(),
+        host: "github.com".into(),
+        path: "ferry/ferry".into(),
+    };
+    let (mut base, mut head) = (BTreeMap::new(), BTreeMap::new());
+    for (path, edit) in everyday_edits() {
+        let (old, new) = versions(path, edit);
+        let old_path = match edit {
+            Edit::Moved(from) => from,
+            _ => path,
+        };
+        base.insert(PathBuf::from(old_path), old);
+        head.insert(PathBuf::from(path), new);
+    }
+    for tree in [&mut base, &mut head] {
+        tree.retain(|_, version| *version != Version::Missing);
+    }
+    git.offer(PullRequestCommits::new(&repository, &full.pull), base, head);
+    (full, repository)
+}
+
+fn everyday_edits() -> [(&'static str, Edit); 18] {
     let half = Edit::Edited {
         blocks: 16,
         first: 0,
@@ -94,9 +132,6 @@ pub fn everyday(cx: &mut App) -> Vec<ChangedFile> {
         ("crates/ferry/src/util/collections.rs", FEW),
         ("crates/ferry/tests/holds.rs", Edit::Added(9)),
     ]
-    .into_iter()
-    .map(|(path, edit)| changed_file(path.to_string(), edit, cx))
-    .collect()
 }
 
 /// 657 files, most of them changed in a line or two, a few in hundreds.

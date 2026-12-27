@@ -38,6 +38,16 @@ impl ReviewMark {
         }
     }
 
+    /// What someone did by it, after their name.
+    pub fn deed(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::ChangesRequested => "asked for changes",
+            Self::Commented => "reviewed",
+            Self::Dismissed => "had a review dismissed",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Approved => "Approved",

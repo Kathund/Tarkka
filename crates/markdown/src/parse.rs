@@ -20,13 +20,14 @@ use crate::{
 /// the blocks runs out of stack.
 const DEEPEST: usize = 16;
 
-pub(crate) fn parse(markdown: &str, comment: bool) -> Document {
+pub(crate) fn parse(markdown: &str, comment: bool, issues: Option<String>) -> Document {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_GFM;
     let mut builder = Builder {
         comment,
+        issues,
         ..Builder::default()
     };
     builder.layers.push(Layer::default());
@@ -100,6 +101,8 @@ enum Reading {
 #[derive(Default)]
 struct Builder {
     comment: bool,
+    /// What the address of `#12` starts with, when it's known.
+    issues: Option<String>,
     layers: Vec<Layer>,
     code: Vec<Code>,
     sections: usize,
@@ -416,6 +419,12 @@ impl Builder {
         }
         let mut at = 0;
         for (range, link) in links::find(text, self.comment) {
+            let link = match (link, &self.issues) {
+                (Link::Reference(number), Some(issues)) => {
+                    Link::Address(format!("{issues}{number}"))
+                }
+                (link, _) => link,
+            };
             self.text.push(&shown(&text[at..range.start]), style, None);
             self.text.push(&text[range.clone()], style, Some(&link));
             at = range.end;

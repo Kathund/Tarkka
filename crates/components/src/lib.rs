@@ -60,6 +60,7 @@ mod panel_message;
 mod prose;
 mod rail;
 mod range_slider;
+mod remark_card;
 mod resize_handle;
 mod reviews_card;
 mod run_button;
@@ -157,6 +158,7 @@ pub use outcome::COPIED_FOR;
 pub use panel_message::PanelMessage;
 pub use rail::{Rail, RailButton, RailItem};
 pub use range_slider::RangeSlider;
+pub use remark_card::RemarkCard;
 pub use resize_handle::ResizeHandle;
 pub use reviews_card::{ReviewMark, Reviewer, ReviewsCard};
 pub use run_button::{RunAction, RunButton, RunChoice, RunState};
@@ -267,6 +269,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         icon_picker::mocks(),
         range_slider::mocks(),
         reviews_card::mocks(),
+        remark_card::mocks(),
         folder_field::mocks(),
         segmented_control::mocks(),
         stepper::mocks(),

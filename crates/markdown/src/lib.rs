@@ -21,13 +21,19 @@ impl Document {
     /// Reads a comment or a description as GitHub does: a line break stays one, `#12` is a link and
     /// `:tada:` is an emoji.
     pub fn comment(markdown: &str) -> Self {
-        parse::parse(markdown, true)
+        parse::parse(markdown, true, None)
+    }
+
+    /// The same for one in a repository, where `#12` leads to the address `issues` with `12` after
+    /// it.
+    pub fn comment_in(markdown: &str, issues: &str) -> Self {
+        parse::parse(markdown, true, Some(issues.into()))
     }
 
     /// Reads documentation, whose lines run on into one another. A language server puts it together
     /// from parts that may be empty, so rules with nothing to divide are left out.
     pub fn docs(markdown: &str) -> Self {
-        let mut document = parse::parse(markdown, false);
+        let mut document = parse::parse(markdown, false, None);
         let Self { blocks, code } = &mut document;
         blocks.retain(|block| !matches!(block, Block::Code(at) if code[*at].text.is_empty()));
         blocks.dedup_by(|next, last| (&*next, &*last) == (&Block::Rule, &Block::Rule));

@@ -71,12 +71,7 @@ impl ReadingView {
             None => (Vec::new(), None),
         };
         let bounds = self.bounds.get().unwrap_or_default();
-        let overview = (self.overview.as_ref())
-            .filter(|_| self.scroll_top() < self.overview_height().unwrap_or_default())
-            .map(|overview| {
-                let overview = self.draw_overview(overview, bounds.size.width, window, cx);
-                div().absolute().top_0().left_0().right_0().child(overview)
-            });
+        let overview = self.draw_overview(bounds.size, self.scroll_top(), window, cx);
         let steps = (!self.files.is_empty()).then(|| self.step_bar(window, cx));
         let height = self.page_height(bounds);
         let theme = cx.theme();

@@ -4,7 +4,7 @@
 mod blocks;
 mod threads;
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{App, AppContext, Entity};
 
@@ -12,13 +12,13 @@ use self::blocks::{BLOCKS, Block, GUIDE, HEAD, MANIFEST};
 pub(super) use self::threads::on_forge;
 pub use self::threads::{everyday_threads, sweeping_threads};
 use super::{
-    FakeGit,
+    FakeGit, as_of,
     pull_requests::{everyday_pull, unsaid},
 };
 use crate::{
     Backend, Document, FileChange, FileKey, FileOrigin, FileSource, FileStatus, FileVersions,
-    ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequestCommits, Review, Source,
-    Verdict, Version, document::Contents,
+    ForgeId, ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequestCommits, Remark,
+    Review, Source, Verdict, Version, document::Contents,
 };
 
 /// A changed file with both of its versions open.
@@ -96,6 +96,7 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
         review("mira", Verdict::Commented),
     ];
     full.threads = everyday_threads(&everyday(cx), cx);
+    full.remarks = everyday_remarks();
     let repository = ForgeRepository {
         remote: "github.com/ferry/ferry".into(),
         host: "github.com".into(),
@@ -116,6 +117,55 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
     }
     git.offer(PullRequestCommits::new(&repository, &full.pull), base, head);
     (full, repository)
+}
+
+/// `minutes` old, and a bot's when its author is called one.
+pub fn remark(author: &str, verdict: Option<Verdict>, minutes: u64, text: &str) -> Remark {
+    Remark {
+        id: ForgeId(format!("remark-{author}-{minutes}")),
+        author: author.into(),
+        by_bot: author.ends_with("-bot"),
+        text: text.into(),
+        at: as_of() - Duration::from_secs(minutes * 60),
+        verdict,
+    }
+}
+
+fn everyday_remarks() -> Vec<Remark> {
+    vec![
+        remark(
+            "coverage-bot",
+            None,
+            300,
+            "Coverage went from 81.2% to 82.0%, with 4 files changed.",
+        ),
+        remark(
+            "mira",
+            None,
+            245,
+            "Tried it with last Tuesday's timetable and the 09:12 held the right boat. Does the \
+             harbor office get told as well?",
+        ),
+        remark(
+            "ragna",
+            None,
+            240,
+            "Only through the screens for now. Telling the office is #421.",
+        ),
+        remark(
+            "jonas",
+            Some(Verdict::ChangesRequested),
+            120,
+            "The timing is right. I'd like the three fields read in one go before this goes in, \
+             the rest is small.",
+        ),
+        remark(
+            "mira",
+            Some(Verdict::Commented),
+            60,
+            "The words on the screens are clear. A few small things are on the lines.",
+        ),
+    ]
 }
 
 fn everyday_edits() -> [(&'static str, Edit); 18] {

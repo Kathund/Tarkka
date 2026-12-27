@@ -6,7 +6,7 @@ use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
-    CheckState, FullPullRequest, ReviewThread,
+    CheckState, FullPullRequest, ReviewThread, Verdict,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -176,6 +176,56 @@ fn fail_checks(full: &mut FullPullRequest) {
     }
 }
 
+/// Everyone went on until it was approved.
+fn talk_long(full: &mut FullPullRequest) {
+    let approved = Some(Verdict::Approved);
+    let more = [
+        (
+            "ragna",
+            None,
+            58,
+            "Pushed that. `read_hold` takes the whole line now.",
+        ),
+        (
+            "kaito",
+            None,
+            55,
+            "The night crew asked if a hold can be ended by hand. Not for this one, but the button would go beside the time.",
+        ),
+        ("ragna", None, 52, "Good idea, noted in #421."),
+        (
+            "coverage-bot",
+            None,
+            50,
+            "Coverage went from 82.0% to 82.3%, with 5 files changed.",
+        ),
+        (
+            "wanda",
+            None,
+            44,
+            "Freight sails by weight, not by the clock. Does a hold move a lorry to the next boat?",
+        ),
+        (
+            "ragna",
+            None,
+            40,
+            "No, a lorry keeps its place. This is the test for it:\n\n```rust\nassert_eq!(hold.lorries(), before);\n```",
+        ),
+        (
+            "mira",
+            approved,
+            31,
+            "Reads well now. The words on the screens are clear too.",
+        ),
+        ("jonas", approved, 12, ""),
+    ];
+    let more = more.map(|(who, verdict, age, text)| reading::remark(who, verdict, age, text));
+    full.remarks.extend(more);
+    for review in &mut full.pull.reviews {
+        review.verdict = Verdict::Approved;
+    }
+}
+
 /// The everyday one, `with` something about it changed, read from `git`.
 fn from_git(
     git: FakeGit,
@@ -248,6 +298,21 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::mock("reading", "pull_request_checks_failed", |window, cx| {
             from_git(FakeGit::default(), fail_checks, |_, _, _| {}, window, cx)
         }),
+        // Too long for the page, so it has a way to the newest.
+        mock_window::fixed("reading", "pull_request_talk", |window, cx| {
+            from_git(FakeGit::default(), talk_long, |_, _, _| {}, window, cx)
+        })
+        .size(1100., 800.),
+        // At the end of a long conversation.
+        mock_window::mock("reading", "pull_request_conversation", |window, cx| {
+            from_git(
+                FakeGit::default(),
+                talk_long,
+                |view, window, cx| view.go_to_newest(window, cx),
+                window,
+                cx,
+            )
+        }),
         // Its files are slow enough to come for a spinner.
         mock_window::fixed("reading", "pull_request_reading", |window, cx| {
             let view = from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx);
@@ -272,6 +337,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::fixed("reading", "pull_request_bare", |window, cx| {
             let bare = |full: &mut FullPullRequest| {
                 full.description.clear();
+                full.remarks.clear();
                 full.pull.reviews.clear();
                 full.waiting_on.clear();
                 full.pull.wants_you = false;

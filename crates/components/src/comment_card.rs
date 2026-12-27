@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Div, ElementId, Pixels, Window, div, prelude::*};
+use gpui::{AnyElement, App, Div, ElementId, Pixels, Stateful, Window, div, prelude::*};
 use theme::{ActiveTheme, ColorRole, Dp, Typeset, dp};
 
 use crate::{
@@ -17,9 +17,9 @@ const ABOVE: Dp = dp(4.);
 const BELOW: Dp = dp(8.);
 pub(crate) const RIGHT: Dp = dp(14.);
 pub(crate) const WIDEST: Dp = dp(760.);
-const PADDING_X: Dp = dp(12.);
-const PADDING_Y: Dp = dp(5.);
-const BORDER: Dp = dp(1.);
+pub(crate) const PADDING_X: Dp = dp(12.);
+pub(crate) const PADDING_Y: Dp = dp(5.);
+pub(crate) const BORDER: Dp = dp(1.);
 
 #[derive(IntoElement)]
 pub struct CommentCard {
@@ -210,21 +210,9 @@ impl RenderOnce for CommentCard {
             .typeset(density.body)
             .text_color(colors.text)
             .child(
-                div()
-                    .id(self.id)
+                frame(self.id, self.on_click, cx)
                     .debug_selector(|| "comment-card".into())
-                    .relative()
-                    .w_full()
                     .max_w(WIDEST)
-                    .overflow_hidden()
-                    .rounded(density.radius_md)
-                    .border_1()
-                    .border_color(colors.control_outline)
-                    .bg(colors.surface_app)
-                    .when(self.on_click.is_some(), |card| {
-                        card.hover(|card| card.border_color(colors.text_faint))
-                    })
-                    .on_click_callback(self.on_click)
                     .children(rows)
                     .children(under.map(|changes| div().px(PADDING_X).pb(BELOW).child(changes)))
                     .when(self.current, |card| {
@@ -232,6 +220,24 @@ impl RenderOnce for CommentCard {
                     }),
             )
     }
+}
+
+/// The outline around what someone said.
+pub(crate) fn frame(id: ElementId, on_click: Option<Callback<()>>, cx: &App) -> Stateful<Div> {
+    let colors = &cx.theme().colors;
+    div()
+        .id(id)
+        .relative()
+        .w_full()
+        .overflow_hidden()
+        .rounded(cx.density().radius_md)
+        .border_1()
+        .border_color(colors.control_outline)
+        .bg(colors.surface_app)
+        .when(on_click.is_some(), |card| {
+            card.hover(|card| card.border_color(colors.text_faint))
+        })
+        .on_click_callback(on_click)
 }
 
 /// The bar down the left of the comment being read.

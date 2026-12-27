@@ -204,3 +204,58 @@ fn listing_the_checks_moves_the_files_down_and_folding_them_moves_them_back(
     assert!(listed > folded);
     assert_eq!(turned(), listed);
 }
+
+#[gpui::test]
+fn newest_goes_to_the_end_of_a_conversation_too_long_for_the_page(cx: &mut TestAppContext) {
+    let (_, cx) = page(Arc::new(FakeGit::default()), cx);
+    assert!(cx.debug_bounds("button:Newest").is_none());
+
+    let talk = |full: &mut FullPullRequest| {
+        let more = (0..20).map(|age| reading::remark("wanda", None, age, "Still waiting."));
+        full.remarks.extend(more);
+    };
+    let (view, cx) = page_with(Arc::new(FakeGit::default()), talk, cx);
+    let newest = cx.debug_bounds("button:Newest").unwrap();
+    click(cx, newest.center());
+    settle(cx);
+    let page = view.read_with(cx, |view, _| view.bounds.get().unwrap());
+    let last = cx.debug_bounds("remark").unwrap();
+    assert!(last.bottom() < page.bottom() && last.top() > page.center().y);
+    assert_eq!(reading(&view, cx), None);
+}
+
+#[gpui::test]
+fn a_bot_s_remark_opens_and_folds_when_it_s_clicked(cx: &mut TestAppContext) {
+    let only_a_bot = |full: &mut FullPullRequest| {
+        let text = "Coverage went up.\n\nBy a lot.\n\nIn every file.";
+        full.remarks = vec![reading::remark("coverage-bot", None, 5, text)];
+    };
+    let (view, cx) = page_with(Arc::new(FakeGit::default()), only_a_bot, cx);
+    let mut heights = || {
+        let card = cx.debug_bounds("remark").unwrap();
+        let overview = view.read_with(cx, |view, _| view.overview_height().unwrap());
+        click(cx, card.center());
+        settle(cx);
+        (card.size.height, overview)
+    };
+    let (folded, open, again) = (heights(), heights(), heights());
+    assert!(open.0 > folded.0 && open.1 > folded.1);
+    assert_eq!(again, folded);
+}
+
+#[gpui::test]
+fn a_review_counts_the_threads_its_button_lists(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    for (button, count) in [
+        ("button:4 line comments", "4"),
+        ("button:6 line comments", "6"),
+    ] {
+        let button = cx.debug_bounds(button).unwrap();
+        click(cx, button.center());
+        settle(cx);
+        let listed = view.read_with(cx, |view, _| view.comment_steps().unwrap().count);
+        assert_eq!(listed[1], count);
+        view.update_in(cx, |view, window, cx| view.close_comments(true, window, cx));
+        settle(cx);
+    }
+}

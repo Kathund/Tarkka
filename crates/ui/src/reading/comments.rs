@@ -166,6 +166,8 @@ pub(super) struct Comments {
     /// In the order the page has them.
     order: Vec<CommentId>,
     next: CommentId,
+    /// What the address of a number such as `#12` starts with, when it's known.
+    pub issues: Option<String>,
 }
 
 impl Comments {
@@ -219,7 +221,11 @@ impl Comments {
         let id = self.next;
         self.next += 1;
         let written = thread.comments.iter();
-        let written = written.map(|comment| Written::new(Document::comment(&comment.text)));
+        let written = written.map(|comment| match &self.issues {
+            Some(issues) => Document::comment_in(&comment.text, issues),
+            None => Document::comment(&comment.text),
+        });
+        let written = written.map(Written::new);
         self.all.push(Comment {
             id,
             file,

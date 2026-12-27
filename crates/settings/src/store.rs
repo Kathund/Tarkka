@@ -329,13 +329,17 @@ impl Settings {
 
 impl File {
     /// Sets the table `name` to `value` in the tables and in the text, removing it for an empty
-    /// list. Returns false, changing nothing, while the text isn't valid TOML.
+    /// one. Returns false, changing nothing, while the text isn't valid TOML.
     fn set_table(&mut self, name: &'static str, value: toml::Value) -> bool {
         let Ok(mut document) = self.source.parse::<DocumentMut>() else {
             return false;
         };
         document.remove(name);
-        let empty = value.as_array().is_some_and(Vec::is_empty);
+        let empty = match &value {
+            toml::Value::Array(list) => list.is_empty(),
+            toml::Value::Table(table) => table.is_empty(),
+            _ => false,
+        };
         if empty {
             self.tables.remove(name);
         } else {

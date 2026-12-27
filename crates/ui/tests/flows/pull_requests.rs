@@ -31,3 +31,16 @@ fn another_worktree_shows_the_list_the_last_one_read(cx: &mut TestAppContext) {
     window.pick_in_palette("worktree:fuzzy-ranking");
     assert!(window.shows(&newest));
 }
+
+#[gpui::test]
+fn a_saved_filter_shows_in_another_worktree(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let mut window = App::new(cx).with_forge(forge).open(TARKKA);
+    window.activate();
+    window.click("rail:Pull requests");
+    window.click("filter:Folder");
+    window.click("menu-item:berths");
+    window.click("button:Save as filter");
+    window.pick_in_palette("worktree:fuzzy-ranking");
+    assert!(window.shows("row:berths"));
+}

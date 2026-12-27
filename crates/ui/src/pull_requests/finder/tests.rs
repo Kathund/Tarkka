@@ -1,6 +1,6 @@
 use gpui::{AppContext, Entity, TestAppContext};
 use model::fixtures::{
-    just_read,
+    TARKKA, just_read,
     pull_requests::{branch_files, busy, small},
 };
 
@@ -9,7 +9,7 @@ use crate::pull_requests::filter::By;
 
 fn finder(cx: &mut TestAppContext) -> Entity<Finder> {
     let list = cx.update(|cx| just_read(busy(), cx));
-    cx.new(|cx| Finder::new(list, cx))
+    cx.new(|cx| Finder::new(list, None, cx))
 }
 
 fn names(finder: &Finder, kind: Kind) -> Vec<SharedString> {
@@ -82,7 +82,7 @@ fn a_picked_icon_stays_while_the_filter_changes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_short_list_gets_no_suggestions(cx: &mut TestAppContext) {
     let list = cx.update(|cx| just_read(small(), cx));
-    let finder = cx.new(|cx| Finder::new(list, cx));
+    let finder = cx.new(|cx| Finder::new(list, None, cx));
     finder.read_with(cx, |finder, cx| {
         assert_eq!(finder.suggestions(cx).count(), 0)
     });
@@ -124,10 +124,108 @@ fn a_space_after_the_search_changes_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn two_worktrees_on_one_list_each_go_by_their_own_branch(cx: &mut TestAppContext) {
     let list = cx.update(|cx| just_read(busy(), cx));
-    let [one, other] = [(); 2].map(|()| cx.new(|cx| Finder::new(list.clone(), cx)));
+    let [one, other] = [(); 2].map(|()| cx.new(|cx| Finder::new(list.clone(), None, cx)));
     one.update(cx, |finder, cx| finder.set_branch_files(branch_files(), cx));
     list.update(cx, |_, cx| cx.notify());
     cx.run_until_parked();
     let nearby = |finder: &Entity<Finder>| finder.read_with(cx, |it, cx| it.nearby(cx).count());
     assert_eq!([nearby(&one), nearby(&other)], [2, 0]);
+}
+
+/// One in a window on the sample project, which saves its filters.
+fn saving(cx: &mut TestAppContext) -> Entity<Finder> {
+    let list = cx.update(|cx| {
+        crate::pull_requests::declare_settings(cx);
+        just_read(busy(), cx)
+    });
+    cx.new(|cx| Finder::new(list, Some(TARKKA), cx))
+}
+
+fn save_berths(finder: &Entity<Finder>, cx: &mut TestAppContext) {
+    finder.update(cx, |finder, cx| {
+        finder.show(Place::All, cx);
+        finder.change(|filter| filter.set(Value::Folder("berths".into())), cx);
+        finder.save(cx);
+    });
+    cx.run_until_parked();
+}
+
+fn own(finder: &Entity<Finder>, cx: &mut TestAppContext) -> Vec<SharedString> {
+    finder.read_with(cx, |finder, _| names(finder, Kind::Own))
+}
+
+#[gpui::test]
+fn another_window_follows_what_one_saves(cx: &mut TestAppContext) {
+    let one = saving(cx);
+    save_berths(&one, cx);
+    let other = saving(cx);
+    assert_eq!(own(&other, cx), ["berths"]);
+    let place = other.update(cx, |finder, cx| {
+        let place = Place::Filter(finder.entries(Kind::Own).next().unwrap().id);
+        finder.show(place, cx);
+        finder.change(|filter| filter.set(Value::Author("leif".into())), cx);
+        place
+    });
+
+    one.update(cx, |finder, cx| {
+        finder.rename("Mine".into(), cx);
+        finder.set_icon(IconName::Rocket, cx);
+    });
+    cx.run_until_parked();
+    other.read_with(cx, |finder, _| {
+        let (name, look) = finder.title(place);
+        assert_eq!((name.as_ref(), look.icon), ("Mine", IconName::Rocket));
+        assert!(finder.entry().unwrap().changed(), "its changes are lost");
+    });
+
+    one.update(cx, |finder, cx| finder.remove(cx));
+    cx.run_until_parked();
+    assert!(own(&other, cx).is_empty());
+    assert_eq!(other.read_with(cx, |finder, _| finder.place()), Place::All);
+}
+
+#[gpui::test]
+fn a_name_is_saved_when_typing_stops_or_its_window_closes(cx: &mut TestAppContext) {
+    let one = saving(cx);
+    save_berths(&one, cx);
+    one.update(cx, |finder, cx| finder.rename("Mi".into(), cx));
+    cx.executor().advance_clock(NAME_SETTLES);
+    cx.run_until_parked();
+    let other = saving(cx);
+    assert_eq!(own(&other, cx), ["Mi"]);
+
+    one.update(cx, |finder, cx| finder.rename("Mine".into(), cx));
+    cx.update(|_| drop(one));
+    cx.run_until_parked();
+    assert_eq!(own(&other, cx), ["Mine"]);
+}
+
+#[gpui::test]
+fn a_suggestion_hidden_or_kept_stays_that_way(cx: &mut TestAppContext) {
+    let one = saving(cx);
+    one.update(cx, |finder, cx| {
+        let suggested: Vec<_> = (finder.entries(Kind::Suggested))
+            .map(|entry| entry.id)
+            .collect();
+        finder.show(Place::Filter(suggested[0]), cx);
+        finder.save(cx);
+        finder.show(Place::Filter(suggested[1]), cx);
+        finder.remove(cx);
+    });
+    let other = saving(cx);
+    assert_eq!(own(&other, cx), ["Quick reviews"]);
+    let suggested = other.read_with(cx, |finder, _| names(finder, Kind::Suggested));
+    assert_eq!(suggested, ["New since review"]);
+}
+
+#[gpui::test]
+fn a_filter_that_cant_be_saved_says_so_and_stays(cx: &mut TestAppContext) {
+    let one = saving(cx);
+    cx.update(|cx| Settings::load_project(TARKKA, "theme = ", cx));
+    save_berths(&one, cx);
+    cx.update(|cx| Settings::load("", cx));
+    cx.run_until_parked();
+    assert_eq!(own(&one, cx), ["berths"]);
+    let notices = cx.update(|cx| Notices::global(cx).read(cx).errors_reported());
+    assert_eq!(notices, 1);
 }

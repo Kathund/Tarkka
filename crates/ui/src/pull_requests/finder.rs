@@ -1,19 +1,26 @@
 //! What the panel and the page share: the list of open pull requests, the filters and which one
-//! shows. A filter keeps the changes made to it until they're saved or undone.
+//! shows. A filter keeps the changes made to it until they're saved or undone. The person's own are
+//! saved for the project, so its other windows and worktrees show them too.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, mem, path::PathBuf, time::Duration};
 
 use components::IconName;
-use gpui::{App, Context, Entity, SharedString, Subscription};
-use model::{PullRequest, PullRequestList, PullRequests};
+use gpui::{App, Context, Entity, SharedString, Subscription, Task};
+use model::{
+    Notice, Notices, Origin, ProjectId, PullRequest, PullRequestList, PullRequests, Severity,
+};
+use settings::Settings;
 
 use super::{
     filter::{Filter, Reviewed, Size, State, Value},
     look::{ALL_OPEN, BLUE, COLORS, CYAN, FOR_YOU, Look, ORANGE},
+    saved::{SavedFilter, SavedFilters},
 };
 
 /// Fewer than this fit on a screen, where suggesting filters is no help.
 const WORTH_SUGGESTING: usize = 10;
+/// How long after the last key a name is saved.
+const NAME_SETTLES: Duration = Duration::from_millis(400);
 
 /// Whose filter one is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,10 +86,23 @@ pub struct Finder {
     all: Filter,
     entries: Vec<Entry>,
     next: usize,
+    /// Where the filters are saved, or `None` for ones nothing saves.
+    project: Option<ProjectId>,
+    /// As last saved or read.
+    saved: SavedFilters,
+    /// The names of the suggestions hidden or made the person's own.
+    hidden: Vec<SharedString>,
+    /// Saves a name that's being typed.
+    naming: Option<Task<()>>,
+    _saving: [Subscription; 2],
 }
 
 impl Finder {
-    pub fn new(list: Entity<PullRequestList>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        list: Entity<PullRequestList>,
+        project: Option<ProjectId>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut finder = Self {
             _following: cx.observe(&list, |finder, _, cx| finder.find_nearby(cx)),
             list,
@@ -92,6 +112,16 @@ impl Finder {
             all: Filter::default(),
             entries: Vec::new(),
             next: 0,
+            project,
+            saved: SavedFilters::default(),
+            hidden: Vec::new(),
+            naming: None,
+            _saving: [
+                cx.observe_global::<Settings>(Self::follow_saved),
+                cx.on_release(|finder, cx| {
+                    finder.naming.take().is_some().then(|| finder.save_own(cx));
+                }),
+            ],
         };
         let ready = Value::State(State::Ready);
         let suggested = [
@@ -114,7 +144,76 @@ impl Finder {
         for (name, color, filter) in suggested {
             finder.add(Kind::Suggested, name.into(), color, filter);
         }
+        finder.follow_saved(cx);
         finder
+    }
+
+    /// Takes in what another window saved, or an edit to the file. A filter with changes that
+    /// aren't saved keeps them.
+    fn follow_saved(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project else { return };
+        let saved = SavedFilters::of(project, cx);
+        if saved == self.saved {
+            return;
+        }
+        let entries = mem::take(&mut self.entries).into_iter();
+        let (mut own, mut others): (Vec<_>, Vec<_>) =
+            entries.partition(|entry| entry.kind == Kind::Own);
+        self.hidden = saved.hidden_suggestions.clone();
+        others.retain(|entry| entry.kind != Kind::Suggested || !self.hidden.contains(&entry.name));
+        self.entries = others;
+        for kept in &saved.filters {
+            let gone = |entry: &Entry| saved.filters.iter().all(|kept| kept.name != entry.name);
+            // One whose name is gone was renamed.
+            let known = (own.iter().position(|entry| entry.name == kept.name))
+                .or_else(|| own.iter().position(gone));
+            let filter = kept.filter();
+            match known {
+                Some(at) => self.entries.push(own.remove(at)),
+                None => {
+                    self.add(Kind::Own, kept.name.clone(), kept.color(), filter.clone());
+                }
+            }
+            let entry = self.entries.last_mut().expect("it was just added");
+            if !entry.changed() {
+                entry.shown = filter.clone();
+            }
+            entry.saved = filter;
+            entry.name = kept.name.clone();
+            entry.icon = kept.icon();
+            entry.color = kept.color();
+        }
+        if matches!(self.place, Place::Filter(_)) && self.entry().is_none() {
+            self.place = Place::All;
+        }
+        self.saved = saved;
+        cx.notify();
+    }
+
+    fn save_own(&mut self, cx: &mut App) {
+        self.naming = None;
+        let Some(project) = self.project else { return };
+        let own = self.entries(Kind::Own);
+        let filters = own.map(|entry| {
+            SavedFilter::new(entry.name.clone(), entry.icon, entry.color, &entry.saved)
+        });
+        let saved = SavedFilters {
+            hidden_suggestions: self.hidden.clone(),
+            filters: filters.collect(),
+        };
+        if saved.save(project, cx) {
+            self.saved = saved;
+        } else {
+            let notice = Notice {
+                severity: Severity::Error,
+                origin: Origin::Config,
+                title: "Couldn't save your filters".into(),
+                detail: Some(
+                    SharedString::from("Your settings file for this project has a mistake").into(),
+                ),
+            };
+            Notices::post(notice, cx);
+        }
     }
 
     fn add(&mut self, kind: Kind, name: SharedString, color: usize, filter: Filter) -> usize {
@@ -294,10 +393,14 @@ impl Finder {
             let id = self.add(Kind::Own, filter.name(), self.next_color(), filter);
             self.place = Place::Filter(id);
         } else if let Some(entry) = self.entry_mut() {
-            entry.kind = Kind::Own;
             entry.saved = entry.shown.clone();
             entry.name = entry.title();
+            let suggested = entry.kind == Kind::Suggested;
+            let name = entry.name.clone();
+            entry.kind = Kind::Own;
+            self.hidden.extend(suggested.then_some(name));
         }
+        self.save_own(cx);
         cx.notify();
     }
 
@@ -311,14 +414,24 @@ impl Finder {
     /// Shows All open in its place.
     pub fn remove(&mut self, cx: &mut Context<Self>) {
         let place = self.place;
+        let suggested = self
+            .entry()
+            .filter(|entry| entry.kind == Kind::Suggested)
+            .map(|entry| entry.name.clone());
+        self.hidden.extend(suggested);
         self.entries
             .retain(|entry| place != Place::Filter(entry.id));
+        self.save_own(cx);
         self.show(Place::All, cx);
     }
 
     pub fn rename(&mut self, name: SharedString, cx: &mut Context<Self>) {
         if let Some(entry) = self.entry_mut().filter(|entry| entry.name != name) {
             entry.name = name;
+            self.naming = Some(cx.spawn(async move |finder, cx| {
+                cx.background_executor().timer(NAME_SETTLES).await;
+                finder.update(cx, |finder, cx| finder.save_own(cx)).ok();
+            }));
             cx.notify();
         }
     }
@@ -326,6 +439,7 @@ impl Finder {
     pub fn set_icon(&mut self, icon: IconName, cx: &mut Context<Self>) {
         if let Some(entry) = self.entry_mut() {
             entry.icon = Some(icon);
+            self.save_own(cx);
             cx.notify();
         }
     }
@@ -333,6 +447,7 @@ impl Finder {
     pub fn set_color(&mut self, color: usize, cx: &mut Context<Self>) {
         if let Some(entry) = self.entry_mut() {
             entry.color = color;
+            self.save_own(cx);
             cx.notify();
         }
     }

@@ -1,0 +1,76 @@
+//! How a thread shows on the page: whether it's open, which parts of it someone turned, and how
+//! tall that makes it.
+
+use std::collections::BTreeSet;
+
+use components::{Part, Said};
+use gpui::{Pixels, SharedString};
+
+use super::measure::Measured;
+use crate::written::Written;
+
+pub(super) struct ThreadState {
+    open: bool,
+    /// Which comment each part is in, and the part.
+    turned: BTreeSet<(usize, Part)>,
+    /// What it was measured from as well. `None` once it has changed.
+    height: Option<(Measured, Pixels)>,
+}
+
+impl ThreadState {
+    pub fn new(open: bool) -> Self {
+        Self {
+            open,
+            turned: BTreeSet::new(),
+            height: None,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub fn toggle(&mut self) {
+        self.open = !self.open;
+        self.height = None;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.height = None;
+    }
+
+    /// Opens a part that was closed, or closes one that was open.
+    pub fn turn(&mut self, part: (usize, Part)) {
+        if !self.turned.remove(&part) {
+            self.turned.insert(part);
+        }
+        self.height = None;
+    }
+
+    /// What's written in it changed, so it may be taller or shorter.
+    pub fn rewritten(&mut self) {
+        self.height = None;
+    }
+
+    pub fn is_measured(&self, from: Measured) -> bool {
+        self.height.is_some_and(|(known, _)| known == from)
+    }
+
+    pub fn measure(&mut self, from: Measured, height: Pixels) {
+        self.height = Some((from, height));
+    }
+
+    /// Nothing until it's measured.
+    pub fn height(&self) -> Pixels {
+        self.height.map_or(Pixels::ZERO, |(_, height)| height)
+    }
+
+    /// The comment at `index` as it shows.
+    pub fn said(&self, index: usize, author: impl Into<SharedString>, written: &Written) -> Said {
+        let turned = self.turned.iter().filter(|(of, _)| *of == index);
+        Said::new(author, written.document.clone())
+            .look(written.look.clone())
+            .turned(turned.map(|(_, part)| *part).collect())
+    }
+}

@@ -2,7 +2,7 @@ use gpui::{App, Window, div, prelude::*};
 use theme::{Dp, dp};
 
 use super::CommentRow;
-use crate::{CommentTitle, FileIcon, comment_card::said};
+use crate::{CommentTitle, FileIcon, thread::said};
 
 #[derive(IntoElement)]
 struct List;

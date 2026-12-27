@@ -16,14 +16,14 @@ use crate::{view_callback, view_callback_with, written::Replaced};
 impl ReadingView {
     pub(super) fn toggle_thread(&mut self, id: CommentId, cx: &mut Context<Self>) {
         if let Some(comment) = self.comments.get_mut(id) {
-            comment.toggle();
+            comment.state.toggle();
         }
         cx.notify();
     }
 
     pub(super) fn turn_part(&mut self, id: CommentId, part: (usize, Part), cx: &mut Context<Self>) {
         if let Some(comment) = self.comments.get_mut(id) {
-            comment.turn(part);
+            comment.state.turn(part);
         }
         cx.notify();
     }
@@ -38,15 +38,14 @@ impl ReadingView {
             let RowKind::Comment(id) = row.kind else {
                 return None;
             };
-            let height = self.comments.get(id)?.height;
-            let known = height.is_some_and(|(from, _)| from == measured);
+            let known = self.comments.get(id)?.state.is_measured(measured);
             let card = (!known).then(|| self.comment_card(id, measured.width, cx));
             Some((id, card.flatten()?))
         });
         for (id, card) in cards.collect::<Vec<_>>() {
             let height = card.height(window, cx);
             if let Some(comment) = self.comments.get_mut(id) {
-                comment.height = Some((measured, height));
+                comment.state.measure(measured, height);
             }
             self.measured = None;
         }
@@ -96,7 +95,7 @@ impl ReadingView {
                 _task: task,
             });
             // A suggestion may take more lines than before, or fewer.
-            comment.height = None;
+            comment.state.rewritten();
         }
     }
 
@@ -146,13 +145,15 @@ impl ReadingView {
     ) -> Option<CommentCard> {
         let comment = self.comments.get(id)?;
         let on_file = comment.is_on_file();
-        let said: Vec<_> = match on_file {
+        let open = comment.state.is_open();
+        // Closed, its line leaves the time to the text.
+        let said: Vec<_> = match on_file && open {
             true => comment.said_by(self.projects.read(cx).now()).collect(),
             false => comment.said().collect(),
         };
         let card = CommentCard::new(("comment", id), said, width)
             .on_file(on_file)
-            .open(comment.open)
+            .open(open)
             .current(self.comment_list.chosen() == Some(id))
             .on_turn(view_callback_with(
                 cx,

@@ -303,13 +303,12 @@ fn a_suggestion_is_compared_with_its_lines_once_they_load_and_when_they_change(
         (comment.id, comment.file.unwrap(), line)
     });
     let height = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |view, _| {
-            view.comments.get(id).unwrap().height.unwrap().1
-        })
+        view.read_with(cx, |view, _| view.comments.get(id).unwrap().state.height())
     };
     view.update(cx, |view, cx| view.toggle_thread(id, cx));
     settle(cx);
     let whole = height(cx);
+    assert!(whole > px(0.), "it was measured");
     let document = view.read_with(cx, |view, _| view.files[file].file.document.clone());
     let document = document.unwrap();
     let text = document.read_with(cx, |document, _| document.text().line(line).to_string());

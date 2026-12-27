@@ -229,7 +229,7 @@ pub(crate) struct SaidInFull {
     background: ColorRole,
     before: Option<AnyElement>,
     beside: Option<AnyElement>,
-    after: Option<AnyElement>,
+    after: Vec<AnyElement>,
     on_turn: Option<Callback<Part>>,
 }
 
@@ -245,7 +245,7 @@ impl SaidInFull {
             background: |colors| colors.surface_app,
             before: None,
             beside: None,
-            after: None,
+            after: Vec::new(),
             on_turn: None,
         }
     }
@@ -268,8 +268,8 @@ impl SaidInFull {
         self
     }
 
-    /// Goes at the right of the line with the name.
-    pub fn after(mut self, after: Option<AnyElement>) -> Self {
+    /// Go at the right of the line with the name.
+    pub fn after(mut self, after: Vec<AnyElement>) -> Self {
         self.after = after;
         self
     }

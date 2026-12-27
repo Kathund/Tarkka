@@ -61,7 +61,6 @@ mod panel_message;
 mod prose;
 mod rail;
 mod range_slider;
-mod remark_card;
 mod resize_handle;
 mod reviews_card;
 mod run_button;
@@ -86,6 +85,7 @@ mod terminal_button;
 mod test_support;
 #[cfg(feature = "mocks")]
 mod theme_gallery;
+mod thread;
 mod timeline_row;
 mod title_bar;
 mod toast;
@@ -160,7 +160,6 @@ pub use outcome::COPIED_FOR;
 pub use panel_message::PanelMessage;
 pub use rail::{Rail, RailButton, RailItem};
 pub use range_slider::RangeSlider;
-pub use remark_card::RemarkCard;
 pub use resize_handle::ResizeHandle;
 pub use reviews_card::{ReviewMark, Reviewer, ReviewsCard};
 pub use run_button::{RunAction, RunButton, RunChoice, RunState};
@@ -181,6 +180,7 @@ pub use tab_bar::{DraggedTab, Tab, TabBar};
 pub use tab_strip::TabStrip;
 pub use tag::Tag;
 pub use terminal_button::{TerminalAction, TerminalButton, TerminalChoice};
+pub use thread::{Thread, ThreadCard};
 pub use timeline_row::{TimelineLine, TimelineNode, TimelineRow, on_line};
 pub use title_bar::{TitleBar, TitleBarCrumb, TitleBarHead, TitleBarProject};
 pub use toast::Toast;
@@ -272,7 +272,6 @@ pub fn mocks() -> Vec<mock::Mock> {
         icon_picker::mocks(),
         range_slider::mocks(),
         reviews_card::mocks(),
-        remark_card::mocks(),
         folder_field::mocks(),
         segmented_control::mocks(),
         stepper::mocks(),
@@ -314,6 +313,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         card::mocks(),
         checkbox::mocks(),
         comment_box::mocks(),
+        thread::mocks(),
         comment_card::mocks(),
         comment_row::mocks(),
         more_line::mocks(),

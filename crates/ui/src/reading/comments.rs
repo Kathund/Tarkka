@@ -1,18 +1,18 @@
 //! Every comment on the page: the threads others started and the ones you haven't sent.
 
-use std::{collections::BTreeSet, rc::Rc, time::SystemTime};
+use std::{rc::Rc, time::SystemTime};
 
-use components::{CodeLook, Part, Said};
-use gpui::{App, Pixels, Task};
+use components::{CodeLook, Said};
+use gpui::{App, Task};
 use markdown::Document;
 use model::{DiffLine, ReviewComment, ReviewPlace, ReviewThread};
 
 use super::{
     follow::Followed,
     lines::{Lines, RowKind, Under},
-    measure::Measured,
     page_file::PageFile,
     texts::Moves,
+    thread_state::ThreadState,
 };
 use crate::{
     age::age_or_now,
@@ -42,15 +42,11 @@ pub(super) struct Comment {
     pub coloring: Option<Coloring>,
     /// Set while it's new or its lines changed, until it's compared with them and colored.
     uncolored: bool,
-    /// How tall its card is, and what that was measured from. `None` once the card has changed.
-    pub height: Option<(Measured, Pixels)>,
-    /// The parts of each that were opened or closed.
-    turned: BTreeSet<(usize, Part)>,
+    /// How its card in the code shows.
+    pub state: ThreadState,
     pub status: Status,
     /// Whether it goes in what's sent or copied.
     pub included: bool,
-    /// Whether it's open in the code.
-    pub open: bool,
     /// The code it was written on, for one that isn't sent.
     pub code: Option<Code>,
 }
@@ -126,10 +122,7 @@ impl Comment {
     pub fn said(&self) -> impl Iterator<Item = Said> {
         let comments = self.thread.comments.iter().zip(&self.written).enumerate();
         comments.map(|(index, (comment, written))| {
-            let turned = self.turned.iter().filter(|(of, _)| *of == index);
-            Said::new(comment.author.clone(), written.document.clone())
-                .look(written.look.clone())
-                .turned(turned.map(|(_, part)| *part).collect())
+            self.state.said(index, comment.author.clone(), written)
         })
     }
 
@@ -156,22 +149,9 @@ impl Comment {
         lines.row_of(file, last)
     }
 
-    pub fn toggle(&mut self) {
-        self.open = !self.open;
-        self.height = None;
-    }
-
     pub fn sent(&mut self) {
         self.status = Status::OnForge;
-        self.open = false;
-        self.height = None;
-    }
-
-    pub fn turn(&mut self, turned: (usize, Part)) {
-        self.height = None;
-        if !self.turned.remove(&turned) {
-            self.turned.insert(turned);
-        }
+        self.state.close();
     }
 
     pub fn set_looks(&mut self, looks: Vec<(usize, Vec<CodeLook>)>) {
@@ -282,12 +262,10 @@ impl Comments {
             written: written.collect(),
             coloring: None,
             uncolored: true,
-            height: None,
-            turned: BTreeSet::new(),
+            state: ThreadState::new(open),
             thread,
             status,
             included,
-            open,
             code: None,
         });
         self.all.last_mut().expect("it was just added")

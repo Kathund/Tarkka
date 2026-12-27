@@ -1,14 +1,14 @@
 //! What was said about a pull request as a whole, oldest first, at the end of its overview.
 
-use std::collections::BTreeSet;
-
-use components::{Button, ButtonStyle, IconName, Part, RemarkCard, Said, height_at};
+use components::{Button, ButtonStyle, IconName, Thread, ThreadCard, height_at};
 use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
 use markdown::Document;
 use model::{FullPullRequest, Remark, ReviewThread};
 use theme::{ActiveTheme, Typeset, dp};
 
-use super::{ReadingView, geometry::Geometry, loading::Loading, measure::Measured};
+use super::{
+    ReadingView, geometry::Geometry, loading::Loading, measure::Measured, thread_state::ThreadState,
+};
 use crate::{
     age::age_or_now, review_mark::mark, view_callback, view_callback_with, written::Written,
 };
@@ -23,13 +23,10 @@ pub(super) struct Conversation {
 pub(super) struct Entry {
     remark: Remark,
     pub written: Written,
-    turned: BTreeSet<Part>,
     /// A bot's is one line until it's opened.
-    folded: bool,
+    state: ThreadState,
     /// How many unresolved threads its author is in, for someone's last review.
     line_comments: usize,
-    /// How tall its card is, and what that was measured from. `None` once the card has changed.
-    height: Option<(Measured, Pixels)>,
 }
 
 impl Conversation {
@@ -43,8 +40,7 @@ impl Conversation {
 
     /// Puts the cards under each other, the first of them `above` down. Returns where they end.
     pub fn place(&mut self, above: Pixels) -> Pixels {
-        let heights = self.entries.iter().map(|entry| entry.height);
-        let heights = heights.map(|height| height.map_or(Pixels::ZERO, |(_, height)| height));
+        let heights = self.entries.iter().map(|entry| entry.state.height());
         self.places = Geometry::under(above, heights);
         self.places.height()
     }
@@ -63,14 +59,12 @@ fn entries(full: &FullPullRequest, issues: &str) -> Vec<Entry> {
     };
     let entry = |(at, remark): (usize, &Remark)| Entry {
         written: Written::new(Document::comment_in(&remark.text, issues)),
-        turned: BTreeSet::new(),
-        folded: remark.by_bot && !remark.text.trim().is_empty(),
+        state: ThreadState::new(!remark.by_bot || remark.text.trim().is_empty()),
         line_comments: match is_last_review(at) {
             true => threads_with(&remark.author, &full.threads),
             false => 0,
         },
         remark: remark.clone(),
-        height: None,
     };
     full.remarks.iter().enumerate().map(entry).collect()
 }
@@ -138,17 +132,15 @@ impl ReadingView {
             return false;
         };
         let entries = overview.conversation.entries.iter().enumerate();
-        let changed = entries.filter(|(_, entry)| {
-            let known = entry.height;
-            known.is_none_or(|(from, _)| from != measured)
-        });
+        let changed = entries.filter(|(_, entry)| !entry.state.is_measured(measured));
         let cards = changed.map(|(at, entry)| (at, self.remark_card(at, entry, width, cx)));
         let cards: Vec<_> = cards.collect();
         let any = !cards.is_empty();
         for (at, card) in cards {
             let height = height_at(width, card, window, cx);
             if let Some(overview) = &mut self.overview {
-                overview.conversation.entries[at].height = Some((measured, height));
+                let entry = &mut overview.conversation.entries[at];
+                entry.state.measure(measured, height);
             }
         }
         any
@@ -184,37 +176,31 @@ impl ReadingView {
         let Entry {
             remark,
             written,
-            turned,
-            folded,
+            state,
             line_comments,
-            height: _,
         } = entry;
-        let said = Said::new(remark.author.clone(), written.document.clone())
-            .look(written.look.clone())
-            .turned(turned.clone())
+        let said = (state.said(0, remark.author.clone(), written))
             .age(age_or_now(self.projects.read(cx).now(), remark.at));
-        let card = RemarkCard::new(("remark", at), said, width)
-            .review(remark.verdict.map(mark))
-            .folded(*folded)
-            .when(remark.by_bot, |card| {
-                card.on_click(view_callback(cx, move |this: &mut Self, _, cx| {
-                    this.change_remark(at, |entry| entry.folded = !entry.folded, cx)
-                }))
+        let thread = Thread::new(("remark", at), [said], width)
+            .open(state.is_open())
+            .when_some(remark.verdict.map(mark), |thread, mark| {
+                thread.mark(mark.icon(&cx.theme().colors), mark.deed())
             })
             .on_turn(view_callback_with(
                 cx,
                 move |this: &mut Self, part, _, cx| {
-                    let turn = |entry: &mut Entry| {
-                        if !entry.turned.remove(&part) {
-                            entry.turned.insert(part);
-                        }
-                    };
-                    this.change_remark(at, turn, cx)
+                    this.change_remark(at, |state| state.turn(part), cx)
                 },
             ))
-            .when(*line_comments > 0, |card| {
-                card.under(self.line_comments(at, &remark.author, *line_comments, cx))
+            .when(*line_comments > 0, |thread| {
+                thread.under(self.line_comments(at, &remark.author, *line_comments, cx))
             });
+        let card = ThreadCard::new(thread).when(remark.by_bot, |card| {
+            card.on_click(view_callback(cx, move |this: &mut Self, _, cx| {
+                this.change_remark(at, ThreadState::toggle, cx)
+            }))
+        });
+        let card = div().debug_selector(|| "remark".into()).child(card);
         div().pt_2().child(card).into_any_element()
     }
 
@@ -240,13 +226,12 @@ impl ReadingView {
     fn change_remark(
         &mut self,
         at: usize,
-        change: impl FnOnce(&mut Entry),
+        change: impl FnOnce(&mut ThreadState),
         cx: &mut Context<Self>,
     ) {
         let overview = self.overview.as_mut();
         if let Some(entry) = overview.and_then(|it| it.conversation.entries.get_mut(at)) {
-            change(entry);
-            entry.height = None;
+            change(&mut entry.state);
         }
         cx.notify();
     }

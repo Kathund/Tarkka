@@ -63,7 +63,7 @@ use self::{
     overview::Overview,
     page_file::PageFile,
     picking::{Drag, Pick, PickedBy},
-    pull_request::FromGit,
+    pull_request::Reader,
     retry::Retry,
     writing::Writing,
 };
@@ -160,8 +160,8 @@ pub(crate) enum ReadingEvent {
 
 pub(crate) struct ReadingView {
     subject: Subject,
-    /// Set for a pull request that reads its own files.
-    from_git: Option<FromGit>,
+    /// Set for a pull request that reads itself.
+    reader: Option<Reader>,
     /// Over the files of a pull request.
     overview: Option<Overview>,
     projects: Entity<Projects>,
@@ -239,7 +239,7 @@ impl ReadingView {
         });
         let mut view = Self {
             subject,
-            from_git: None,
+            reader: None,
             overview: None,
             projects,
             loading: Loading::Done {

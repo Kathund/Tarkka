@@ -162,8 +162,9 @@ impl ReadingView {
                 count => format!("{count} files"),
             };
             let list = match (&self.loading, self.instead_of_files(cx)) {
-                // The spinner beside the count says so.
+                // The spinner beside the count says so, or the overview says why not.
                 (Loading::Slow, _) => div().into_any_element(),
+                _ if self.is_opening() => div().into_any_element(),
                 (_, Some(instead)) => instead.into_any_element(),
                 (_, None) => self.tree_list(window, cx),
             };

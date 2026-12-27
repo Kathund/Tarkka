@@ -11,7 +11,10 @@ use markdown::Document;
 use model::{FullPullRequest, PullRequest};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, WindowTheme, dp};
 
-use super::{ReadingView, conversation::Conversation, measure::Measured, status::Status, step_bar};
+use super::{
+    ReadingView, conversation::Conversation, loading::Loading, measure::Measured, status::Status,
+    step_bar,
+};
 use crate::{age::age, view_callback_with, written::Written};
 
 /// How wide its text gets, as a comment does.
@@ -21,6 +24,8 @@ const PADDING_BOTTOM: Dp = dp(28.);
 
 pub(super) struct Overview {
     pub pull: PullRequest,
+    /// Whether `pull` is all that's known of it so far.
+    opening: bool,
     pub status: Status,
     description: Written,
     /// The sections of the description that were opened or closed.
@@ -28,7 +33,7 @@ pub(super) struct Overview {
     pub conversation: Conversation,
     /// How tall what's over the remarks is, and what that was measured from. `None` once
     /// something in it has changed.
-    top: Option<((Measured, SharedString), Pixels)>,
+    top: Option<(TopFrom, Pixels)>,
     /// `None` until it's measured.
     height: Option<Pixels>,
     /// Whether it's what is being read, rather than a file.
@@ -37,11 +42,37 @@ pub(super) struct Overview {
     _coloring: Task<()>,
 }
 
+/// What the height of the part over the remarks depends on.
+#[derive(PartialEq)]
+struct TopFrom {
+    page: Measured,
+    updated: SharedString,
+    /// Set until it's opened.
+    opening: Option<Loading>,
+}
+
 impl Overview {
+    /// With only what the list knows of it.
+    pub fn opening(pull: PullRequest, cx: &mut Context<ReadingView>) -> Self {
+        let unsaid = FullPullRequest {
+            pull,
+            description: String::new(),
+            checks: Vec::new(),
+            waiting_on: Vec::new(),
+            threads: Vec::new(),
+            remarks: Vec::new(),
+        };
+        Self {
+            opening: true,
+            ..Self::new(&unsaid, "", cx)
+        }
+    }
+
     /// `issues` is what the address of a number such as `#12` starts with.
     pub fn new(full: &FullPullRequest, issues: &str, cx: &mut Context<ReadingView>) -> Self {
         let mut overview = Self {
             pull: full.pull.clone(),
+            opening: false,
             status: Status::new(full),
             description: Written::new(Document::comment_in(&full.description, issues)),
             turned: BTreeSet::new(),
@@ -101,6 +132,11 @@ impl ReadingView {
         (self.overview.as_ref()).is_some_and(|overview| overview.being_read)
     }
 
+    /// Whether only what the list knows of a pull request is here so far.
+    pub(super) fn is_opening(&self) -> bool {
+        (self.overview.as_ref()).is_some_and(|overview| overview.opening)
+    }
+
     /// `None` when it has none.
     pub(super) fn overview_height(&self) -> Option<Pixels> {
         self.overview.as_ref()?.height
@@ -115,7 +151,11 @@ impl ReadingView {
             return;
         };
         let inside = width_inside(measured.width, window);
-        let from = (measured, self.updated(&overview.pull, cx));
+        let from = TopFrom {
+            page: measured,
+            updated: self.updated(&overview.pull, cx),
+            opening: overview.opening.then(|| self.loading.clone()),
+        };
         let known = overview.top.as_ref().filter(|(known, _)| *known == from);
         let known = known.map(|(_, height)| *height);
         let top = known.unwrap_or_else(|| {
@@ -191,13 +231,33 @@ impl ReadingView {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let density = cx.density();
+        let heading = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .typeset(cx.density().heading)
+                    .text_color(theme.colors.text_strong)
+                    .child(overview.pull.title.clone()),
+            )
+            .child(self.about(&overview.pull, cx));
+        let top = div().flex().flex_col().gap_4().w(inside).child(heading);
+        let top = match overview.opening {
+            true => top.children(self.instead_of_opened(cx)),
+            false => self.draw_said(top, overview, inside, cx),
+        };
+        as_text(div().w_full().px(PADDING_X).pt(dp(22.)).child(top), cx)
+    }
+
+    /// Adds what the forge says about it to `top`, down to the title of the conversation.
+    fn draw_said(&self, top: Div, overview: &Overview, inside: Pixels, cx: &Context<Self>) -> Div {
         let conversation = &overview.conversation;
         let conversation =
             (!conversation.entries.is_empty()).then(|| self.conversation_title(conversation, cx));
         let description = match overview.description.document.blocks.is_empty() {
             true => div()
-                .text_color(theme.colors.text_faint)
+                .text_color(cx.theme().colors.text_faint)
                 .child("No description")
                 .into_any_element(),
             false => {
@@ -211,30 +271,9 @@ impl ReadingView {
                     .into_any_element()
             }
         };
-        let top = div().w_full().px(PADDING_X).pt(dp(22.)).child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .w(inside)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .typeset(density.heading)
-                                .text_color(theme.colors.text_strong)
-                                .child(overview.pull.title.clone()),
-                        )
-                        .child(self.about(&overview.pull, cx)),
-                )
-                .child(self.draw_status(&overview.status, &overview.pull, cx))
-                .child(description)
-                .children(conversation),
-        );
-        as_text(top, cx)
+        top.child(self.draw_status(&overview.status, &overview.pull, cx))
+            .child(description)
+            .children(conversation)
     }
 
     /// Who wrote it, where it merges, its size and age, and the way to its page.

@@ -1175,6 +1175,31 @@ fn a_damaged_file_fails_alone() {
     }
 }
 
+/// The Files panel joins paths from their parts, so on Windows they're written with `\`. Git finds
+/// a `.gitattributes` in a subfolder only for a path written with `/`.
+#[test]
+fn a_path_joined_from_its_parts_is_converted_as_its_folder_says() {
+    let repo = Repo::new();
+    repo.write("sub/.gitattributes", "deep/* text eol=crlf\n");
+    repo.write("sub/deep/file", "one\n");
+    repo.commit_all("first");
+    let joined: PathBuf = ["sub", "deep", "file"].iter().collect();
+    let read = repo.versions_of(&[joined.to_str().unwrap()]).remove(0);
+    assert_eq!(read.unwrap().old, Version::Text("one\r\n".into()));
+
+    repo.run(&["checkout", "-q", "-b", "side"]);
+    repo.write("sub/deep/file", "side\n");
+    repo.commit_all("on side");
+    repo.run(&["checkout", "-q", "main"]);
+    repo.write("sub/deep/file", "main\n");
+    repo.commit_all("on main");
+    let (cli, path) = (GitCli::from_env(), repo.path());
+    let merged = cli.merge(&path, Trust::Trusted, "side").unwrap();
+    assert_eq!(merged, Merged::Conflicted);
+    let sides = cli.conflict_sides(&path, Trust::Trusted, &joined).unwrap();
+    assert_eq!(sides.theirs, Version::Text("side\r\n".into()));
+}
+
 #[test]
 fn more_files_than_one_command_can_name_are_all_read() {
     let repo = Repo::new();
@@ -1191,11 +1216,12 @@ fn more_files_than_one_command_can_name_are_all_read() {
 }
 
 /// Git answers each line as it reads it, so both pipes fill unless the answers are read while
-/// the lines are written.
+/// the lines are written. That takes a few times the 64 KB a pipe holds. Many more lines would take
+/// Git on Windows, which is slow to look up each name, over the time limit.
 #[test]
 fn git_answers_more_than_a_pipe_holds_while_it_still_has_input_to_read() {
     let repo = Repo::new();
-    let input = "no-such-object\n".repeat(100_000);
+    let input = "no-such-object\n".repeat(20_000);
     let (path, asked) = (repo.path(), input.clone());
     let (done, answered) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

@@ -16,3 +16,9 @@ pub use window::{Area, Window};
 pub fn px(n: f32) -> gpui::Pixels {
     gpui::px(n)
 }
+
+/// `path`, written with `/`, as this system writes a path the app joins from its parts. A path the
+/// app shows as Git gave it keeps its `/` on Windows too.
+pub fn joined(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}

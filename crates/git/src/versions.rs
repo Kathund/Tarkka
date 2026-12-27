@@ -117,8 +117,10 @@ impl Tree {
         Ok(tree)
     }
 
-    fn blob<'a>(&'a self, path: &'a Path) -> Option<Blob<'a>> {
-        let id = self.blobs.get(path)?;
+    /// Takes the path as Git wrote it, since on Windows `path` may have `\` in it, and Git then
+    /// misses a `.gitattributes` in a subfolder.
+    fn blob(&self, path: &Path) -> Option<Blob<'_>> {
+        let (path, id) = self.blobs.get_key_value(path)?;
         Some(Blob { id, path })
     }
 

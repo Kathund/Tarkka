@@ -11,12 +11,13 @@ use model::{
     ConflictSide, GitBackend as _, LeftBy, Projects, Trust,
     fixtures::{self, DOTFILES, DOTFILES_ROOT, FakeGit},
 };
-use settings::{Scope, Settings};
+use settings::Scope;
 use theme::Theme;
 
 use super::{ConflictScreen, file::ConflictFile};
 use crate::{
     changed_files::FileLayout,
+    editor::ACCEPTS_ONE,
     mock_window,
     project::{ProjectView, mocks::framed_on},
 };
@@ -103,8 +104,7 @@ pub(in crate::project) fn mocks() -> Vec<Mock> {
         // One click settled the first conflict, and theirs keeps its arrow to go in too.
         mock_window::mock("conflict_screen", "accepting_settles", |window, cx| {
             let answer = |screen: &mut ConflictScreen, _: &mut Window, cx: &mut Context<_>| {
-                // Opening the window reset the settings.
-                Settings::load("editor.accepting_dismisses_other_side = true\n", cx);
+                ACCEPTS_ONE.set(true, cx);
                 screen.answer(0, ConflictSide::Ours, Answer::Accepted, cx);
             };
             on_screen(".gitconfig", answer, window, cx)

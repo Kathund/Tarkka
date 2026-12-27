@@ -67,11 +67,13 @@ fn refuse_test_thread() {
     );
 }
 
-/// Gives the window a concrete root type.
+/// Gives the window a concrete root type, and the zoom that Tarkka's own root view gives it, for the
+/// mocks of a view inside that one.
 pub(crate) struct Frame(pub AnyView);
 
 impl Render for Frame {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_rem_size(theme::rem_size(window, cx));
         self.0.clone()
     }
 }

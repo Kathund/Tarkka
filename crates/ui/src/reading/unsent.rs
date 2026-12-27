@@ -1,8 +1,8 @@
-//! Keeps the comments on a pull request that weren't sent when its page closes, and puts them back
-//! on their lines when it opens again.
+//! Keeps the comments that weren't sent when their page closes, and puts them back on their lines
+//! when it opens again.
 
 use gpui::{App, Context};
-use model::{CommentedCode, UnsentComment};
+use model::{CommentedCode, CommentsOn, UnsentComment};
 
 use super::{
     ReadingView,
@@ -11,32 +11,49 @@ use super::{
     texts::{Moves, Texts},
 };
 
+/// What the page keeps its unsent comments under.
+pub(super) struct Keeping {
+    on: CommentsOn,
+    /// Those from when it was open before, until its files are there.
+    waiting: Vec<UnsentComment>,
+}
+
 impl ReadingView {
+    /// Brings back the comments that weren't sent when `on` was open before, and keeps them again
+    /// when it closes.
+    pub fn keeps_unsent(mut self, on: CommentsOn, cx: &mut Context<Self>) -> Self {
+        let waiting = (self.projects).update(cx, |projects, _| projects.take_unsent(&on));
+        self.keeping = Some(Keeping { on, waiting });
+        cx.on_release(Self::keep_unsent).detach();
+        self
+    }
+
     /// Runs once the update that closed the page ends. What's still being written becomes a comment.
-    pub(super) fn keep_unsent(&mut self, cx: &mut App) {
+    fn keep_unsent(&mut self, cx: &mut App) {
         let draft = self.draft(cx);
         self.end_writing(draft);
-        let Some((reader, number)) = self.reader.as_mut().zip(self.subject.number()) else {
+        let Some(Keeping {
+            on,
+            waiting: mut unsent,
+        }) = self.keeping.take()
+        else {
             return;
         };
-        let mut unsent = std::mem::take(&mut reader.unsent);
         let written = std::mem::take(&mut self.comments).into_unsent();
         unsent.extend(written.map(|comment| kept(comment, &self.files)));
         if !unsent.is_empty() {
-            self.projects.update(cx, |projects, _| {
-                projects.keep_unsent(&reader.repository, number, unsent)
-            });
+            (self.projects).update(cx, |projects, _| projects.keep_unsent(on, unsent));
         }
     }
 
-    /// Call it once the files are on the page. Commits pushed since can have moved a comment's
-    /// lines, or changed them. One on a file that couldn't be read waits until it is.
+    /// Call it once the files are on the page. What changed since can have moved a comment's
+    /// lines, or replaced them. One on a file that couldn't be read waits until it is.
     pub(super) fn restore_unsent(&mut self, cx: &mut Context<Self>) {
-        let Some(reader) = &mut self.reader else {
+        let Some(keeping) = &mut self.keeping else {
             return;
         };
         let files = &self.files;
-        let placed = std::mem::take(&mut reader.unsent)
+        let placed = std::mem::take(&mut keeping.waiting)
             .into_iter()
             .map(|unsent| {
                 let on = |file: &PageFile| file.file.change.path == unsent.thread.path;
@@ -44,7 +61,7 @@ impl ReadingView {
             });
         let (unreadable, restored): (Vec<_>, Vec<_>) = placed
             .partition(|(file, _)| file.is_some_and(|file| files[file].file.failed.is_some()));
-        reader.unsent = unreadable.into_iter().map(|(_, unsent)| unsent).collect();
+        keeping.waiting = unreadable.into_iter().map(|(_, unsent)| unsent).collect();
         if restored.is_empty() {
             return;
         }

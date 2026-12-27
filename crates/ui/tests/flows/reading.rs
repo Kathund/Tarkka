@@ -17,8 +17,12 @@ fn tabs(window: &mut Window) -> Vec<&'static str> {
 
 /// Writes a comment on the line that's picked, without sending it.
 fn comment(window: &mut Window) {
+    comment_saying("Why this one?", window);
+}
+
+fn comment_saying(text: &str, window: &mut Window) {
     window.type_text("c");
-    window.type_text("Why this one?");
+    window.type_text(text);
     window.press(Key::Commit);
 }
 
@@ -133,6 +137,26 @@ fn a_page_with_a_comment_that_wasn_t_sent_stays_open(cx: &mut TestAppContext) {
     assert!(window.shows("button:Comments 1"));
 }
 
+#[gpui::test]
+fn comments_are_back_on_their_own_page_when_it_opens_again(cx: &mut TestAppContext) {
+    let mut app = App::new(cx);
+    let mut window = app.open_changes(TARKKA);
+    comment_saying("On what isn't committed", &mut window);
+    let newest = app.changes(TARKKA_ROOT).commits[0].clone();
+    let row = format!("commit:{}", newest.title);
+    window.click(&row);
+    comment_saying("On the commit", &mut window);
+    // One page closes by hand, and the other as its project makes way.
+    window.middle_click("tab:Commit");
+    window.pick_in_palette("project:harbor");
+    window.pick_in_palette("project:tarkka");
+
+    window.click("rail:Changes");
+    assert!(copied(&mut window).contains("On what isn't committed"));
+    window.click(&row);
+    assert!(copied(&mut window).contains("On the commit"));
+}
+
 /// Has another program commit everything, which Tarkka reads once its window is back in front.
 fn commit_outside(app: &mut App, window: &mut Window) {
     let paths: Vec<_> = (app.changes(TARKKA_ROOT).uncommitted.iter())
@@ -150,6 +174,11 @@ fn commit_outside(app: &mut App, window: &mut Window) {
 /// The unsent comments of the uncommitted page, which must be the one tab open, as they're copied.
 fn kept(window: &mut Window) -> String {
     assert_eq!(tabs(window), ["Uncommitted"]);
+    copied(window)
+}
+
+/// The one unsent comment of the page that shows, as it's copied.
+fn copied(window: &mut Window) -> String {
     window.click("button:Comments 1");
     window.click("button:Copy 1 as prompt");
     window.clipboard().unwrap()

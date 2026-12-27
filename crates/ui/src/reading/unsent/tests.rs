@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Entity, Task, TestAppContext, VisualTestContext, size};
 use model::{
-    DiffLine, ForgeRepository, Projects, ReviewPlace, Rope,
+    DiffLine, Projects, ReviewPlace, Rope,
     fixtures::{FakeGit, TARKKA_ROOT, reading, trusting},
 };
 
@@ -115,7 +115,7 @@ fn left_on(
 ) -> Vec<(String, ReviewPlace, bool)> {
     let (projects, git, cx) = window(cx);
     let view = open_again(&projects, &git, cx);
-    let (thread, code, repository) = view.read_with(cx, |view, _| {
+    let (thread, code, on) = view.read_with(cx, |view, _| {
         let mut files = view.files.iter();
         let file = files.find(|file| file.file.change.path.ends_with("Cargo.toml"));
         let file = file.unwrap();
@@ -129,17 +129,14 @@ fn left_on(
             old,
             new: Rope::from_str(&was(&new.to_string())),
         };
-        let repository: ForgeRepository = view.reader.as_ref().unwrap().repository.clone();
-        (thread, code, repository)
+        (thread, code, view.keeping.as_ref().unwrap().on.clone())
     });
     let comment = UnsentComment {
         thread,
         code: Some(code),
         included: true,
     };
-    projects.update(cx, |projects, _| {
-        projects.keep_unsent(&repository, 418, [comment])
-    });
+    projects.update(cx, |projects, _| projects.keep_unsent(on, [comment]));
     drop(view);
     let view = open_again(&projects, &git, cx);
     unsent(&view, cx)

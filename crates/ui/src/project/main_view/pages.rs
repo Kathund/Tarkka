@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, Focusable, Window};
-use model::{FileKey, Source};
+use model::{CommentsOn, FileKey, Source};
 
 use super::{
     MainView, MainViewEvent,
@@ -74,7 +74,15 @@ impl MainView {
             Source::Between { .. } => return None,
         };
         let projects = self.worktree.projects.clone();
-        let page = cx.new(|cx| ReadingView::still_reading(subject, projects, cx).listed_beside());
+        let on = CommentsOn::Changes {
+            worktree: self.worktree.path.clone(),
+            source: source.clone(),
+        };
+        let page = cx.new(|cx| {
+            ReadingView::still_reading(subject, projects, cx)
+                .listed_beside()
+                .keeps_unsent(on, cx)
+        });
         let of = source.clone();
         cx.subscribe(&page, move |this, page, event: &ReadingEvent, cx| {
             this.follow_page(&of, &page, event, cx)

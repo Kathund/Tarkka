@@ -150,7 +150,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                     "In a window with 16 px corners",
                     [
                         (
-                            "Run's right end follows the window's corner",
+                            "Run's top right follows the window's corner",
                             cornered(TitleBar::new(None).run(crate::RunButton::new(
                                 vec![crate::RunChoice {
                                     name: "tarkka".into(),

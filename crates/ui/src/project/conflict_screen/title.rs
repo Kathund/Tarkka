@@ -95,14 +95,14 @@ impl ConflictScreen {
     /// once it can be done.
     pub fn way_out(
         &self,
-        end_radius: Option<Dp>,
+        corner_radius: Option<Dp>,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let button = match self.abort_button(cx) {
-            Some(abort) => abort.end_radius(end_radius).into_any_element(),
+            Some(abort) => abort.corner_radius(corner_radius).into_any_element(),
             None => {
                 let keep = self.keep_stash_button(cx)?;
-                keep.end_radius(end_radius).into_any_element()
+                keep.corner_radius(corner_radius).into_any_element()
             }
         };
         // The title bar under it moves the window.

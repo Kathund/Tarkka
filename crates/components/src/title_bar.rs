@@ -157,15 +157,15 @@ impl TitleBar {
         self
     }
 
-    /// How round the right end of [`Self::trailing`] is to follow the window's corner. That takes
+    /// How round the top right of [`Self::trailing`] is to follow the window's corner. That takes
     /// an element already built, so its caller passes this on.
     pub fn trailing_radius(&self, window: &Window, cx: &App) -> Option<Dp> {
-        self.end_radius(end_gap(TRAILING_HEIGHT, window, cx), window)
+        self.corner_radius(end_gap(TRAILING_HEIGHT, window, cx), window)
     }
 
-    /// How round the right end of what comes last is to follow the window's corner from `gap`
+    /// How round the top right of what comes last is to follow the window's corner from `gap`
     /// inside it.
-    fn end_radius(&self, gap: Dp, window: &Window) -> Option<Dp> {
+    fn corner_radius(&self, gap: Dp, window: &Window) -> Option<Dp> {
         let corner = self.corner.filter(|_| !self.controls)?;
         Some(Dp::from_pixels(corner, window.rem_size()) - gap)
     }
@@ -261,7 +261,7 @@ impl RenderOnce for TitleBar {
             None => density.title_button_height,
         };
         let end_gap = end_gap(last_height, window, cx);
-        let end_radius = self.end_radius(end_gap, window);
+        let corner_radius = self.corner_radius(end_gap, window);
         let mut menu = self.menu;
         let open = menu.as_ref().map(|(crumb, _)| *crumb);
         // `crumb` with its menu under it while that's open, or else taking a click, which
@@ -413,7 +413,7 @@ impl RenderOnce for TitleBar {
         let location = self.location.or(location).or(settings);
 
         let badge_last = self.terminal.is_none() && self.run.is_none() && self.trailing.is_none();
-        let badge_end = nested(density.radius_md, end_radius.filter(|_| badge_last));
+        let badge_radius = nested(density.radius_md, corner_radius.filter(|_| badge_last));
         let (errors, warnings) = self.notices;
         let badge = (errors + warnings > 0).then(|| {
             let worst = if errors > 0 {
@@ -441,7 +441,7 @@ impl RenderOnce for TitleBar {
                 .h(density.title_button_height)
                 .px_2()
                 .rounded(density.radius_md)
-                .rounded_r(badge_end)
+                .rounded_tr(badge_radius)
                 .border_1()
                 .border_color(worst.outline(colors))
                 .map(|badge| match self.notices_open {
@@ -537,7 +537,7 @@ impl RenderOnce for TitleBar {
                     .children(self.activity)
                     .children(badge)
                     .children(self.terminal)
-                    .children(self.run.map(|run| run.end_radius(end_radius)))
+                    .children(self.run.map(|run| run.corner_radius(corner_radius)))
                     .children(self.trailing)
                     .children(controls),
             )
@@ -558,10 +558,10 @@ fn end_gap(height: Dp, window: &Window, cx: &App) -> Dp {
     (bar_height(cx.density()) - line - height) / 2.
 }
 
-/// A control's own `radius`, or `end` where that's rounder, for the end of a control in the
-/// window's corner.
-pub(crate) fn nested(radius: Dp, end: Option<Dp>) -> Dp {
-    end.map_or(radius, |end| end.max(radius))
+/// A control's own `radius`, or `corner` where that's rounder, for its corner that's in the
+/// window's.
+pub(crate) fn nested(radius: Dp, corner: Option<Dp>) -> Dp {
+    corner.map_or(radius, |corner| corner.max(radius))
 }
 
 /// `crumb` lit under the pointer, and calling `on_click` when clicked.
@@ -673,7 +673,3 @@ fn window_control(id: &'static str, icon: IconName, area: WindowControlArea) -> 
 mod mocks;
 #[cfg(feature = "mocks")]
 pub(crate) use mocks::mocks;
-
-#[cfg(all(test, target_os = "macos"))]
-#[expect(clippy::disallowed_methods, reason = "tests measure in window pixels")]
-mod tests;

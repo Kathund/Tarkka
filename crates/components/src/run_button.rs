@@ -61,7 +61,7 @@ pub struct RunButton {
     find: Option<(AnyElement, SharedString)>,
     notice: Option<AnyElement>,
     outcome: Tone,
-    end_radius: Option<Dp>,
+    corner_radius: Option<Dp>,
     on_action: Option<Callback<RunAction>>,
     on_open: Option<Callback<()>>,
     on_close: Option<Callback<()>>,
@@ -78,7 +78,7 @@ impl RunButton {
             find: None,
             notice: None,
             outcome: Tone::Neutral,
-            end_radius: None,
+            corner_radius: None,
             on_action: None,
             on_open: None,
             on_close: None,
@@ -127,10 +127,10 @@ impl RunButton {
         self
     }
 
-    /// Rounds its right end by `radius` where that's rounder than its own, for in the window's
-    /// corner.
-    pub fn end_radius(mut self, radius: Option<Dp>) -> Self {
-        self.end_radius = radius;
+    /// Rounds its top right corner by `radius` where that's rounder than its own, for in the
+    /// window's corner.
+    pub fn corner_radius(mut self, radius: Option<Dp>) -> Self {
+        self.corner_radius = radius;
         self
     }
 
@@ -257,7 +257,7 @@ impl RenderOnce for RunButton {
         let theme = cx.theme();
         let colors = &theme.colors;
         let density = cx.density();
-        let end_radius = nested(density.radius_md, self.end_radius);
+        let corner_radius = nested(density.radius_md, self.corner_radius);
         let failed = self.state == RunState::Failed;
         let edge = if failed {
             Tone::Error.outline(colors)
@@ -274,7 +274,11 @@ impl RenderOnce for RunButton {
                 .w(dp(24.))
                 .border_l_1()
                 .border_color(edge)
-                .when(id != "log", |segment| segment.rounded_r(end_radius))
+                .when(id != "log", |segment| {
+                    segment
+                        .rounded_r(density.radius_md)
+                        .rounded_tr(corner_radius)
+                })
         };
         let go = div()
             .id("go")
@@ -360,7 +364,7 @@ impl RenderOnce for RunButton {
             .flex_none()
             .h(density.title_button_height)
             .rounded(density.radius_md)
-            .rounded_r(end_radius)
+            .rounded_tr(corner_radius)
             .border_1()
             .bg(colors.surface_raised)
             .typeset(density.small)

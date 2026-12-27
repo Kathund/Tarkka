@@ -122,7 +122,7 @@ pub struct Button {
     outcome: crate::Tone,
     hovered: bool,
     pub(crate) joined: Option<Joined>,
-    end_radius: Option<Dp>,
+    corner_radius: Option<Dp>,
     on_click: Option<Callback<()>>,
 }
 
@@ -141,7 +141,7 @@ impl Button {
             outcome: crate::Tone::Neutral,
             hovered: false,
             joined: None,
-            end_radius: None,
+            corner_radius: None,
             on_click: None,
         }
     }
@@ -202,10 +202,10 @@ impl Button {
         self
     }
 
-    /// Rounds its right end by `radius` where that's rounder than its own, for in the window's
-    /// corner.
-    pub fn end_radius(mut self, radius: Option<Dp>) -> Self {
-        self.end_radius = radius;
+    /// Rounds its top right corner by `radius` where that's rounder than its own, for in the
+    /// window's corner.
+    pub fn corner_radius(mut self, radius: Option<Dp>) -> Self {
+        self.corner_radius = radius;
         self
     }
 
@@ -281,7 +281,9 @@ impl RenderOnce for Button {
             .when_else(self.small, |button| button.px_2(), |button| button.px_3())
             .when(first, |button| button.rounded_l(radius).border_l_1())
             .when(last, |button| {
-                button.rounded_r(nested(radius, self.end_radius))
+                button
+                    .rounded_r(radius)
+                    .rounded_tr(nested(radius, self.corner_radius))
             })
             .border_y_1()
             .border_r_1()

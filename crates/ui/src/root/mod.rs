@@ -971,11 +971,11 @@ impl Tarkka {
             .conflict_screen()
             .filter(|_| !settings_open);
         if let Some(screen) = resolving.cloned() {
-            let end_radius = title_bar.trailing_radius(window, cx);
+            let corner_radius = title_bar.trailing_radius(window, cx);
             return screen.update(cx, |screen, cx| {
                 title_bar
                     .location(screen.title(window, cx))
-                    .when_some(screen.way_out(end_radius, cx), TitleBar::trailing)
+                    .when_some(screen.way_out(corner_radius, cx), TitleBar::trailing)
             });
         }
         let restricted =

@@ -56,7 +56,7 @@ pub struct ConfirmButton {
     state: ConfirmState,
     icon_color: ColorRole,
     bordered: bool,
-    end_radius: Option<Dp>,
+    corner_radius: Option<Dp>,
     tooltip: Option<SharedString>,
     on_arm: Option<Callback<()>>,
     on_confirm: Option<Callback<()>>,
@@ -78,7 +78,7 @@ impl ConfirmButton {
             state: ConfirmState::Idle,
             icon_color: |colors| colors.text_muted,
             bordered: false,
-            end_radius: None,
+            corner_radius: None,
             tooltip: None,
             on_arm: None,
             on_confirm: None,
@@ -110,10 +110,10 @@ impl ConfirmButton {
         self
     }
 
-    /// Rounds its right end by `radius` where that's rounder than its own, for in the window's
-    /// corner.
-    pub fn end_radius(mut self, radius: Option<Dp>) -> Self {
-        self.end_radius = radius;
+    /// Rounds its top right corner by `radius` where that's rounder than its own, for in the
+    /// window's corner.
+    pub fn corner_radius(mut self, radius: Option<Dp>) -> Self {
+        self.corner_radius = radius;
         self
     }
 
@@ -230,7 +230,7 @@ impl RenderOnce for ConfirmButton {
             .h(HEIGHT)
             .px(pad)
             .rounded(radius)
-            .rounded_r(nested(radius, self.end_radius))
+            .rounded_tr(nested(radius, self.corner_radius))
             .child(icon)
             .children(label)
             .children(ring)

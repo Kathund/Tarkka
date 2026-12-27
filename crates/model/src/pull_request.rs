@@ -10,6 +10,8 @@ use std::{
 
 use gpui::SharedString;
 
+use crate::{Remark, ReviewThread};
+
 /// What a forge calls one of its things, such as a comment. Only its backend can read it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ForgeId(pub String);
@@ -18,6 +20,8 @@ pub struct ForgeId(pub String);
 pub struct PullRequest {
     pub id: ForgeId,
     pub number: usize,
+    /// Its page on the forge.
+    pub url: String,
     pub title: SharedString,
     pub author: SharedString,
     pub draft: bool,
@@ -95,6 +99,8 @@ pub struct Label {
     pub color: [u8; 3],
 }
 
+/// How many checks ended each way, or haven't yet. It leaves out the skipped ones, and the runs a
+/// newer one replaced.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Checks {
     pub passed: usize,
@@ -106,6 +112,46 @@ impl Checks {
     pub fn total(self) -> usize {
         self.passed + self.failed + self.running
     }
+}
+
+impl<'a> FromIterator<&'a Check> for Checks {
+    fn from_iter<I: IntoIterator<Item = &'a Check>>(checks: I) -> Self {
+        let mut counts = Self::default();
+        for check in checks {
+            match check.state {
+                CheckState::Passed => counts.passed += 1,
+                CheckState::Failed => counts.failed += 1,
+                CheckState::Running => counts.running += 1,
+                CheckState::Skipped => {}
+            }
+        }
+        counts
+    }
+}
+
+/// The newest run of one check on a pull request's newest commit, such as a build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub name: SharedString,
+    pub state: CheckState,
+    /// `None` until it starts, or when the forge doesn't say.
+    pub started: Option<SystemTime>,
+    /// `None` until it ends, or when the forge doesn't say.
+    pub ended: Option<SystemTime>,
+    /// The address of its log, or of whatever page it gives instead.
+    pub log: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckState {
+    Passed,
+    /// Also when it needs someone to act, was cancelled, ran out of time or never finished, which
+    /// GitHub calls stale.
+    Failed,
+    /// Started, or waiting to.
+    Running,
+    /// Also when it ended without saying it passed or failed, which GitHub calls neutral.
+    Skipped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,6 +195,20 @@ impl PullRequest {
     pub fn lines(&self) -> usize {
         self.added + self.removed
     }
+}
+
+/// One pull request with everything said about it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FullPullRequest {
+    pub pull: PullRequest,
+    /// Markdown, and empty when its author wrote none.
+    pub description: String,
+    pub checks: Vec<Check>,
+    /// The people and teams asked for a review who haven't given one since.
+    pub waiting_on: Vec<SharedString>,
+    pub threads: Vec<ReviewThread>,
+    /// What was said about it as a whole, oldest first.
+    pub remarks: Vec<Remark>,
 }
 
 /// Some of the open pull requests, since reading all of them can take a minute.

@@ -9,6 +9,7 @@ use std::{path::PathBuf, sync::Arc};
 use gpui::{App, AppContext, Entity};
 
 use self::blocks::{BLOCKS, Block, GUIDE, HEAD, MANIFEST};
+pub(super) use self::threads::on_forge;
 pub use self::threads::{everyday_threads, sweeping_threads};
 use super::FakeGit;
 use crate::{

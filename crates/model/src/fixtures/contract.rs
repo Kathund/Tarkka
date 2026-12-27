@@ -12,6 +12,7 @@
 //! as dead code.
 
 pub mod config;
+pub mod forge;
 pub mod git;
 pub mod language_server;
 pub mod pty;

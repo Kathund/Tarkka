@@ -6,10 +6,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use super::{HOUR, as_of};
+use super::{HOUR, as_of, reading::on_forge};
 use crate::{
-    ChangedPaths, Checks, ForgeId, Label, PullRequest, PullRequestPart, PullRequests, Review,
-    Verdict,
+    ChangedPaths, Check, CheckState, Checks, DiffLine, ForgeId, FullPullRequest, Label,
+    PullRequest, PullRequestPart, PullRequests, Remark, Review, ReviewComment, ReviewPlace,
+    ReviewThread, Verdict,
 };
 
 const ME: &str = "vera";
@@ -35,6 +36,7 @@ fn pull(
     PullRequest {
         id: ForgeId(format!("pull-{number}")),
         number,
+        url: format!("https://github.com/ferry/ferry/pull/{number}"),
         title: title.to_string().into(),
         author: author.to_string().into(),
         draft: false,
@@ -512,6 +514,118 @@ pub fn busy() -> PullRequests {
     pulls.unread = HashSet::from([911, 889]);
     pulls.set_branch_files(HashSet::from([CALENDAR.into(), SEATS.into()]));
     pulls
+}
+
+/// `pull` before anyone says a word, with a check for each it counts and one that was skipped.
+pub fn unsaid(pull: PullRequest) -> FullPullRequest {
+    const NAMES: [&str; 12] = [
+        "lint",
+        "format",
+        "kiosk",
+        "signs",
+        "app",
+        "rota",
+        "weather",
+        "freight",
+        "accounts",
+        "berths",
+        "docs",
+        "a whole day",
+    ];
+    let Checks {
+        passed,
+        failed,
+        running,
+    } = pull.checks;
+    let states = [
+        (CheckState::Failed, failed),
+        (CheckState::Running, running),
+        (CheckState::Passed, passed),
+    ];
+    let states = states
+        .into_iter()
+        .flat_map(|(state, count)| std::iter::repeat_n(state, count));
+    let check = |(name, state): (&'static str, _)| Check {
+        name: name.into(),
+        state,
+        started: (state != CheckState::Skipped).then_some(pull.pushed),
+        ended: matches!(state, CheckState::Passed | CheckState::Failed)
+            .then(|| pull.pushed + Duration::from_secs(200 + 10 * name.len() as u64)),
+        log: Some(format!("{}/checks/{}", pull.url, name.replace(' ', "-"))),
+    };
+    FullPullRequest {
+        description: String::new(),
+        checks: (NAMES.into_iter().zip(states))
+            .chain([("release", CheckState::Skipped)])
+            .map(check)
+            .collect(),
+        waiting_on: pull.wants_you.then(|| ME.into()).into_iter().collect(),
+        threads: Vec::new(),
+        remarks: Vec::new(),
+        pull,
+    }
+}
+
+/// One of [`busy`]'s with everything said about it: a thread in each kind of place, one of them
+/// not sent yet, and a remark from each reviewer and a bot.
+pub fn discussed() -> FullPullRequest {
+    let thread = |place, comments: &[(&str, &str)]| {
+        let comments = comments.iter();
+        let comments = comments.map(|&(author, text)| ReviewComment::local(author, text));
+        ReviewThread::local("crates/rota/src/lib.rs".into(), place, comments.collect())
+    };
+    let mut threads = on_forge(vec![
+        thread(
+            ReviewPlace::Lines {
+                first: DiffLine::New(11),
+                last: DiffLine::New(13),
+            },
+            &[
+                ("noor", "Two people can take the same shift here."),
+                ("kaito", "The second one is turned down now."),
+            ],
+        ),
+        thread(
+            ReviewPlace::Outdated("-    swap(a, b);\n+    trade(a, b);".into()),
+            &[("leif", "Could this say who asked?")],
+        ),
+        thread(
+            ReviewPlace::File,
+            &[(ME, "Trades and shifts could be a file each.")],
+        ),
+    ]);
+    let unsent = threads[2].comments[0].on_forge.as_mut();
+    unsent.expect("it was just put there").pending = true;
+    let remark = |author: &str, verdict, days: u64, text: &str| Remark {
+        id: ForgeId(format!("remark-{author}")),
+        author: author.into(),
+        by_bot: author == "tide-bot",
+        text: text.into(),
+        at: ago(days * 24),
+        verdict,
+    };
+    FullPullRequest {
+        description: "Two people agree on a trade, and the *office* only hears about it.".into(),
+        threads,
+        remarks: vec![
+            remark("tide-bot", None, 5, "Every line that changed is tested."),
+            remark("dorte", None, 4, "The night crew asked for this too."),
+            remark(
+                "amal",
+                Some(Verdict::Commented),
+                3,
+                "I only read the messages.",
+            ),
+            remark(
+                "noor",
+                Some(Verdict::ChangesRequested),
+                2,
+                "Close, apart from the double trade.",
+            ),
+            remark("leif", Some(Verdict::Approved), 1, ""),
+        ],
+        ..unsaid(busy().get(902).expect("it's one of the newest").clone())
+    }
 }
 
 /// A repository with five open, two of them stacked.

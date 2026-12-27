@@ -22,6 +22,7 @@ use super::{
 };
 use crate::{
     popover::{self, Popover, PopoverHost},
+    sign_in::SignIn,
     text_input::{Changed, TextInput},
 };
 
@@ -69,8 +70,7 @@ pub(crate) struct Page {
     pub(super) finder: Entity<Finder>,
     /// Read for the time, which mocks hold still.
     projects: Entity<Projects>,
-    /// Runs a command in a new terminal.
-    pub(super) run: Callback<SharedString>,
+    pub(super) sign_in: Entity<SignIn>,
     open: Callback<PullRequest>,
     focus_handle: FocusHandle,
     pub(super) search: Entity<TextInput>,
@@ -112,7 +112,7 @@ impl Page {
     pub fn new(
         finder: Entity<Finder>,
         projects: Entity<Projects>,
-        run: Callback<SharedString>,
+        sign_in: Entity<SignIn>,
         open: Callback<PullRequest>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -144,7 +144,7 @@ impl Page {
             scrolled: finder.read(cx).list().entity_id(),
             finder,
             projects,
-            run,
+            sign_in,
             open,
             focus_handle: cx.focus_handle(),
             search,
@@ -406,7 +406,7 @@ impl Render for Page {
                 ),
         };
         match (read, groups) {
-            (false, _) => page.child(self.nothing_read(cx)),
+            (false, _) => page.child(self.nothing_read(window, cx)),
             (true, true) => page.child(self.groups(window, cx)),
             (true, false) if none => page.child(nothing("No open pull requests", cx)),
             (true, false) => page.child(self.list(window, cx)),

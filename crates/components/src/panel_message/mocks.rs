@@ -1,8 +1,7 @@
 use gpui::{div, prelude::*};
-use theme::{IconSize, dp};
+use theme::dp;
 
 use super::PanelMessage;
-use crate::{CommandBox, Icon, IconName};
 
 fn panel(message: PanelMessage) -> gpui::AnyElement {
     div()
@@ -42,23 +41,10 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             )
                             .on_retry(|_, _| {})),
                         ),
-                        (
-                            "Explained",
-                            panel(
-                                PanelMessage::explained(
-                                    "explained",
-                                    Icon::new(IconName::User).size(IconSize::Large),
-                                    "Sign in to GitHub",
-                                    "Run this to sign in.",
-                                )
-                                .action(CommandBox::new("command", "gh auth login"))
-                                .on_retry(|_, _| {}),
-                            ),
-                        ),
                     ],
                 )
                 .into_any_element()
         })
-        .size(1260., 380.),
+        .size(960., 380.),
     ]
 }

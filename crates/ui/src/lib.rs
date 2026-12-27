@@ -31,6 +31,7 @@ mod search_field;
 mod setting_control;
 mod settings;
 mod shortcut;
+mod sign_in;
 mod slide;
 mod slow_load;
 mod syntax_role;
@@ -122,6 +123,11 @@ fn key_binding(keys: &str, action: impl Action, context: Option<&str>, cx: &App)
     });
     KeyBinding::load(keys, Box::new(action), context, false, None, cx)
         .expect("the keystrokes are valid")
+}
+
+/// Whether what's beside the panels has little room to spare.
+fn is_narrow(window: &Window) -> bool {
+    Dp::from_pixels(window.viewport_size().width, window.rem_size()) < dp(500.)
 }
 
 /// For a component's event that carries no value, such as a click.

@@ -109,7 +109,7 @@ fn each_problem_offers_only_what_can_solve_it(cx: &mut TestAppContext) {
         forge.fail(Some(problem.clone()));
         window.click("rail:Files");
         window.click("rail:Pull requests");
-        let runs = window.shows("button:Run in terminal");
+        let runs = window.shows("button:Run in terminal") || window.shows("button:Install");
         assert_eq!(runs, command.is_some(), "{problem:?}");
         if let Some(command) = command {
             assert!(window.shows(&format!("command:{command}")), "{problem:?}");

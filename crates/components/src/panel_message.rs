@@ -1,10 +1,9 @@
-//! What a panel shows in place of its content until it's read: a spinner, or why it can't be read
-//! and what to do about it.
+//! What a panel shows in place of its content until it's read: a spinner, or why it can't be read.
 
-use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*};
+use gpui::{App, ElementId, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
-use crate::{Button, ButtonStyle, Icon, IconName, Spinner, Tone, child_id, error_text::ErrorText};
+use crate::{Button, ButtonStyle, IconName, Spinner, Tone, child_id, error_text::ErrorText};
 
 /// The widest the text runs, so it stays readable in a wide panel.
 const MAX_WIDTH: Dp = dp(480.);
@@ -17,12 +16,10 @@ pub struct PanelMessage {
 
 enum State {
     Loading(SharedString),
-    Unread {
-        /// `None` for a failure's.
-        icon: Option<Icon>,
+    Failed {
         title: SharedString,
-        detail: AnyElement,
-        actions: Vec<AnyElement>,
+        detail: SharedString,
+        retry: Option<Button>,
     },
 }
 
@@ -41,53 +38,27 @@ impl PanelMessage {
         title: impl Into<SharedString>,
         detail: impl Into<SharedString>,
     ) -> Self {
-        let detail = ErrorText(detail.into());
-        Self::unread(id, None, title, detail)
-    }
-
-    /// `icon` over `title`, such as "Sign in to GitHub", and `detail`, which says what to do.
-    pub fn explained(
-        id: impl Into<ElementId>,
-        icon: Icon,
-        title: impl Into<SharedString>,
-        detail: impl Into<SharedString>,
-    ) -> Self {
-        Self::unread(id, Some(icon), title, detail.into())
-    }
-
-    fn unread(
-        id: impl Into<ElementId>,
-        icon: Option<Icon>,
-        title: impl Into<SharedString>,
-        detail: impl IntoElement,
-    ) -> Self {
         Self {
             id: id.into(),
-            state: State::Unread {
-                icon,
+            state: State::Failed {
                 title: title.into(),
-                detail: detail.into_any_element(),
-                actions: Vec::new(),
+                detail: detail.into(),
+                retry: None,
             },
         }
     }
 
-    /// Adds `action` to the row under the text. A spinner has none.
-    pub fn action(mut self, action: impl IntoElement) -> Self {
-        if let State::Unread { actions, .. } = &mut self.state {
-            actions.push(action.into_any_element());
+    /// Adds Try again under the text, which calls `handler`. A spinner has none.
+    pub fn on_retry(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        if let State::Failed { retry, .. } = &mut self.state {
+            let button = Button::new(child_id(&self.id, "retry"), "Try again")
+                .icon(IconName::RefreshCw)
+                .style(ButtonStyle::Outline)
+                .small()
+                .on_click(handler);
+            *retry = Some(button);
         }
         self
-    }
-
-    /// Adds Try again, which calls `handler`.
-    pub fn on_retry(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        let retry = Button::new(child_id(&self.id, "retry"), "Try again")
-            .icon(IconName::RefreshCw)
-            .style(ButtonStyle::Outline)
-            .small()
-            .on_click(handler);
-        self.action(retry)
     }
 }
 
@@ -114,13 +85,12 @@ impl RenderOnce for PanelMessage {
                         .text_color(colors.text_faint)
                         .child(label),
                 ),
-            State::Unread {
-                icon,
+            State::Failed {
                 title,
                 detail,
-                actions,
+                retry,
             } => message
-                .children(icon.or_else(|| Tone::Error.icon(IconSize::Large, colors)))
+                .children(Tone::Error.icon(IconSize::Large, colors))
                 .child(
                     div()
                         .flex()
@@ -142,20 +112,9 @@ impl RenderOnce for PanelMessage {
                                 .max_w_full()
                                 .typeset(density.small)
                                 .text_color(colors.text_muted)
-                                .child(detail),
+                                .child(ErrorText(detail)),
                         )
-                        .when(!actions.is_empty(), |text| {
-                            text.child(
-                                div()
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap_2()
-                                    .mt_1()
-                                    .children(actions),
-                            )
-                        }),
+                        .children(retry.map(|retry| div().mt_1().child(retry))),
                 ),
         };
         div()

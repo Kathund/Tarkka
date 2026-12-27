@@ -1,7 +1,6 @@
 //! Closing the tabs the user picked, and under Manual saving asking first what to do with the
 //! edits that aren't saved in their files: save them, or throw them away.
 
-use components::WarningDialog;
 use gpui::{AnyElement, App, Context, Entity, Window};
 use model::Document;
 
@@ -117,30 +116,10 @@ impl MainView {
     ) -> Option<AnyElement> {
         let (closing, opened) = self.unsaved_close.shown()?;
         let unsaved = self.unsaved_in(&closing.tabs, cx);
-        let paths: Vec<_> = (unsaved.iter())
-            .map(|(_, document)| document.read(cx).key().path.clone())
-            .collect();
-        let files = UnsavedFiles::new(&paths)?;
-        let text = match &files.all {
-            None => {
-                "Its edits aren't saved. Don't save throws them away and leaves the file as it \
-                     is on disk."
-                    .to_owned()
-            }
-            Some(all) => {
-                let others = if closing.tabs.len() > paths.len() {
-                    " The other tabs close either way."
-                } else {
-                    ""
-                };
-                format!(
-                    "Their edits aren't saved. Don't save throws away the edits in {all} and \
-                     leaves the files as they are on disk.{others}"
-                )
-            }
-        };
-        let title = files.title("closing");
-        let dialog = WarningDialog::new("unsaved-close", title, files.subject, text, files.save)
+        let paths = unsaved.iter().map(|(_, document)| document.read(cx).path());
+        let files = UnsavedFiles::new(paths.map(Into::into).collect())?;
+        let dialog = files
+            .ask_to_save("unsaved-close", "closing", None)
             .cancel_keys(shortcut(&ClosePopover, cx))
             .on_cancel(popover::dismiss::<UnsavedClose, _>(cx))
             .on_confirm(view_callback(cx, Self::save_and_close))

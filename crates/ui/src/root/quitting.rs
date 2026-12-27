@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use components::{DialogFiles, WarningDialog};
 use futures::future;
 use gpui::{AnyElement, App, Context, Entity, SharedString, Window};
 use model::{Document, Projects, UnsavedWorktree};
@@ -183,38 +182,17 @@ impl Tarkka {
         let unsaved = self.asked_about(asking, cx);
         let shown = self.shown_worktree(cx).map(|(_, worktree)| worktree);
         let elsewhere = unsaved.iter().any(|it| Some(&*it.worktree) != shown);
-        let listed = unsaved.iter().map(|it| {
-            let paths = it.files.iter().map(|file| file.read(cx).path());
-            DialogFiles {
-                place: elsewhere.then(|| self.place(it, cx)),
-                files: paths
-                    .map(|path| {
-                        let folder = path.parent().unwrap_or(Path::new(""));
-                        (name(path), folder.display().to_string().into())
-                    })
-                    .collect(),
-            }
+        let places = unsaved.iter().map(|it| {
+            let paths = it.files.iter().map(|file| file.read(cx).path().to_owned());
+            (elsewhere.then(|| self.place(it, cx)), paths.collect())
         });
-        let mut listed: Vec<_> = listed.collect();
-        let documents = files(unsaved);
-        let paths = documents.iter().map(|file| file.read(cx).path().to_owned());
-        let files = UnsavedFiles::new(&paths.collect::<Vec<_>>())?;
-        let mut subject = SharedString::default();
-        if files.all.is_none() {
-            let place = listed.pop().and_then(|it| it.place);
-            subject = match place {
-                Some(place) => format!("{place}: {}", files.subject).into(),
-                None => files.subject.clone(),
-            };
-        }
+        let files = UnsavedFiles::in_places(places.collect())?;
 
         let dialog = match asking {
-            Quitting::Unsaved => {
-                let title = files.title("quitting");
-                WarningDialog::new("quit", title, subject, "", files.save)
-                    .on_confirm(view_callback(cx, Self::save_then_quit))
-                    .on_discard("Don't save", view_callback(cx, Self::quit_without_saving))
-            }
+            Quitting::Unsaved => files
+                .ask_to_save("quit", "quitting", None)
+                .on_confirm(view_callback(cx, Self::save_then_quit))
+                .on_discard("Don't save", view_callback(cx, Self::quit_without_saving)),
             Quitting::Failed { .. } => {
                 let title = format!("Quit without saving {}?", files.which);
                 let mut text = format!(
@@ -222,18 +200,19 @@ impl Tarkka {
                     files.their
                 );
                 // A write that failed says why in its own notice.
-                if documents.iter().all(|file| file.read(cx).has_conflict()) {
-                    text += match files.all {
-                        None => " The file changed on disk since it was opened.",
-                        Some(_) => " The files changed on disk since they were opened.",
+                let mut documents = unsaved.iter().flat_map(|it| &it.files);
+                if documents.all(|file| file.read(cx).has_conflict()) {
+                    text += match files.several() {
+                        false => " The file changed on disk since it was opened.",
+                        true => " The files changed on disk since they were opened.",
                     };
                 }
-                WarningDialog::new("quit", title, subject, text, "Quit without saving")
+                files
+                    .dialog("quit", title, text, "Quit without saving")
                     .on_confirm(|window, _| window.remove_window())
             }
         };
         let dialog = dialog
-            .files(listed)
             .cancel_keys(shortcut(&ClosePopover, cx))
             .on_cancel(popover::dismiss::<Quitting, _>(cx));
         let scope = self.scope();

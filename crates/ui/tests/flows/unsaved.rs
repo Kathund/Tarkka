@@ -71,7 +71,7 @@ fn save_and_commit_takes_every_staged_files_edits(cx: &mut TestAppContext) {
         let (app, mut window) = typed_in("manual", &[ROW, SCOPE], cx);
         commit(&mut window);
         assert!(!committed(&app), "it committed before asking");
-        window.click("button:Save both and commit");
+        window.click("button:Save and commit");
         assert!(committed(&app));
         for path in [ROW, SCOPE] {
             assert!(took(&app, TARKKA_ROOT, path), "{path} was left out");
@@ -113,7 +113,7 @@ fn a_save_that_fails_commits_nothing_and_leaves_what_saved_staged(cx: &mut TestA
     let (mut app, mut window) = typed_in("manual", &[ROW, SCOPE], cx);
     change_outside(&mut app, SCOPE);
     window.press(Key::Commit);
-    window.click("button:Save both and commit");
+    window.click("button:Save and commit");
     assert!(!committed(&app));
     assert!(window.shows("commit-message:Commit the edits"));
     assert_eq!(app.file(TARKKA_ROOT, SCOPE), "elsewhere");
@@ -258,7 +258,7 @@ fn save_and_stash_takes_every_files_edits(cx: &mut TestAppContext) {
         stash(&mut window);
         assert!(app.changes(TARKKA_ROOT).stashes.is_empty());
         assert!(!window.shows("button:Leave out"));
-        window.click("button:Save all 3 and stash");
+        window.click("button:Save and stash");
         let changes = app.changes(TARKKA_ROOT);
         assert!(changes.uncommitted.is_empty());
 

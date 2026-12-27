@@ -227,6 +227,8 @@ impl RenderOnce for WarningDialog {
                 div()
                     .flex()
                     .flex_none()
+                    .flex_wrap()
+                    .justify_end()
                     .gap_2()
                     .child(div().flex().flex_1().children(apart))
                     .child(cancel)

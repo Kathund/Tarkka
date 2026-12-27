@@ -1,12 +1,15 @@
 //! What Tarkka reads from a forge, a service such as GitHub that hosts repositories and their pull
-//! requests, and the trait a backend for one implements.
+//! requests, what it writes there, and the trait a backend for one implements.
 
-use std::{fmt, time::SystemTime};
+use std::{fmt, path::PathBuf, time::SystemTime};
 
 use anyhow::Result;
 use gpui::SharedString;
 
-use crate::{FullPullRequest, NextPart, PullRequestPart};
+use crate::{
+    DiffLine, ForgeId, FullPullRequest, NextPart, PullRequestPart, ReviewComment, ReviewThread,
+    Verdict,
+};
 
 /// A repository on a forge.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -19,8 +22,12 @@ pub struct ForgeRepository {
     pub path: String,
 }
 
-/// Reads a forge. Its calls block, so a model makes them through [`crate::Backend`]. Reading fails
-/// with a [`ForgeProblem`] when it's for one of those reasons.
+/// Reads a forge and writes to it. Its calls block, so a model makes them through
+/// [`crate::Backend`]. One fails with a [`ForgeProblem`] when it's for one of those reasons, and one
+/// that writes can fail with a [`WriteProblem`] too.
+///
+/// What the person writes on a pull request is kept in their one unsent review of it, which only
+/// they can see. The forge shares it with its own pages, so it can change without Tarkka.
 pub trait ForgeBackend: Send + Sync + fmt::Debug {
     /// The repository that `remotes` lead to, each as [`crate::remote_key`] writes it, or `None`
     /// when no forge this backend knows has one. Of several, it's the one the others are forks
@@ -36,9 +43,57 @@ pub trait ForgeBackend: Send + Sync + fmt::Debug {
     ) -> Result<PullRequestPart>;
     /// The pull request with that number, with every thread and remark.
     fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<FullPullRequest>;
+
+    /// Adds a comment to their unsent review of `pull`, and starts one if there's none. Its lines
+    /// are those of `commit`, so it fails with [`WriteProblem::NewerCommits`] once that isn't the
+    /// newest. Saving the same comment twice makes two of it.
+    fn save_comment(
+        &self,
+        pull: &ForgeId,
+        commit: &str,
+        comment: &NewComment,
+    ) -> Result<ReviewThread>;
+    /// Changes what a comment of theirs says, whether it's sent or not.
+    fn edit_comment(&self, comment: &ForgeId, text: &str) -> Result<ReviewComment>;
+    /// Deletes a comment of theirs, or does nothing when it's gone already.
+    fn delete_comment(&self, comment: &ForgeId) -> Result<()>;
+    /// Replies in a thread of `pull`. It goes out at once, unless they have an unsent review, which
+    /// it then waits in. With `in_review` it always waits in one, and starts it if there's none.
+    fn reply(
+        &self,
+        pull: &ForgeId,
+        thread: &ForgeId,
+        text: &str,
+        in_review: bool,
+    ) -> Result<ReviewComment>;
+    /// Resolves a thread, or reopens it.
+    fn set_resolved(&self, thread: &ForgeId, resolved: bool) -> Result<()>;
+    /// Sends a review of `pull` with every comment that waits for one. When none do, the review is
+    /// of `commit`, the newest one they've seen.
+    fn send_review(&self, pull: &ForgeId, commit: &str, review: &NewReview) -> Result<()>;
 }
 
-/// Why a forge couldn't be read, when the person can do something about it or has to wait.
+/// A comment to save.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewComment {
+    pub path: PathBuf,
+    /// The first and the last, in the order the diff has them, or `None` for the whole file.
+    pub lines: Option<(DiffLine, DiffLine)>,
+    pub text: String,
+}
+
+/// A review to send, apart from its comments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewReview {
+    /// Never [`Verdict::Dismissed`]. Forges only take [`Verdict::Commented`] on their own pull
+    /// request.
+    pub verdict: Verdict,
+    /// Markdown. It can only be empty for an approval, or when comments go with the review.
+    pub text: String,
+}
+
+/// Why a forge couldn't be read or written to, when the person can do something about it or has to
+/// wait. Nothing was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForgeProblem {
     /// There's no token to read it with.
@@ -59,6 +114,24 @@ pub enum ForgeProblem {
     },
     /// The forge can't be reached.
     Offline,
+}
+
+/// Why a forge that can be read didn't take what was written. Nothing was, except perhaps when it's
+/// [`Self::Unanswered`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteProblem {
+    /// It was sent and nothing came back, so the forge may have it all the same. Read the pull
+    /// request before trying again.
+    Unanswered,
+    /// The token may read the repository but not write to it.
+    ReadOnly { token: TokenSource },
+    /// No comment can go there: the line is too far from a change, or the pull request doesn't
+    /// change the file.
+    NoPlace,
+    /// Commits were pushed after the one that the lines are of.
+    NewerCommits,
+    /// The comment, thread or pull request was deleted.
+    Gone,
 }
 
 /// Where a token came from.
@@ -95,6 +168,20 @@ impl fmt::Display for ForgeProblem {
         }
     }
 }
+
+impl fmt::Display for WriteProblem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Unanswered => f.write_str("It didn't answer, so this may be saved or not"),
+            Self::ReadOnly { token } => write!(f, "{token} can read but not write"),
+            Self::NoPlace => f.write_str("It takes no comment that far from a change"),
+            Self::NewerCommits => f.write_str("Commits were pushed since, so the lines moved"),
+            Self::Gone => f.write_str("It was deleted there"),
+        }
+    }
+}
+
+impl std::error::Error for WriteProblem {}
 
 impl fmt::Display for TokenSource {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {

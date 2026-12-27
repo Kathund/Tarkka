@@ -121,3 +121,81 @@ fn a_token_that_cant_be_sent_stays_out_of_the_error_and_debug() {
         assert!(!shown.contains(TOKEN), "{shown}");
     }
 }
+
+/// What a mutation fails with when GitHub sends back `reply`.
+fn unchanged(reply: Reply) -> anyhow::Error {
+    let api = api(move |_| Ok(reply.clone()));
+    let changed = api.change::<Value>("resolveReviewThread", json!({}), "thread { id }");
+    changed.unwrap_err()
+}
+
+fn refused_change(kind: &str, message: &str) -> anyhow::Error {
+    let error = json!({ "type": kind, "message": message });
+    unchanged(ok(
+        json!({ "data": { "changed": null }, "errors": [error] }),
+    ))
+}
+
+/// A connection that breaks once the request is out.
+#[derive(Debug)]
+struct Broken;
+
+impl Transport for Broken {
+    fn send(&self, _: &Token, _: Request) -> Result<Reply, NoAnswer> {
+        Err(NoAnswer::Unclear(ForgeProblem::Offline.into()))
+    }
+}
+
+#[test]
+fn a_connection_that_breaks_is_offline_only_when_nothing_could_change() {
+    let api = Api::new(tokens(), Broken);
+    let read = api.ask::<Value>("{ a }", Value::Null).unwrap_err();
+    assert_eq!(read.downcast_ref(), Some(&ForgeProblem::Offline));
+    let changed = api.change::<Value>("resolveReviewThread", json!({}), "thread { id }");
+    let changed = changed.unwrap_err();
+    assert_eq!(changed.downcast_ref(), Some(&WriteProblem::Unanswered));
+    assert!(!changed.is::<ForgeProblem>());
+}
+
+#[test]
+fn a_change_github_may_have_made_is_never_called_refused() {
+    let broke_down = json!({ "message": "Something went wrong while executing your query" });
+    for reply in [
+        refusal(502, "Bad gateway"),
+        ok("<html>"),
+        ok(json!({ "data": null, "errors": [broke_down] })),
+        ok(json!({ "data": { "changed": null } })),
+    ] {
+        let error = unchanged(reply);
+        assert_eq!(error.downcast_ref(), Some(&WriteProblem::Unanswered));
+    }
+    for reply in [
+        refusal(403, "Your account is suspended"),
+        refusal(401, "Bad credentials"),
+    ] {
+        assert!(!unchanged(reply).is::<WriteProblem>());
+    }
+}
+
+/// GitHub said the first to a token with permissions of its own on 2026-12-27.
+#[test]
+fn a_token_that_can_only_read_is_told_from_a_person_who_may_not_write() {
+    let read_only = WriteProblem::ReadOnly {
+        token: TokenSource::Variable("GH_TOKEN"),
+    };
+    for (kind, message) in [
+        ("FORBIDDEN", "Resource not accessible by integration"),
+        (
+            "INSUFFICIENT_SCOPES",
+            "Your token has not been granted the required scopes",
+        ),
+    ] {
+        assert_eq!(
+            refused_change(kind, message).downcast_ref(),
+            Some(&read_only)
+        );
+    }
+    let locked = refused_change("FORBIDDEN", "The conversation is locked");
+    assert!(!locked.is::<WriteProblem>());
+    assert!(locked.to_string().contains("The conversation is locked"));
+}

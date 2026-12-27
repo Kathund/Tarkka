@@ -1,16 +1,20 @@
-//! Asks GitHub's API a question and reads the answer, or the [`ForgeProblem`] that kept it from
-//! answering.
+//! Asks GitHub's API a question, or to change something, and reads the answer, or the
+//! [`ForgeProblem`] or [`WriteProblem`] that kept it from answering.
 
 use std::{
     fmt,
+    io::{self, Read},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context as _, Result, bail};
-use model::{ForgeProblem, ForgeRepository};
+use anyhow::{Context as _, Result, anyhow, bail};
+use model::{ForgeProblem, ForgeRepository, WriteProblem};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use ureq::http::{HeaderValue, header};
+use ureq::{
+    SendBody,
+    http::{HeaderValue, header},
+};
 
 use crate::token::{Token, Tokens};
 
@@ -19,7 +23,7 @@ use crate::token::{Token, Tokens};
 const BURST_WAIT: Duration = Duration::from_secs(60);
 
 pub(crate) enum Request {
-    /// A GraphQL query, as the JSON to send.
+    /// A GraphQL query or mutation, as the JSON to send.
     Query(String),
     /// Who the token belongs to. It's counted apart from queries, so it still works once those have
     /// run out.
@@ -39,9 +43,38 @@ pub(crate) struct Reply {
     pub reset: Option<u64>,
 }
 
+/// Why there's no answer to a request.
+#[derive(Debug)]
+pub(crate) enum NoAnswer {
+    /// GitHub didn't do what it asked.
+    Refused(anyhow::Error),
+    /// GitHub may have done it. It got the request, and no answer came back that says.
+    Unclear(anyhow::Error),
+}
+
+impl From<anyhow::Error> for NoAnswer {
+    fn from(error: anyhow::Error) -> Self {
+        Self::Refused(error)
+    }
+}
+
+impl From<ForgeProblem> for NoAnswer {
+    fn from(problem: ForgeProblem) -> Self {
+        Self::Refused(problem.into())
+    }
+}
+
+impl From<NoAnswer> for anyhow::Error {
+    fn from(none: NoAnswer) -> Self {
+        match none {
+            NoAnswer::Refused(error) | NoAnswer::Unclear(error) => error,
+        }
+    }
+}
+
 /// Carries a request to GitHub, or in a test to an invented answer.
 pub(crate) trait Transport: fmt::Debug + Send + Sync {
-    fn send(&self, token: &Token, request: Request) -> Result<Reply>;
+    fn send(&self, token: &Token, request: Request) -> Result<Reply, NoAnswer>;
 }
 
 #[derive(Debug)]
@@ -75,6 +108,12 @@ struct Answer<T> {
     errors: Vec<ErrorAnswer>,
 }
 
+/// What a mutation gives, once it's done.
+#[derive(Deserialize)]
+struct ChangeAnswer<T> {
+    changed: Option<T>,
+}
+
 /// One thing GitHub couldn't answer. The rest of the data can still be there.
 #[derive(Deserialize)]
 struct ErrorAnswer {
@@ -104,6 +143,24 @@ impl ErrorAnswer {
 
     fn is_limit(&self) -> bool {
         self.kind.as_deref() == Some("RATE_LIMITED") || self.message.contains("rate limit")
+    }
+
+    /// Why GitHub didn't make a change. When it can't say what kind of error it is, it broke down
+    /// partway.
+    fn kept_from_changing(&self, token: &Token) -> anyhow::Error {
+        let read_only = WriteProblem::ReadOnly {
+            token: token.source,
+        };
+        match self.kind.as_deref() {
+            None => perhaps_changed(&anyhow!("{}", self.message)),
+            Some("NOT_FOUND") => WriteProblem::Gone.into(),
+            // A token made for some repositories or permissions is refused in these words, and
+            // `FORBIDDEN` alone can also be about the person.
+            Some("FORBIDDEN") if self.message.contains("not accessible by") => read_only.into(),
+            Some("INSUFFICIENT_SCOPES") => read_only.into(),
+            Some(_) if self.message.is_empty() => anyhow!("GitHub refused it without a reason"),
+            Some(_) => anyhow!("GitHub refused it: {}", self.message),
+        }
     }
 }
 
@@ -144,33 +201,39 @@ impl Api {
         }
     }
 
+    /// Runs one mutation, such as `resolveReviewThread`, and gives the fields of `read` from what it
+    /// gives back.
+    pub(crate) fn change<T: DeserializeOwned>(
+        &self,
+        mutation: &str,
+        input: Value,
+        read: &str,
+    ) -> Result<T> {
+        let token = self.tokens.token()?;
+        let (first, rest) = mutation.split_at(1);
+        let query = format!(
+            "mutation Change($input: {}{rest}Input!) {{ changed: {mutation}(input: $input) {{ {read} }} }}",
+            first.to_uppercase(),
+        );
+        let answer = self.answer::<ChangeAnswer<T>>(&token, &query, json!({ "input": input }));
+        let answer = answer.map_err(|error| match error {
+            NoAnswer::Refused(error) => error,
+            NoAnswer::Unclear(error) => perhaps_changed(&error),
+        })?;
+        if let Some(error) = answer.errors.first() {
+            return Err(error.kept_from_changing(&token));
+        }
+        let changed = answer.data.and_then(|data| data.changed);
+        changed.ok_or_else(|| WriteProblem::Unanswered.into())
+    }
+
     fn ask_with<T: DeserializeOwned>(
         &self,
         token: &Token,
         query: &str,
         variables: Value,
     ) -> Result<T> {
-        let body = json!({ "query": query, "variables": variables }).to_string();
-        let reply = self.transport.send(token, Request::Query(body))?;
-        match reply.status {
-            200 => {}
-            401 => {
-                let token = token.source;
-                return Err(ForgeProblem::Refused { token }.into());
-            }
-            status => {
-                if let Some(problem) = self.limit(token, &reply) {
-                    return Err(problem.into());
-                }
-                bail!("GitHub answered {status}{}", said(&reply.body));
-            }
-        }
-        let answer: Answer<T> =
-            serde_json::from_str(&reply.body).context("couldn't read GitHub's answer")?;
-        if answer.errors.iter().any(ErrorAnswer::is_limit) {
-            let problem = self.limit(token, &reply);
-            return Err(problem.unwrap_or_else(|| wait(BURST_WAIT)).into());
-        }
+        let answer: Answer<T> = self.answer(token, query, variables)?;
         let scope = |fault: &&ErrorAnswer| fault.kind.as_deref() == Some("INSUFFICIENT_SCOPES");
         if let Some(fault) = answer.errors.iter().find(scope) {
             return Err(MissingScope(fault.message.clone()).into());
@@ -183,6 +246,41 @@ impl Api {
                 bail!("GitHub couldn't answer: {}", said.join(" "));
             }
         }
+    }
+
+    /// What GitHub answers, unless it refuses the token or takes no more requests for now.
+    fn answer<T: DeserializeOwned>(
+        &self,
+        token: &Token,
+        query: &str,
+        variables: Value,
+    ) -> Result<Answer<T>, NoAnswer> {
+        let body = json!({ "query": query, "variables": variables }).to_string();
+        let reply = self.transport.send(token, Request::Query(body))?;
+        match reply.status {
+            200 => {}
+            401 => {
+                let token = token.source;
+                return Err(ForgeProblem::Refused { token }.into());
+            }
+            status => {
+                if let Some(problem) = self.limit(token, &reply) {
+                    return Err(problem.into());
+                }
+                let error = anyhow!("GitHub answered {status}{}", said(&reply.body));
+                return Err(match status {
+                    500.. => NoAnswer::Unclear(error),
+                    _ => NoAnswer::Refused(error),
+                });
+            }
+        }
+        let answer = serde_json::from_str(&reply.body).context("couldn't read GitHub's answer");
+        let answer: Answer<T> = answer.map_err(NoAnswer::Unclear)?;
+        if answer.errors.iter().any(ErrorAnswer::is_limit) {
+            let problem = self.limit(token, &reply);
+            return Err(problem.unwrap_or_else(|| wait(BURST_WAIT)).into());
+        }
+        Ok(answer)
     }
 
     /// The limit `reply` says was reached, if it's about one.
@@ -205,6 +303,12 @@ impl Api {
         let me: UserAnswer = serde_json::from_str(&reply.body).ok()?;
         Some(me.login)
     }
+}
+
+/// [`WriteProblem::Unanswered`], because of `error`. That's only told in words, so nobody takes it for
+/// a [`ForgeProblem`], after which nothing has changed.
+pub(crate) fn perhaps_changed(error: &anyhow::Error) -> anyhow::Error {
+    anyhow!("{error:#}").context(WriteProblem::Unanswered)
 }
 
 /// A limit on bursts, which ends after `delay`. Asking who is signed in would add to the burst.
@@ -258,21 +362,34 @@ impl Http {
 }
 
 impl Transport for Http {
-    fn send(&self, token: &Token, request: Request) -> Result<Reply> {
+    fn send(&self, token: &Token, request: Request) -> Result<Reply, NoAnswer> {
         let bearer = HeaderValue::from_str(&format!("Bearer {}", token.value));
         // Its error doesn't say what's in the token, only that it can't be sent.
         let mut bearer = bearer.context("the token has characters no token can have")?;
         bearer.set_sensitive(true);
+        let body = match &request {
+            Request::Query(body) => body.as_str(),
+            Request::Me => "",
+        };
+        let mut body = Outgoing {
+            left: body.as_bytes(),
+            sent: false,
+        };
         let response = match request {
-            Request::Query(body) => (self.agent.post(format!("{}/graphql", self.address)))
+            Request::Query(_) => (self.agent.post(format!("{}/graphql", self.address)))
                 .header(header::AUTHORIZATION, bearer)
+                .header(header::CONTENT_LENGTH, body.left.len())
                 .content_type("application/json")
-                .send(body),
+                .send(SendBody::from_reader(&mut body)),
             Request::Me => (self.agent.get(format!("{}/user", self.address)))
                 .header(header::AUTHORIZATION, bearer)
                 .call(),
         };
-        let mut response = response.map_err(unreachable)?;
+        let no_answer = |error| match body.sent {
+            true => NoAnswer::Unclear(unreachable(error)),
+            false => NoAnswer::Refused(unreachable(error)),
+        };
+        let mut response = response.map_err(no_answer)?;
         let number = |name| {
             let value = response.headers().get(name)?;
             value.to_str().ok()?.parse().ok()
@@ -282,8 +399,22 @@ impl Transport for Http {
             retry_after: number("retry-after"),
             remaining: number("x-ratelimit-remaining"),
             reset: number("x-ratelimit-reset"),
-            body: response.body_mut().read_to_string().map_err(unreachable)?,
+            body: response.body_mut().read_to_string().map_err(no_answer)?,
         })
+    }
+}
+
+/// The body of a request, which knows whether any of it was sent. The connection is there by the
+/// time it's read, so GitHub can't have got a request that failed before.
+struct Outgoing<'a> {
+    left: &'a [u8],
+    sent: bool,
+}
+
+impl Read for Outgoing<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.sent = true;
+        self.left.read(buffer)
     }
 }
 

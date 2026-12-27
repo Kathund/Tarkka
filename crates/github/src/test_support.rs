@@ -5,7 +5,7 @@ use std::fmt;
 use anyhow::Result;
 
 use crate::{
-    api::{Api, Reply, Request, Transport},
+    api::{Api, NoAnswer, Reply, Request, Transport},
     cli::Cli,
     token::{Token, Tokens},
 };
@@ -23,9 +23,9 @@ impl<F> fmt::Debug for Answers<F> {
 }
 
 impl<F: Fn(Request) -> Result<Reply> + Send + Sync> Transport for Answers<F> {
-    fn send(&self, token: &Token, request: Request) -> Result<Reply> {
+    fn send(&self, token: &Token, request: Request) -> Result<Reply, NoAnswer> {
         assert_eq!(token.value, TOKEN);
-        (self.0)(request)
+        Ok((self.0)(request)?)
     }
 }
 

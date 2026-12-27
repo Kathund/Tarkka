@@ -1,4 +1,4 @@
-//! Reads pull requests from GitHub's GraphQL API, with a token from the environment or from
+//! Reads pull requests from GitHub's GraphQL API and writes on them, with a token from the environment or from
 //! GitHub's own command line tool. Only github.com, not a company's own GitHub server.
 //!
 //! A type whose name ends in `Answer` is a piece of GitHub's JSON, with only the fields a query asks
@@ -16,9 +16,13 @@ mod pull;
 #[cfg(test)]
 mod test_support;
 mod token;
+mod write;
 
 use anyhow::Result;
-use model::{ForgeBackend, ForgeRepository, FullPullRequest, NextPart, PullRequestPart};
+use model::{
+    ForgeBackend, ForgeId, ForgeRepository, FullPullRequest, NewComment, NewReview, NextPart,
+    PullRequestPart, ReviewComment, ReviewThread,
+};
 
 #[derive(Debug)]
 pub struct GitHub {
@@ -51,6 +55,41 @@ impl ForgeBackend for GitHub {
 
     fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<FullPullRequest> {
         full::read(&self.api, repository, number)
+    }
+
+    fn save_comment(
+        &self,
+        pull: &ForgeId,
+        commit: &str,
+        comment: &NewComment,
+    ) -> Result<ReviewThread> {
+        write::save_comment(&self.api, pull, commit, comment)
+    }
+
+    fn edit_comment(&self, comment: &ForgeId, text: &str) -> Result<ReviewComment> {
+        write::edit_comment(&self.api, comment, text)
+    }
+
+    fn delete_comment(&self, comment: &ForgeId) -> Result<()> {
+        write::delete_comment(&self.api, comment)
+    }
+
+    fn reply(
+        &self,
+        pull: &ForgeId,
+        thread: &ForgeId,
+        text: &str,
+        in_review: bool,
+    ) -> Result<ReviewComment> {
+        write::reply(&self.api, pull, thread, text, in_review)
+    }
+
+    fn set_resolved(&self, thread: &ForgeId, resolved: bool) -> Result<()> {
+        write::set_resolved(&self.api, thread, resolved)
+    }
+
+    fn send_review(&self, pull: &ForgeId, commit: &str, review: &NewReview) -> Result<()> {
+        write::send_review(&self.api, pull, commit, review)
     }
 }
 

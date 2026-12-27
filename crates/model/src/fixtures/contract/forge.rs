@@ -1,7 +1,10 @@
-//! The forge contract: what every `ForgeBackend` must do with the repository it reads.
+//! The forge contract: what every `ForgeBackend` must do with the repository it reads and writes to.
+
+use std::path::PathBuf;
 
 use crate::{
-    Checks, ForgeBackend, ForgeProblem, ForgeRepository, FullPullRequest, PullRequest, ReviewPlace,
+    Checks, DiffLine, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, FullPullRequest,
+    NewComment, NewReview, PullRequest, ReviewPlace, ReviewThread, Verdict, WriteProblem,
 };
 
 /// What the backend under test has to read, which the checks compare its answers with.
@@ -10,8 +13,9 @@ pub struct Served {
     pub remote: String,
     /// Every open pull request, the one updated last first. They have to take more than one part.
     pub open: Vec<PullRequest>,
-    /// One of `open`, with a thread in each kind of [`ReviewPlace`]. The forge should also have an
-    /// older run of one of its checks that failed, which `full` leaves out.
+    /// One of `open`, with a thread in each kind of [`ReviewPlace`], and one comment that waits in
+    /// the person's unsent review. The forge should also have an older run of one of its checks that
+    /// failed, which `full` leaves out.
     pub full: FullPullRequest,
 }
 
@@ -19,8 +23,8 @@ pub struct Served {
 pub type Check = fn(&dyn ForgeBackend, &Served);
 
 /// Writes the module `$module` with a test for each check of the forge contract. `$set_up` is
-/// given the check, makes a backend and a [`Served`] for it to read, and calls the check with
-/// them. The network is never part of it. Call [`fails_with`] too, for each [`ForgeProblem`].
+/// given the check, makes a backend and a [`Served`] for it to read and write to, and calls the
+/// check with them. The network is never part of it. Call [`fails_with`] too, for each [`ForgeProblem`].
 #[macro_export]
 macro_rules! forge_contract {
     ($module:ident, $set_up:expr) => {
@@ -33,6 +37,14 @@ macro_rules! forge_contract {
                 the_parts_add_up_to_every_open_pull_request,
                 one_pull_request_reads_with_all_that_was_said,
                 a_number_no_pull_request_has_fails,
+                a_comment_waits_unsent_until_its_deleted,
+                a_comment_on_an_older_commits_lines_isnt_saved,
+                a_comment_on_a_file_that_isnt_changed_has_no_place,
+                a_reply_waits_only_for_a_review,
+                a_reply_in_a_deleted_thread_leaves_no_review,
+                a_thread_is_resolved_and_reopened,
+                a_review_takes_its_comments_along,
+                a_review_that_says_nothing_isnt_sent,
             },
         }
     };
@@ -102,6 +114,180 @@ fn a_number_no_pull_request_has_fails(backend: &dyn ForgeBackend, served: &Serve
         !error.is::<ForgeProblem>(),
         "nothing's wrong with the forge"
     );
+}
+
+fn read(backend: &dyn ForgeBackend, served: &Served) -> FullPullRequest {
+    let repository = repository(backend, served);
+    let read = backend.pull_request(&repository, served.full.pull.number);
+    read.unwrap()
+}
+
+/// A comment on a line that was removed through one that was added, in a file `served` changes.
+fn new_comment(served: &Served) -> NewComment {
+    NewComment {
+        path: served.full.pull.paths.paths()[0].clone(),
+        lines: Some((DiffLine::Old(3), DiffLine::New(4))),
+        text: "Why both?".into(),
+    }
+}
+
+fn is_unsent(thread: &ReviewThread) -> bool {
+    let mut on_forge = thread.comments.iter().map(|it| it.on_forge.as_ref());
+    on_forge.all(|comment| comment.unwrap().pending)
+}
+
+/// The ids of the first comment that's sent and of its thread.
+fn sent_thread(served: &Served) -> &ForgeId {
+    let thread = served.full.threads.iter().find(|it| !is_unsent(it));
+    &thread.unwrap().on_forge.as_ref().unwrap().id
+}
+
+fn send(backend: &dyn ForgeBackend, pull: &PullRequest, text: &str) {
+    let review = NewReview {
+        verdict: Verdict::Commented,
+        text: text.into(),
+    };
+    let sent = backend.send_review(&pull.id, &pull.head_commit, &review);
+    sent.unwrap();
+}
+
+fn is(error: &anyhow::Error, problem: WriteProblem) {
+    assert_eq!(error.downcast_ref(), Some(&problem), "{error:#}");
+}
+
+fn a_comment_waits_unsent_until_its_deleted(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    let comment = new_comment(served);
+    let saved = backend.save_comment(&pull.id, &pull.head_commit, &comment);
+    let saved = saved.unwrap();
+    let (first, last) = comment.lines.unwrap();
+    assert_eq!(saved.place, ReviewPlace::Lines { first, last });
+    assert_eq!(saved.path, comment.path);
+    assert_eq!(saved.comments[0].text, comment.text);
+    assert!(is_unsent(&saved));
+    assert!(read(backend, served).threads.contains(&saved));
+
+    let id = &saved.comments[0].on_forge.as_ref().unwrap().id;
+    let edited = backend.edit_comment(id, "Why not one?").unwrap();
+    assert_eq!(edited.text, "Why not one?");
+    let threads = read(backend, served).threads;
+    let mut comments = threads.iter().flat_map(|thread| &thread.comments);
+    assert!(comments.any(|comment| *comment == edited));
+
+    backend.delete_comment(id).unwrap();
+    assert_eq!(read(backend, served), served.full);
+    backend.delete_comment(id).unwrap();
+    is(
+        &backend.edit_comment(id, "Too late").unwrap_err(),
+        WriteProblem::Gone,
+    );
+}
+
+fn a_comment_on_an_older_commits_lines_isnt_saved(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    let comment = new_comment(served);
+    let refused = backend.save_comment(&pull.id, "01de4", &comment);
+    is(&refused.unwrap_err(), WriteProblem::NewerCommits);
+    assert_eq!(read(backend, served), served.full);
+    let on_file = NewComment {
+        lines: None,
+        ..comment
+    };
+    let saved = backend.save_comment(&pull.id, "01de4", &on_file);
+    assert_eq!(saved.unwrap().place, ReviewPlace::File);
+}
+
+fn a_comment_on_a_file_that_isnt_changed_has_no_place(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    let comment = NewComment {
+        path: PathBuf::from("not/changed.txt"),
+        ..new_comment(served)
+    };
+    let refuse = || {
+        let refused = backend.save_comment(&pull.id, &pull.head_commit, &comment);
+        is(&refused.unwrap_err(), WriteProblem::NoPlace);
+    };
+    refuse();
+    assert_eq!(read(backend, served), served.full);
+    send(backend, pull, "Sent");
+    refuse();
+    // Nothing waits, so no review does either.
+    let reply = backend.reply(&pull.id, sent_thread(served), "Goes out", false);
+    assert!(!reply.unwrap().on_forge.unwrap().pending);
+}
+
+fn a_reply_waits_only_for_a_review(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    let thread = sent_thread(served);
+    let reply = |text, in_review| {
+        let reply = backend.reply(&pull.id, thread, text, in_review).unwrap();
+        let mut threads = read(backend, served).threads.into_iter();
+        let on = threads.find(|it| it.on_forge.as_ref().unwrap().id == *thread);
+        assert_eq!(on.unwrap().comments.last(), Some(&reply));
+        reply.on_forge.unwrap().pending
+    };
+    assert!(reply("Joins what's unsent", false));
+    send(backend, pull, "Two things.");
+    assert!(!reply("Goes out", false));
+    assert!(reply("Starts a review", true));
+}
+
+fn a_reply_in_a_deleted_thread_leaves_no_review(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    send(backend, pull, "Sent");
+    let deleted = &ForgeId("deleted".into());
+    let refused = backend.reply(&pull.id, deleted, "Too late", true);
+    is(&refused.unwrap_err(), WriteProblem::Gone);
+    let reply = backend.reply(&pull.id, sent_thread(served), "Goes out", false);
+    assert!(!reply.unwrap().on_forge.unwrap().pending);
+}
+
+fn a_thread_is_resolved_and_reopened(backend: &dyn ForgeBackend, served: &Served) {
+    read(backend, served);
+    let id = sent_thread(served);
+    for resolved in [true, true, false, false] {
+        backend.set_resolved(id, resolved).unwrap();
+        let mut threads = read(backend, served).threads.into_iter();
+        let thread = threads.find(|it| it.on_forge.as_ref().unwrap().id == *id);
+        assert_eq!(thread.unwrap().resolved, resolved);
+    }
+}
+
+fn a_review_takes_its_comments_along(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    let send = |text: &str| {
+        let review = NewReview {
+            verdict: Verdict::Commented,
+            text: text.into(),
+        };
+        let sent = backend.send_review(&pull.id, &pull.head_commit, &review);
+        sent.unwrap();
+        let read = read(backend, served);
+        let newest = read.remarks.last().unwrap();
+        assert_eq!(
+            (newest.verdict, &*newest.text),
+            (Some(review.verdict), text)
+        );
+        read
+    };
+    assert!(served.full.threads.iter().any(is_unsent));
+    assert!(!send("With a comment").threads.iter().any(is_unsent));
+    let again = send("With none").remarks.len();
+    assert_eq!(again, served.full.remarks.len() + 2);
+}
+
+fn a_review_that_says_nothing_isnt_sent(backend: &dyn ForgeBackend, served: &Served) {
+    let pull = &read(backend, served).pull;
+    let review = NewReview {
+        verdict: Verdict::Commented,
+        text: String::new(),
+    };
+    let send = || backend.send_review(&pull.id, &pull.head_commit, &review);
+    // The comment that waits is enough.
+    send().unwrap();
+    let before = read(backend, served);
+    send().unwrap_err();
+    assert_eq!(read(backend, served), before);
 }
 
 /// Checks that both reads fail with `problem` on a backend whose forge has it.

@@ -49,7 +49,7 @@ impl Page {
         let useful = |by| match by {
             _ if finder.pulls().is_none() || filter.value(by).is_some() => true,
             By::Label => open.iter().any(|pull| !pull.labels.is_empty()),
-            By::Folder => open.iter().any(|pull| !pull.folders.is_empty()),
+            By::Folder => open.iter().any(|pull| !pull.folders().is_empty()),
             By::Base => Value::choices(by, open).len() > 1,
             _ => true,
         };

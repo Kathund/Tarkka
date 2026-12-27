@@ -157,10 +157,8 @@ pub(crate) fn mocks() -> Vec<Mock> {
             )
         }),
         mock_window::mock("pull_requests", "none_open", |window, cx| {
-            let none = PullRequests {
-                open: Vec::new(),
-                ..pull_requests::small()
-            };
+            let mut none = pull_requests::small();
+            none.open.clear();
             shown(Finder::new(Some(none)), |_, _, _| {}, window, cx)
         }),
         mock_window::fixed("pull_requests", "light", |window, cx| {

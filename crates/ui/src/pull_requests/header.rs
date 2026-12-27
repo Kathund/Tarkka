@@ -8,7 +8,7 @@ use model::{ForgeProblem, Unread};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
 use super::{
-    finder::{Finder, Kind},
+    finder::{Finder, Kind, Place},
     look::{COLORS, ICONS, Look},
     page::{Menu, Page},
 };
@@ -20,12 +20,15 @@ use crate::{
 
 /// How much of the header's right end Delete stays out of, wide enough for any save button.
 const SAVE_WIDTH: Dp = dp(130.);
+/// In a narrower window each part of the header is on a line of its own, with little room to spare.
+const NARROW: Dp = dp(500.);
 
 impl Page {
     pub(super) fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
         let finder = self.finder.read(cx);
         let colors = &cx.theme().colors;
         let density = cx.density();
+        let narrow = Dp::from_pixels(window.viewport_size().width, window.rem_size()) < NARROW;
         let (name, look) = finder.title(finder.place());
         let editable = (finder.entry()).is_some_and(|entry| entry.kind != Kind::Suggested);
         let (icon, name) = match editable {
@@ -39,10 +42,17 @@ impl Page {
             Some(entry) if entry.kind != Kind::New => entry.changed(),
             _ => finder.filter().is_some_and(|filter| !filter.is_empty()),
         };
-        let count = finder.filter().filter(|_| finder.pulls(cx).is_some());
-        let count = count.map(|_| match (self.listed.len(), narrowed) {
-            (count, true) => format!("{count} match"),
-            (count, false) => count.to_string(),
+        let whole = finder.list().read(cx).is_whole();
+        // Beside All open, the bar already says how many are read.
+        let count = (finder.filter())
+            .filter(|_| finder.pulls(cx).is_some())
+            .filter(|_| whole || narrowed || finder.place() != Place::All);
+        let count = count.map(|_| {
+            let (count, so_far) = (self.listed.len(), if whole { "" } else { " so far" });
+            match narrowed {
+                true => format!("{count} match{so_far}"),
+                false => format!("{count}{so_far}"),
+            }
         });
         div()
             .flex()
@@ -71,8 +81,9 @@ impl Page {
                     .text_color(colors.text_muted)
                     .child(count)
             }))
+            .children(self.reading(narrow, cx))
             .children(self.delete(cx))
-            .children(self.stale(cx))
+            .children(self.stale(narrow, cx))
             .child(
                 div()
                     .flex()
@@ -158,19 +169,23 @@ impl Page {
     }
 
     /// Says why the list isn't up to date, or `None` while it is or there's no list.
-    fn stale(&self, cx: &Context<Self>) -> Option<Div> {
+    fn stale(&self, narrow: bool, cx: &Context<Self>) -> Option<Div> {
         let list = self.finder.read(cx).list().read(cx);
-        let unread = list.unread().filter(|_| list.pulls().is_some())?;
-        let read = list.read_at()?;
+        let read = list.pulls()?.open.len();
+        let title = title(list.unread()?);
         let colors = &cx.theme().colors;
         let warning = Icon::new(IconName::TriangleAlert)
             .size(IconSize::Medium)
             .color(colors.diff_modified);
-        let from = match age(self.now(cx), read) {
+        let says = match list.read_at().map(|at| age(self.now(cx), at)) {
+            None => format!("{title}, read {read} of {}", list.total()),
             // The clock was moved back since.
-            age if age.is_empty() => "earlier".into(),
-            age => format!("{age} ago"),
+            Some(age) if age.is_empty() => format!("{title}, showing the list from earlier"),
+            Some(age) => format!("{title}, showing the list from {age} ago"),
         };
+        let again = Button::new("try-again", "Try again")
+            .small()
+            .on_click(view_callback(cx, |page: &mut Self, _, cx| page.read(cx)));
         Some(
             div()
                 .flex()
@@ -178,28 +193,22 @@ impl Page {
                 .items_center()
                 .gap_2()
                 .max_w_full()
-                .pl_2()
+                .when(!narrow, |stale| stale.pl_2())
                 .typeset(cx.density().small)
                 .text_color(colors.text)
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(if narrow { dp(4.) } else { dp(8.) })
                         .max_w_full()
                         .child(div().flex_none().child(warning))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .child(format!("{}, showing the list from {from}", title(unread))),
-                        ),
+                        .child(div().min_w_0().child(says)),
                 )
-                .child(
-                    Button::new("try-again", "Try again")
-                        .icon(IconName::RefreshCw)
-                        .small()
-                        .on_click(view_callback(cx, |page: &mut Self, _, cx| page.read(cx))),
-                ),
+                .child(match narrow {
+                    true => again,
+                    false => again.icon(IconName::RefreshCw),
+                }),
         )
     }
 

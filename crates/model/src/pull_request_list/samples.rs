@@ -34,6 +34,29 @@ impl PullRequestList {
         }
     }
 
+    /// Being read, with the first `read` of `pulls` in.
+    pub fn partly_read(mut pulls: PullRequests, read: usize) -> Self {
+        let total = pulls.open.len();
+        pulls.open.truncate(read);
+        let round = Round {
+            read: pulls.open.iter().map(|pull| pull.number).collect(),
+            parts: 1,
+            ..Round::new(as_of())
+        };
+        Self {
+            total,
+            pulls: Some(pulls),
+            round: Some(round),
+            ..Self::asked()
+        }
+    }
+
+    /// Being read again, with no answer yet.
+    pub fn asked_again(mut self) -> Self {
+        self.reading = Some(Task::ready(()));
+        self
+    }
+
     /// As when a round stops because of `unread`.
     pub fn stopped(mut self, unread: Unread) -> Self {
         self.reading = None;

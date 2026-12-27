@@ -66,8 +66,16 @@ impl Page {
             .track_scroll(self.groups_glide.handle())
             .children(groups)
             .when(empty, |list| {
-                list.child(nothing("Nothing needs you right now", cx))
-            });
+                let whole = self.finder.read(cx).list().read(cx).is_whole();
+                list.child(nothing(
+                    match whole {
+                        true => "Nothing needs you right now",
+                        false => "Nothing needs you yet",
+                    },
+                    cx,
+                ))
+            })
+            .children(self.on_the_way(cx));
         div()
             .relative()
             .flex_1()

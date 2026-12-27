@@ -17,6 +17,7 @@ impl FiltersPanel {
         Self { finder }
     }
 
+    /// Marks a `count` that can still grow while the list is read.
     fn row(&self, place: Place, count: Option<usize>, cx: &Context<Self>) -> AnyElement {
         let finder = self.finder.read(cx);
         let colors = &cx.theme().colors;
@@ -43,7 +44,12 @@ impl FiltersPanel {
                         Place::ForYou => colors.diff_modified,
                         _ => colors.faint_text(selected),
                     })
-                    .child(count.to_string()),
+                    .child(
+                        match place == Place::All || finder.list().read(cx).is_whole() {
+                            true => count.to_string(),
+                            false => format!("{count}+"),
+                        },
+                    ),
             ),
             None => row,
         }
@@ -99,7 +105,11 @@ impl Render for FiltersPanel {
                 .child(name)
         };
         let own = finder.entries(Kind::Own).map(|entry| self.entry(entry, cx));
-        let everything = finder.open(cx).len();
+        let list = finder.list().read(cx);
+        let everything = match list.is_whole() {
+            true => finder.open(cx).len(),
+            false => list.total(),
+        };
         let wanted = finder.pulls(cx).map_or(0, |pulls| pulls.wanted().count());
         let suggested: Vec<_> = (finder.suggestions(cx))
             .map(|entry| self.entry(entry, cx))

@@ -13,8 +13,10 @@ use theme::{ActiveTheme, Dp, Typeset, dp};
 use super::{
     columns::{Columns, Fit},
     filter::{By, Filter},
+    filter_bar::Choices,
     finder::{Finder, Place},
     hover::Hovered,
+    reading::ReadingBar,
     row::RowId,
 };
 use crate::{
@@ -71,6 +73,9 @@ pub(crate) struct Page {
     /// Narrows the choices in the open filter's menu.
     pub(super) find: Entity<TextInput>,
     pub(super) menu: Popover<Menu>,
+    /// What the open filter's menu lists.
+    pub(super) choices: Choices,
+    pub(super) bar: Option<ReadingBar>,
     pub(super) columns: Columns,
     pub(super) sort: Sort,
     pub(super) hovered: Option<Hovered>,
@@ -129,6 +134,8 @@ impl Page {
             name,
             find,
             menu: Popover::default(),
+            choices: Choices::default(),
+            bar: None,
             columns: Columns::default(),
             sort: Sort::Updated,
             hovered: None,
@@ -152,6 +159,8 @@ impl Page {
                 field.update(cx, |field, cx| field.set_text(text, cx));
             }
         }
+        self.follow_reading(cx);
+        self.fill_choices(cx);
         self.update_listed(cx);
     }
 
@@ -229,16 +238,24 @@ impl Page {
 
     fn list(&mut self, cx: &mut Context<Self>) -> Div {
         let place = self.place;
-        let list = self.lists.entry(place).or_default();
         let body = div().relative().flex_1().min_h_0();
+        let more = self.on_the_way(cx);
         if self.listed.is_empty() {
-            return body.child(nothing("Nothing matches", cx));
+            let whole = self.finder.read(cx).list().read(cx).is_whole();
+            let says = match whole {
+                true => "Nothing matches",
+                false => "Nothing matches yet",
+            };
+            return body
+                .child(nothing(says, cx))
+                .children(more.map(|more| more.pt_2()));
         }
         let id = SharedString::from(format!("{place:?}"));
+        let list = self.lists.entry(place).or_default();
         body.child(
             uniform_list(
                 id,
-                self.listed.len(),
+                self.listed.len() + usize::from(more.is_some()),
                 cx.processor(|page, range, _, cx| page.rows(range, cx)),
             )
             .size_full()
@@ -251,6 +268,13 @@ impl Page {
         let open = self.finder.read(cx).open(cx);
         range
             .filter_map(|at| {
+                if at == self.listed.len() {
+                    return Some(
+                        self.on_the_way(cx)?
+                            .w_full()
+                            .h(Self::row_height(cx.density())),
+                    );
+                }
                 let pull = &open[*self.listed.get(at)?];
                 let id = RowId {
                     group: 0,

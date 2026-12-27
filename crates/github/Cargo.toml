@@ -18,4 +18,5 @@ serde_json.workspace = true
 ureq = { workspace = true, features = ["gzip"] }
 
 [dev-dependencies]
+model = { workspace = true, features = ["fixtures"] }
 tempfile.workspace = true

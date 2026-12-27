@@ -83,6 +83,18 @@ struct Fault {
     message: String,
 }
 
+/// The token may not ask for part of a query, such as a team's name, which takes `read:org`.
+#[derive(Debug)]
+pub(crate) struct MissingScope(String);
+
+impl fmt::Display for MissingScope {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MissingScope {}
+
 impl Fault {
     /// Whether it's only about something the token can't see. Anything else, such as GitHub running
     /// out of time, leaves a null that would read as if there was nothing.
@@ -158,6 +170,10 @@ impl Api {
         if answer.errors.iter().any(Fault::is_limit) {
             let problem = self.limit(token, &reply);
             return Err(problem.unwrap_or_else(|| wait(BURST_WAIT)).into());
+        }
+        let scope = |fault: &&Fault| fault.kind.as_deref() == Some("INSUFFICIENT_SCOPES");
+        if let Some(fault) = answer.errors.iter().find(scope) {
+            return Err(MissingScope(fault.message.clone()).into());
         }
         match answer.data {
             Some(data) if answer.errors.iter().all(Fault::is_unseen) => Ok(data),

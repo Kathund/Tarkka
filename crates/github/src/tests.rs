@@ -1,8 +1,11 @@
-use std::{path::Path, time::SystemTime};
+use std::{path::Path, sync::Mutex, time::SystemTime};
 
 use jiff::Timestamp;
 use model::{
-    ChangedPaths, Checks, ForgeId, ForgeProblem, Label, PullRequest, Review, TokenSource, Verdict,
+    ChangedPaths, Check, CheckState, Checks, CommentOnForge, DiffLine, ForgeId, ForgeProblem,
+    Label, PullRequest, Remark, Review, ReviewComment, ReviewPlace, ReviewThread, ThreadOnForge,
+    TokenSource, Verdict,
+    fixtures::contract::forge::{Served, fails_with},
 };
 use serde_json::{Value, json};
 
@@ -187,54 +190,245 @@ fn busy() -> (Value, PullRequest) {
     (answer, pull)
 }
 
-#[test]
-fn every_open_pull_request_is_read_a_part_at_a_time() {
+const HUNK: &str = "@@ -1,4 +1,5 @@\n one\n two\n-three\n+3\n four\n+five";
+
+/// A thread with one comment, by Noor.
+fn thread(id: &str, changes: Value) -> Value {
+    let comment = json!({
+        "id": format!("comment-{id}"),
+        "author": person("noor"),
+        "body": "Why?",
+        "createdAt": day(6),
+        "state": "SUBMITTED",
+        "diffHunk": HUNK,
+    });
+    let thread = json!({
+        "id": id,
+        "path": "src/bell.rs",
+        "subjectType": "LINE",
+        "isResolved": false,
+        "viewerCanReply": true,
+        "viewerCanResolve": false,
+        "viewerCanUnresolve": false,
+        "line": null,
+        "diffSide": "RIGHT",
+        "startLine": null,
+        "startDiffSide": null,
+        "originalLine": 5,
+        "originalStartLine": null,
+        "comments": page(&[comment]),
+    });
+    with(thread, changes)
+}
+
+fn read_thread(id: &str, place: ReviewPlace) -> ReviewThread {
+    ReviewThread {
+        path: "src/bell.rs".into(),
+        place,
+        comments: vec![ReviewComment {
+            author: "noor".into(),
+            text: "Why?".into(),
+            on_forge: Some(CommentOnForge {
+                id: ForgeId(format!("comment-{id}")),
+                at: at(&day(6)),
+                pending: false,
+            }),
+        }],
+        resolved: false,
+        on_forge: Some(ThreadOnForge {
+            id: ForgeId(id.into()),
+            can_reply: true,
+            can_resolve: false,
+        }),
+    }
+}
+
+/// [`busy`] with what was said about it. Its second page of threads is [`more_threads`].
+fn discussed() -> (Value, FullPullRequest) {
+    let (answer, pull) = busy();
+    let on_lines = json!({
+        "line": 12, "startLine": 10, "startDiffSide": "LEFT",
+        "isResolved": true, "viewerCanUnresolve": true,
+    });
+    let remark = |id: &str, by: Value, state: Option<&str>, date, body: &str| {
+        let date = day(date);
+        let remark = json!({ "id": id, "author": by, "body": body });
+        match state {
+            None => with(remark, json!({ "createdAt": date })),
+            Some(state) => with(remark, json!({ "state": state, "submittedAt": date })),
+        }
+    };
+    let bot = json!({ "__typename": "Bot", "login": "tide" });
+    let mut unsent = remark("unsent", person("vera"), Some("PENDING"), 9, "Not yet.");
+    unsent["submittedAt"] = Value::Null;
+    let reviewer = |fields: Value| json!({ "requestedReviewer": fields });
+    let answer = with(
+        answer,
+        json!({
+            "body": "Only at *noon*.",
+            "reviewRequests": page(&[
+                reviewer(json!({ "login": "vera" })), reviewer(json!({ "name": "Deck crew" })),
+            ]),
+            "reviewThreads": page_before("more", &[thread("on-lines", on_lines)]),
+            "comments": page(&[remark("covered", bot, None, 8, "All tested.")]),
+            "reviews": page(&[
+                remark("changes", person("noor"), Some("CHANGES_REQUESTED"), 6, "Close."),
+                remark("only-threads", person("amal"), Some("COMMENTED"), 6, ""),
+                remark("approved", person("amal"), Some("APPROVED"), 7, ""),
+                unsent,
+            ]),
+        }),
+    );
+    let mut on_lines = read_thread(
+        "on-lines",
+        ReviewPlace::Lines {
+            first: DiffLine::Old(9),
+            last: DiffLine::New(11),
+        },
+    );
+    on_lines.resolved = true;
+    on_lines.on_forge.as_mut().unwrap().can_resolve = true;
+    let mut on_file = read_thread("on-file", ReviewPlace::File);
+    let unsent = on_file.comments[0].on_forge.as_mut();
+    unsent.unwrap().pending = true;
+    let outdated = ReviewPlace::Outdated("-three\n+3\n four\n+five".into());
+    let remark = |id: &str, author: &str, verdict, date, text: &str| Remark {
+        id: ForgeId(id.into()),
+        author: author.into(),
+        by_bot: author == "tide",
+        text: text.into(),
+        at: at(&day(date)),
+        verdict,
+    };
+    let full = FullPullRequest {
+        pull,
+        description: "Only at *noon*.".into(),
+        checks: vec![
+            Check {
+                name: "build".into(),
+                state: CheckState::Passed,
+                started: Some(at(&day(4))),
+                ended: Some(at(&day(5))),
+                log: Some("https://github.com/ferry/ferry/job/1".into()),
+            },
+            Check {
+                name: "harbor".into(),
+                state: CheckState::Running,
+                started: None,
+                ended: None,
+                log: None,
+            },
+        ],
+        waiting_on: vec!["vera".into(), "Deck crew".into()],
+        threads: vec![on_lines, on_file, read_thread("outdated", outdated)],
+        remarks: vec![
+            remark(
+                "changes",
+                "noor",
+                Some(Verdict::ChangesRequested),
+                6,
+                "Close.",
+            ),
+            remark("approved", "amal", Some(Verdict::Approved), 7, ""),
+            remark("covered", "tide", None, 8, "All tested."),
+        ],
+    };
+    (answer, full)
+}
+
+fn more_threads() -> Value {
+    let mut on_file = thread("on-file", json!({ "subjectType": "FILE" }));
+    on_file["comments"]["nodes"][0]["state"] = "PENDING".into();
+    page(&[on_file, thread("outdated", json!({}))])
+}
+
+/// A GitHub with [`busy`] and two quiet pull requests open, and a page for each two.
+fn github() -> GitHub {
     let api = api(|request| {
         let Request::Query(body) = request else {
             panic!("it knows who is signed in");
         };
         let body: Value = serde_json::from_str(&body)?;
-        let pulls = match body["variables"]["after"].as_str() {
-            None => page_before("second", &[busy().0, quiet(10).0]),
-            Some("second") => page(&[quiet(3).0]),
-            Some(after) => panic!("no part starts at {after}"),
+        let query = body["query"].as_str().unwrap();
+        let variables = &body["variables"];
+        if query.starts_with("query Page") {
+            assert_eq!(variables["after"], "more");
+            return Ok(ok(
+                json!({ "data": { "node": { "page": more_threads() } } }),
+            ));
+        }
+        let (repository, errors) = if query.starts_with("query Open") {
+            let pulls = match variables["after"].as_str() {
+                None => page_before("second", &[busy().0, quiet(10).0]),
+                Some("second") => page(&[quiet(3).0]),
+                Some(after) => panic!("no part starts at {after}"),
+            };
+            let pulls = with(pulls, json!({ "totalCount": 3 }));
+            (json!({ "pullRequests": pulls }), json!([]))
+        } else if variables["number"] == 12 {
+            (json!({ "pullRequest": discussed().0 }), json!([]))
+        } else {
+            let error = json!({ "type": "NOT_FOUND", "message": "No such pull request" });
+            (json!({ "pullRequest": null }), json!([error]))
         };
-        let pulls = with(pulls, json!({ "totalCount": 3 }));
-        let data =
-            json!({ "viewer": { "login": "vera" }, "repository": { "pullRequests": pulls } });
-        Ok(ok(json!({ "data": data })))
+        let data = json!({ "viewer": { "login": "vera" }, "repository": repository });
+        Ok(ok(json!({ "data": data, "errors": errors })))
     });
-    let github = GitHub { api };
-    let repository = ferry(&github);
-    let first = github.open_pull_requests(&repository, None).unwrap();
-    assert_eq!(first.me, "vera");
-    assert_eq!(first.total, 3);
-    assert_eq!(first.pulls, [busy().1, quiet(10).1]);
-    let last = github.open_pull_requests(&repository, first.next.as_ref());
-    let last = last.unwrap();
-    assert_eq!(last.pulls, [quiet(3).1]);
-    assert_eq!(last.next, None);
+    GitHub { api }
 }
+
+model::forge_contract!(keeps_the_forge_contract, |check| {
+    let served = Served {
+        remote: "github.com/ferry/ferry".into(),
+        open: vec![busy().1, quiet(10).1, quiet(3).1],
+        full: discussed().1,
+    };
+    check(&github(), &served);
+});
 
 #[test]
 fn a_repository_the_token_cant_see_says_who_is_signed_in() {
+    let repository = github().find(&["github.com/ferry/ferry".into()]);
+    let repository = repository.unwrap().unwrap();
     for kind in ["NOT_FOUND", "FORBIDDEN"] {
         let api = api(move |_| {
             let error = json!({ "type": kind, "message": "It isn't yours to see" });
             let data = json!({ "viewer": { "login": "vera" }, "repository": null });
             Ok(ok(json!({ "data": data, "errors": [error] })))
         });
-        let github = GitHub { api };
-        let read = github.open_pull_requests(&ferry(&github), None);
         let hidden = ForgeProblem::Hidden {
             me: "vera".into(),
             token: TokenSource::Variable("GH_TOKEN"),
         };
-        assert_eq!(read.unwrap_err().downcast_ref(), Some(&hidden));
+        fails_with(hidden, &GitHub { api }, &repository);
     }
 }
 
-fn ferry(github: &GitHub) -> ForgeRepository {
-    let found = github.find(&["github.com/ferry/ferry".into()]);
-    found.unwrap().expect("it's on GitHub")
+#[test]
+fn a_token_that_cant_name_teams_reads_the_rest() {
+    let asked = Mutex::new(0);
+    let api = api(move |request| {
+        let Request::Query(body) = request else {
+            panic!("it knows who is signed in");
+        };
+        if body.contains("query Page") {
+            return Ok(ok(
+                json!({ "data": { "node": { "page": more_threads() } } }),
+            ));
+        }
+        *asked.lock().unwrap() += 1;
+        if body.contains("on Team") {
+            let error = json!({ "type": "INSUFFICIENT_SCOPES", "message": "It takes read:org" });
+            return Ok(ok(json!({ "errors": [error] })));
+        }
+        assert_eq!(*asked.lock().unwrap(), 2);
+        let mut pull = discussed().0;
+        pull["reviewRequests"]["nodes"][1]["requestedReviewer"] = json!({});
+        let data = json!({ "viewer": { "login": "vera" }, "repository": { "pullRequest": pull } });
+        Ok(ok(json!({ "data": data })))
+    });
+    let github = GitHub { api };
+    let repository = github.find(&["github.com/ferry/ferry".into()]);
+    let read = github.pull_request(&repository.unwrap().unwrap(), 12);
+    assert_eq!(read.unwrap().waiting_on, ["vera", "A team"]);
 }

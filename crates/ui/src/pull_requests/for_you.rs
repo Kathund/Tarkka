@@ -23,17 +23,16 @@ impl Page {
         let Some(pulls) = self.finder.read(cx).pulls() else {
             return Vec::new();
         };
-        let wanted = pulls.wanted.iter().filter_map(|&number| pulls.get(number));
-        let nearby = pulls.nearby.iter().filter_map(|(number, path)| {
+        let nearby = pulls.nearby().filter_map(|(pull, path)| {
             let file = path.file_name()?.to_string_lossy().into_owned();
-            Some((pulls.get(*number)?, Some(file.into())))
+            Some((pull, Some(file.into())))
         });
         let yours = pulls.open.iter().filter(|pull| pull.author == pulls.me);
         let groups = [
             Group {
                 name: "Needs your review",
                 look: Look::new(IconName::Eye, AMBER),
-                pulls: wanted.map(|pull| (pull, None)).collect(),
+                pulls: pulls.wanted().map(|pull| (pull, None)).collect(),
             },
             Group {
                 name: "Recommended",

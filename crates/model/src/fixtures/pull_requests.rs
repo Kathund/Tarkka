@@ -7,9 +7,16 @@ use std::{
 };
 
 use super::{HOUR, as_of};
-use crate::{Checks, Label, PullRequest, PullRequests, Review, Verdict};
+use crate::{
+    ChangedPaths, Checks, ForgeId, Label, PullRequest, PullRequestPart, PullRequests, Review,
+    Verdict,
+};
 
 const ME: &str = "vera";
+
+/// The files the person's own branch changes, in [`busy`].
+const CALENDAR: &str = "crates/berths/src/calendar.rs";
+const SEATS: &str = "crates/app/src/seats.rs";
 
 const ON_HOLD: (&str, [u8; 3]) = ("On hold", [176, 98, 12]);
 const QUICK: (&str, [u8; 3]) = ("Quick win", [28, 140, 84]);
@@ -26,21 +33,28 @@ fn pull(
     hours: u64,
 ) -> PullRequest {
     PullRequest {
+        id: ForgeId(format!("pull-{number}")),
         number,
         title: title.to_string().into(),
         author: author.to_string().into(),
         draft: false,
         base: "main".into(),
+        base_commit: format!("{:040x}", 0xba5e),
+        head: format!("{author}/{number}").into(),
+        head_commit: format!("{number:040x}"),
+        head_ref: format!("refs/pull/{number}/head"),
         added: lines.0,
         removed: lines.1,
         files: 1 + (lines.0 + lines.1) / 40,
-        folders: Vec::new(),
+        paths: ChangedPaths::default(),
         labels: Vec::new(),
         updated: ago(hours),
         pushed: ago(hours),
         checks: passed(12),
         conflicts: false,
         reviews: Vec::new(),
+        wants_you: false,
+        stack: Vec::new(),
     }
 }
 
@@ -78,8 +92,21 @@ impl PullRequest {
         self
     }
 
-    fn folders(self, folders: &[&'static str]) -> Self {
-        self.with(|pull| pull.folders = folders.iter().map(|&folder| folder.into()).collect())
+    /// Changes a file in each of `folders`.
+    fn touching(self, folders: &[&str]) -> Self {
+        let paths = folders.iter().map(|folder| match *folder {
+            "src" => "src/main.rs".into(),
+            folder => format!("crates/{folder}/src/lib.rs").into(),
+        });
+        self.with(|pull| pull.paths = paths.collect())
+    }
+
+    /// Changes the file at `path` too.
+    fn also(self, path: &str) -> Self {
+        self.with(|pull| {
+            let paths = pull.paths.paths().iter().cloned();
+            pull.paths = paths.chain([path.into()]).collect();
+        })
     }
 
     fn labels(self, labels: &[(&'static str, [u8; 3])]) -> Self {
@@ -110,7 +137,7 @@ fn newest() -> Vec<PullRequest> {
             (342, 44),
             1,
         )
-        .folders(&["kiosk"])
+        .touching(&["kiosk"])
         .checks(Checks {
             passed: 9,
             failed: 0,
@@ -123,7 +150,7 @@ fn newest() -> Vec<PullRequest> {
             (136, 18),
             1,
         )
-        .folders(&["berths", "app"])
+        .touching(&["berths", "app"])
         .labels(&[DESIGN])
         .checks(passed(11))
         .with(|pull| {
@@ -137,7 +164,7 @@ fn newest() -> Vec<PullRequest> {
             (47, 17),
             2,
         )
-        .folders(&["signs"])
+        .touching(&["signs"])
         .labels(&[QUICK])
         .reviews(vec![review("maren", Approved, 0)]),
         pull(
@@ -148,7 +175,7 @@ fn newest() -> Vec<PullRequest> {
             (1464, 89),
             3,
         )
-        .folders(&["berths"])
+        .touching(&["berths"])
         .checks(passed(12))
         .reviews(vec![review("emil", Commented, 1)])
         .with(|pull| pull.base = "berth-clashes".into()),
@@ -159,7 +186,7 @@ fn newest() -> Vec<PullRequest> {
             (711, 419),
             6,
         )
-        .folders(&["app"])
+        .touching(&["app"])
         .checks(failed(10, 2)),
         pull(
             891,
@@ -168,7 +195,8 @@ fn newest() -> Vec<PullRequest> {
             (286, 32),
             7,
         )
-        .folders(&["berths"])
+        .touching(&["berths"])
+        .also(CALENDAR)
         .checks(passed(12))
         .reviews(vec![
             review("emil", Approved, 1),
@@ -182,7 +210,7 @@ fn newest() -> Vec<PullRequest> {
             (737, 1096),
             9,
         )
-        .folders(&["berths", "rota"])
+        .touching(&["berths", "rota"])
         .checks(passed(12))
         .reviews(vec![
             review("kaito", Approved, 2),
@@ -195,7 +223,7 @@ fn newest() -> Vec<PullRequest> {
             (400, 173),
             10,
         )
-        .folders(&["rota"])
+        .touching(&["rota"])
         .checks(passed(12))
         .reviews(vec![
             review("leif", Approved, 1),
@@ -209,7 +237,7 @@ fn newest() -> Vec<PullRequest> {
             (335, 9),
             14,
         )
-        .folders(&["freight"])
+        .touching(&["freight"])
         .labels(&[ON_HOLD])
         .checks(failed(8, 4))
         .with(|pull| {
@@ -224,7 +252,7 @@ fn newest() -> Vec<PullRequest> {
             (591, 28),
             15,
         )
-        .folders(&["freight", "kiosk"])
+        .touching(&["freight", "kiosk"])
         .checks(failed(11, 1))
         .reviews(vec![review("tobias", ChangesRequested, 2)])
         .with(|pull| pull.conflicts = true),
@@ -235,13 +263,13 @@ fn newest() -> Vec<PullRequest> {
             (25, 309),
             19,
         )
-        .folders(&["weather"])
+        .touching(&["weather"])
         .reviews(vec![
             review("maren", ChangesRequested, 2),
             review("ragna", Commented, 4),
         ]),
         pull(893, "ragna", "Retire the paper price list", (0, 602), 26)
-            .folders(&["kiosk", "accounts"])
+            .touching(&["kiosk", "accounts"])
             .labels(&[QUICK])
             .checks(passed(12))
             .reviews(vec![review("wanda", Approved, 1)]),
@@ -252,7 +280,7 @@ fn newest() -> Vec<PullRequest> {
             (207, 404),
             2 * 24,
         )
-        .folders(&["accounts", "kiosk"])
+        .touching(&["accounts", "kiosk"])
         .labels(&[BREAKS])
         .checks(failed(9, 3))
         .with(|pull| pull.conflicts = true),
@@ -263,7 +291,7 @@ fn newest() -> Vec<PullRequest> {
             (42, 35),
             3 * 24,
         )
-        .folders(&["signs"])
+        .touching(&["signs"])
         .checks(passed(12)),
         pull(
             865,
@@ -272,7 +300,7 @@ fn newest() -> Vec<PullRequest> {
             (3783, 6400),
             4 * 24,
         )
-        .folders(&["accounts", "kiosk", "app", "freight"])
+        .touching(&["accounts", "kiosk", "app", "freight"])
         .labels(&[BREAKS, ON_HOLD])
         .checks(failed(6, 6))
         .reviews(vec![review("ragna", ChangesRequested, 5)])
@@ -284,7 +312,8 @@ fn newest() -> Vec<PullRequest> {
             (126, 29),
             6 * 24,
         )
-        .folders(&["app"])
+        .touching(&["app"])
+        .also(SEATS)
         .labels(&[HARBOR])
         .reviews(vec![review("dorte", Commented, 7)]),
         pull(
@@ -294,7 +323,7 @@ fn newest() -> Vec<PullRequest> {
             (253, 128),
             8 * 24,
         )
-        .folders(&["kiosk"])
+        .touching(&["kiosk"])
         .checks(passed(12))
         .reviews(vec![review("ragna", Dismissed, 9)]),
         pull(
@@ -304,7 +333,7 @@ fn newest() -> Vec<PullRequest> {
             (29, 10),
             11 * 24,
         )
-        .folders(&["weather"])
+        .touching(&["weather"])
         .labels(&[QUICK])
         .checks(passed(12)),
         pull(
@@ -314,7 +343,7 @@ fn newest() -> Vec<PullRequest> {
             (25, 0),
             15 * 24,
         )
-        .folders(&["freight"])
+        .touching(&["freight"])
         .checks(passed(12))
         .reviews(vec![review("wanda", Approved, 16)]),
         pull(
@@ -324,14 +353,14 @@ fn newest() -> Vec<PullRequest> {
             (128, 33),
             20 * 24,
         )
-        .folders(&["rota"])
+        .touching(&["rota"])
         .checks(failed(11, 1))
         .reviews(vec![
             review("kaito", ChangesRequested, 21),
             review("leif", Approved, 24),
         ]),
         pull(807, "maren", "Draw the sea at night", (127, 412), 27 * 24)
-            .folders(&["app", "signs"])
+            .touching(&["app", "signs"])
             .labels(&[DESIGN])
             .with(|pull| pull.draft = true),
         pull(
@@ -341,7 +370,7 @@ fn newest() -> Vec<PullRequest> {
             (2744, 379),
             34 * 24,
         )
-        .folders(&["signs", "weather"])
+        .touching(&["signs", "weather"])
         .checks(failed(10, 2))
         .with(|pull| pull.conflicts = true),
     ]
@@ -441,7 +470,7 @@ fn older(count: usize) -> Vec<PullRequest> {
                 _ => Vec::new(),
             };
             pull(780 - index * 5, author, &title, lines, days * 24)
-                .folders(&[folder])
+                .touching(&[folder])
                 .labels(labels)
                 .checks(checks)
                 .reviews(reviews)
@@ -453,21 +482,36 @@ fn older(count: usize) -> Vec<PullRequest> {
         .collect()
 }
 
+/// As they read once every part is in, with those numbered in `wanted` waiting for a review and
+/// each of `stacks` on each other.
+fn read(mut open: Vec<PullRequest>, wanted: &[usize], stacks: &[&[usize]]) -> PullRequests {
+    for pull in &mut open {
+        pull.wants_you = wanted.contains(&pull.number);
+        let stack = stacks.iter().find(|stack| stack.contains(&pull.number));
+        pull.stack = stack.map_or(Vec::new(), |stack| stack.to_vec());
+    }
+    let mut pulls = PullRequests::default();
+    pulls.add(PullRequestPart {
+        me: ME.into(),
+        total: open.len(),
+        pulls: open,
+        next: None,
+    });
+    pulls
+}
+
 /// A repository with 154 open. Many conflict or fail their checks, and a few are huge.
 pub fn busy() -> PullRequests {
     let mut open = newest();
     open.extend(older(154 - open.len()));
-    PullRequests {
-        me: ME.into(),
+    let mut pulls = read(
         open,
-        wanted: vec![902, 889, 846],
-        nearby: vec![
-            (891, "crates/ferry/src/berths/calendar.rs".into()),
-            (861, "crates/ferry/src/app/seats.rs".into()),
-        ],
-        unread: HashSet::from([911, 889]),
-        stacks: vec![vec![884, 891, 899, 906], vec![897, 904]],
-    }
+        &[902, 889, 846],
+        &[&[884, 891, 899, 906], &[897, 904]],
+    );
+    pulls.unread = HashSet::from([911, 889]);
+    pulls.set_branch_files(HashSet::from([CALENDAR.into(), SEATS.into()]));
+    pulls
 }
 
 /// A repository with five open, two of them stacked.
@@ -501,14 +545,7 @@ pub fn small() -> PullRequests {
             .reviews(vec![review("noor", Verdict::Approved, 7)]),
     ]
     .into_iter()
-    .map(|pull| pull.folders(&["src"]))
+    .map(|pull| pull.touching(&["src"]))
     .collect();
-    PullRequests {
-        me: ME.into(),
-        open,
-        wanted: Vec::new(),
-        nearby: Vec::new(),
-        unread: HashSet::new(),
-        stacks: vec![vec![26, 27]],
-    }
+    read(open, &[], &[&[26, 27]])
 }

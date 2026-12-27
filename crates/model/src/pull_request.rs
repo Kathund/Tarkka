@@ -1,31 +1,91 @@
 //! A repository's open pull requests, as a forge lists them for one person.
 
-use std::{collections::HashSet, path::PathBuf, time::SystemTime};
+use std::{
+    cmp::Reverse,
+    collections::HashSet,
+    ffi::OsStr,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use gpui::SharedString;
 
+/// What a forge calls one of its things, such as a comment. Only its backend can read it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ForgeId(pub String);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
+    pub id: ForgeId,
     pub number: usize,
     pub title: SharedString,
     pub author: SharedString,
     pub draft: bool,
     /// The branch it merges into.
     pub base: SharedString,
+    /// The commit the forge has for `base`, which can be behind the branch.
+    pub base_commit: String,
+    /// The branch it merges, which may be in a fork.
+    pub head: SharedString,
+    pub head_commit: String,
+    /// The ref to fetch `head_commit` by from the repository it's open in, fork or not.
+    pub head_ref: String,
     pub added: usize,
     pub removed: usize,
     pub files: usize,
-    /// The folders its files are in, by the name people know them by.
-    pub folders: Vec<SharedString>,
+    /// The files it changes. The forge may leave some out when there are many.
+    pub paths: ChangedPaths,
     pub labels: Vec<Label>,
     pub updated: SystemTime,
     /// When its newest commit was pushed.
     pub pushed: SystemTime,
     pub checks: Checks,
-    /// Whether it conflicts with its base.
+    /// Whether it conflicts with its base, as far as the forge knows yet.
     pub conflicts: bool,
     /// Each reviewer's latest review, newest first.
     pub reviews: Vec<Review>,
+    /// Whether it waits for a review from the person looking.
+    pub wants_you: bool,
+    /// The numbers of the open ones in its stack, itself included, from the one that merges first.
+    /// Empty when it isn't stacked.
+    pub stack: Vec<usize>,
+}
+
+/// The files a pull request changes, and the folders they're in by the name people know them by.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChangedPaths {
+    paths: Vec<PathBuf>,
+    folders: Vec<SharedString>,
+}
+
+impl ChangedPaths {
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+}
+
+impl FromIterator<PathBuf> for ChangedPaths {
+    fn from_iter<I: IntoIterator<Item = PathBuf>>(paths: I) -> Self {
+        let paths: Vec<_> = paths.into_iter().collect();
+        let mut folders = Vec::new();
+        for folder in paths.iter().filter_map(|path| known_folder(path)) {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        Self { paths, folders }
+    }
+}
+
+/// The first folder on the way to `path` that says what the file is part of, such as `kiosk` for
+/// `crates/kiosk/src/till.rs`. `None` for a file outside any folder.
+fn known_folder(path: &Path) -> Option<SharedString> {
+    /// These only hold the folders people talk about.
+    const HOLDERS: [&str; 6] = ["apps", "crates", "libs", "modules", "packages", "src"];
+    let folders = || path.parent().into_iter().flat_map(Path::iter);
+    let named = folders().find(|folder| !HOLDERS.iter().any(|holder| folder == holder));
+    let folder = named.or(folders().last()).map(OsStr::to_string_lossy)?;
+    Some(folder.into_owned().into())
 }
 
 /// A label, in the color the repository gave it.
@@ -65,6 +125,11 @@ pub enum Verdict {
 }
 
 impl PullRequest {
+    /// The folders its files are in, by the name people know them by.
+    pub fn folders(&self) -> &[SharedString] {
+        &self.paths.folders
+    }
+
     /// Where its reviews leave it: changes one person requested outweigh another's approval.
     /// `None` until someone reviews it.
     pub fn verdict(&self) -> Option<Verdict> {
@@ -86,34 +151,89 @@ impl PullRequest {
     }
 }
 
-/// The open pull requests, and what the person looking has to do with them.
+/// Some of the open pull requests, since reading all of them can take a minute.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PullRequestPart {
+    /// The name the person looking goes by on the forge.
+    pub me: SharedString,
+    /// The one updated last comes first, here and from one part to the next.
+    pub pulls: Vec<PullRequest>,
+    /// How many are open, counting those in the other parts.
+    pub total: usize,
+    /// `None` when this is the last.
+    pub next: Option<NextPart>,
+}
+
+/// Where the next part starts. Only the backend that gave it can read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextPart(pub String);
+
+/// The open pull requests, and what the person looking has to do with them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PullRequests {
     /// The name they go by on the forge.
     pub me: SharedString,
     /// The one updated last comes first.
     pub open: Vec<PullRequest>,
-    /// The numbers of the ones waiting for their review.
-    pub wanted: Vec<usize>,
-    /// The ones that change a file their branch changes too, with that file. The one with the most
-    /// in common comes first.
-    pub nearby: Vec<(usize, PathBuf)>,
     /// The numbers of the ones with commits pushed since they last read them.
     pub unread: HashSet<usize>,
-    /// The numbers of the ones that build on each other, from the one that merges first.
-    pub stacks: Vec<Vec<usize>>,
+    /// The files their branch changes.
+    branch_files: HashSet<PathBuf>,
+    nearby: Vec<(usize, PathBuf)>,
 }
 
 impl PullRequests {
+    /// Takes in `part`, in place of what was read before of the ones it has. One updated while the
+    /// parts are read moves out of those still to come, so add the first part again after the last.
+    pub fn add(&mut self, part: PullRequestPart) {
+        let added: HashSet<_> = part.pulls.iter().map(|pull| pull.number).collect();
+        self.me = part.me;
+        self.open.retain(|pull| !added.contains(&pull.number));
+        self.open.extend(part.pulls);
+        self.open.sort_by_key(|pull| Reverse(pull.updated));
+        self.find_nearby();
+    }
+
+    pub fn set_branch_files(&mut self, files: HashSet<PathBuf>) {
+        self.branch_files = files;
+        self.find_nearby();
+    }
+
+    fn find_nearby(&mut self) {
+        let others = self.open.iter().filter(|pull| pull.author != self.me);
+        let mut nearby: Vec<_> = others
+            .filter_map(|pull| {
+                let paths = pull.paths.paths().iter();
+                let mut shared = paths.filter(|path| self.branch_files.contains(*path));
+                let first = shared.next()?;
+                Some((shared.count(), pull.number, first.clone()))
+            })
+            .collect();
+        nearby.sort_by_key(|&(more, ..)| Reverse(more));
+        self.nearby = (nearby.into_iter())
+            .map(|(_, number, path)| (number, path))
+            .collect();
+    }
+
     pub fn get(&self, number: usize) -> Option<&PullRequest> {
         self.open.iter().find(|pull| pull.number == number)
     }
 
+    /// The ones waiting for their review.
+    pub fn wanted(&self) -> impl Iterator<Item = &PullRequest> {
+        self.open.iter().filter(|pull| pull.wants_you)
+    }
+
+    /// Other people's that change a file their branch changes too, with the first such file. The
+    /// one with the most in common comes first.
+    pub fn nearby(&self) -> impl Iterator<Item = (&PullRequest, &Path)> {
+        (self.nearby.iter()).filter_map(|(number, path)| Some((self.get(*number)?, path.as_path())))
+    }
+
     /// The stack `number` is in, from the one that merges first.
     pub fn stack(&self, number: usize) -> Option<&[usize]> {
-        (self.stacks.iter())
-            .find(|stack| stack.contains(&number))
-            .map(Vec::as_slice)
+        let stack = &self.get(number)?.stack;
+        (stack.len() > 1).then_some(stack)
     }
 }
 

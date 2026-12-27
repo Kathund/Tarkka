@@ -105,7 +105,7 @@ impl Render for FiltersPanel {
             (finder.entries(kind).map(|entry| self.entry(entry, cx))).collect()
         };
         let everything = finder.count(&Filter::default());
-        let wanted = finder.pulls().map_or(0, |pulls| pulls.wanted.len());
+        let wanted = finder.pulls().map_or(0, |pulls| pulls.wanted().count());
         let suggested = entries(Kind::Suggested);
         div()
             .id("pull-requests-panel")

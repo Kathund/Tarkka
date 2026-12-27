@@ -182,7 +182,7 @@ impl Value {
             Self::Review(Reviewed::NewSince) => pull.pushed_since_review(),
             Self::Author(name) => pull.author == *name,
             Self::Label(name) => pull.labels.iter().any(|label| label.name == *name),
-            Self::Folder(name) => pull.folders.contains(name),
+            Self::Folder(name) => pull.folders().contains(name),
             Self::Base(name) => pull.base == *name,
             Self::Size(size) => size.holds(pull.lines()),
         }
@@ -200,7 +200,7 @@ impl Value {
                 let labels = pulls.iter().flat_map(|pull| &pull.labels);
                 by_use(labels.map(|label| &label.name), Self::Label)
             }
-            By::Folder => by_use(pulls.iter().flat_map(|pull| &pull.folders), Self::Folder),
+            By::Folder => by_use(pulls.iter().flat_map(PullRequest::folders), Self::Folder),
             By::Base => by_use(pulls.iter().map(|pull| &pull.base), Self::Base),
             By::Size => Size::PRESETS.map(Self::Size).into(),
         }

@@ -12,6 +12,7 @@ use super::{
     lines::{Lines, RowKind, Under},
     measure::Measured,
     page_file::PageFile,
+    texts::Moves,
 };
 use crate::{
     age::age_or_now,
@@ -85,14 +86,21 @@ impl Comment {
         self.file = followed.place(file);
         let moves = self.file.and_then(|file| followed.moves(file));
         self.uncolored |= moves.is_some();
-        let Some(code) = &mut self.code else {
+        if self.code.is_none() {
             return;
-        };
+        }
         let Some(file) = self.file else {
             return self.outdate();
         };
         self.thread.path = files[file].file.change.path.clone();
-        let Some(moves) = moves else {
+        if let Some(moves) = moves {
+            self.follow_lines(moves, &mut files[file], cx);
+        }
+    }
+
+    /// Goes where its lines went in `file`, the one it's on.
+    pub fn follow_lines(&mut self, moves: &Moves, file: &mut PageFile, cx: &App) {
+        let Some(code) = &mut self.code else {
             return;
         };
         let Some(lines) = moves.follow_all(&code.lines) else {
@@ -100,9 +108,9 @@ impl Comment {
         };
         if let (Some(&first), Some(&last)) = (lines.first(), lines.last()) {
             self.thread.place = ReviewPlace::Lines { first, last };
-            let shows = |line| files[file].nearest(line, cx) == Some(line);
+            let shows = |line| file.nearest(line, cx) == Some(line);
             if !(shows(first) && shows(last)) {
-                files[file].reveal_place(&self.thread.place, cx);
+                file.reveal_place(&self.thread.place, cx);
             }
         }
         code.lines = lines;
@@ -232,9 +240,24 @@ impl Comments {
     ) -> CommentId {
         let place = ReviewPlace::Lines { first, last };
         let thread = ReviewThread::local(path, place, vec![ReviewComment::local(YOU, text)]);
-        let id = self.add(Some(file), thread, Status::Unsent, true);
-        self.all.last_mut().expect("it was just added").code = code;
-        id
+        let comment = self.add_unsent(Some(file), thread, true);
+        comment.code = code;
+        comment.id
+    }
+
+    pub fn add_unsent(
+        &mut self,
+        file: Option<usize>,
+        thread: ReviewThread,
+        included: bool,
+    ) -> &mut Comment {
+        self.add(file, thread, Status::Unsent, included)
+    }
+
+    /// In the order they were written.
+    pub fn into_unsent(self) -> impl Iterator<Item = Comment> {
+        let all = self.all.into_iter();
+        all.filter(|comment| comment.status == Status::Unsent)
     }
 
     fn add(
@@ -243,7 +266,7 @@ impl Comments {
         thread: ReviewThread,
         status: Status,
         included: bool,
-    ) -> CommentId {
+    ) -> &mut Comment {
         let id = self.next;
         self.next += 1;
         let written = thread.comments.iter();
@@ -267,7 +290,7 @@ impl Comments {
             open,
             code: None,
         });
-        id
+        self.all.last_mut().expect("it was just added")
     }
 
     /// The comments count as colored from then on.

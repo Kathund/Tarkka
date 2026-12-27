@@ -99,6 +99,7 @@ impl ReadingView {
         }
         self.set_files(files, cx);
         self.add_awaited_threads(cx);
+        self.restore_unsent(cx);
     }
 
     /// `None` once there are files to show, or an overview over where they'll be.

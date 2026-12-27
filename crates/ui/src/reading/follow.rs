@@ -121,7 +121,7 @@ impl ReadingView {
 
         self.lay_out();
 
-        self.judge_comments(&followed, cx);
+        self.judge_comments(|file| followed.moves(file).is_some(), cx);
         let row = |top: Option<(Spot, Pixels)>| {
             let (spot, past) = top?;
             let stays = followed.place(spot.file).is_some();
@@ -260,11 +260,11 @@ impl ReadingView {
     }
 
     /// Takes the comments you haven't sent off lines that no longer show, and notes the code the
-    /// others are on, as the page is laid out now.
-    fn judge_comments(&mut self, followed: &Followed, cx: &App) {
+    /// others are on, as the page is laid out now. Only looks at files that `changed`.
+    pub(super) fn judge_comments(&mut self, changed: impl Fn(usize) -> bool, cx: &App) {
         let placed: Vec<_> = (self.comments.unsent())
             .filter_map(|comment| Some((comment.id, comment.file?, comment.lines()?)))
-            .filter(|(_, file, _)| followed.moves(*file).is_some())
+            .filter(|(_, file, _)| changed(*file))
             .collect();
         for (id, file, lines) in placed {
             let code = self.code(file, lines);

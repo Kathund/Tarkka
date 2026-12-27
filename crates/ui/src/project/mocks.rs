@@ -24,6 +24,7 @@ use crate::{
     editor::{Mode, SAVE, SaveMode},
     mock_window,
     pull_requests::{Finder, Page},
+    sign_in::{Ask, Step},
 };
 
 impl ProjectView {
@@ -38,6 +39,27 @@ impl ProjectView {
         (self.rail).update(cx, |rail, cx| rail.show(Panel::PullRequests, cx));
         let shown = self.pull_requests.as_ref();
         shown.expect("it was just made").page.clone()
+    }
+
+    /// Runs `step` in a terminal and types `typed` into it, then does what `ask` says. A list
+    /// that's read again would change what shows, so going back only shows the page.
+    pub(crate) fn run_and_ask(
+        &mut self,
+        step: Step,
+        typed: &str,
+        ask: Ask,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.follow_sign_in(Ask::Run(step), window, cx);
+        let shown = self.pull_requests.as_ref().expect("the page was made");
+        let terminal = shown.sign_in.read(cx).terminal().cloned();
+        let terminal = terminal.expect("the sample shell is available");
+        terminal.update(cx, |terminal, cx| terminal.write(typed.as_bytes(), cx));
+        match ask {
+            Ask::GoBack => (self.rail).update(cx, |rail, cx| rail.show(Panel::PullRequests, cx)),
+            ask => self.follow_sign_in(ask, window, cx),
+        }
     }
 
     pub fn show_not_wired(&mut self, control: Control, cx: &mut Context<Self>) {

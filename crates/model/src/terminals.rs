@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::Result;
-use gpui::{App, AppContext, Context, Entity, Global, SharedString, Task};
+use gpui::{App, AppContext, Context, Entity, Global, Task};
 
 use crate::{Backend, Countdown, Failure, GridSize, Origin, PtyBackend, Terminal, UNDO_FOR};
 
@@ -93,17 +93,17 @@ impl Terminals {
         Some(self.list(terminal, cx))
     }
 
-    /// [`Self::open`], and types `command` into the shell.
-    pub fn open_typing(
+    /// [`Self::open`] with a shell that only runs `command`, so it says how that ended.
+    pub fn open_running(
         &mut self,
         folder: &Path,
-        command: SharedString,
+        command: String,
         size: GridSize,
         cx: &mut Context<Self>,
     ) -> Option<Entity<Terminal>> {
         let backend = self.backend.clone()?;
         let folder = folder.to_path_buf();
-        let terminal = cx.new(|cx| Terminal::typing(backend, folder, command, size, cx));
+        let terminal = cx.new(|cx| Terminal::run(backend, folder, command, size, cx));
         Some(self.list(terminal, cx))
     }
 

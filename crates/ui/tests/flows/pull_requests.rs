@@ -51,25 +51,75 @@ fn a_saved_filter_shows_in_another_worktree(cx: &mut TestAppContext) {
     assert!(window.shows("row:berths"));
 }
 
-#[gpui::test]
-fn signing_in_runs_in_a_terminal_and_the_list_loads_on_coming_back(cx: &mut TestAppContext) {
+/// A window on the pull requests, with a shell, while the forge fails with `problem`.
+fn stopped_by(problem: ForgeProblem, cx: &mut TestAppContext) -> (App, Window, Arc<FakeForge>) {
     let forge = Arc::new(FakeForge::default());
-    let cli = ForgeCli::Installed;
-    forge.fail(Some(ForgeProblem::NoToken { cli }));
+    forge.fail(Some(problem));
     let mut app = App::new(cx).with_shell().with_forge(forge.clone());
     let mut window = app.open(TARKKA);
     window.activate();
     window.click("rail:Pull requests");
+    (app, window, forge)
+}
+
+const SIGNED_OUT: ForgeProblem = ForgeProblem::NoToken {
+    cli: ForgeCli::Installed,
+};
+
+#[gpui::test]
+fn the_list_loads_once_signing_in_in_a_terminal_works(cx: &mut TestAppContext) {
+    let (app, mut window, forge) = stopped_by(SIGNED_OUT, cx);
     window.click("button:Run in terminal");
     assert!(window.shows("row:README.md"), "Files isn't showing");
     assert!(window.shows("tab:gh auth login"));
     assert!(window.focus_is_in(Area::Terminal));
     let screens = app.terminal_screens(TARKKA_ROOT).concat();
-    assert!(screens.contains("❯ gh auth login"), "{screens}");
+    assert!(screens.contains("Press Enter"), "{screens}");
 
     forge.fail(None);
-    window.click("rail:Pull requests");
+    window.press(Key::Confirm);
+    window.click("button:Back to pull requests");
     assert!(shows_the_list(&mut window));
+}
+
+#[gpui::test]
+fn a_sign_in_left_halfway_is_there_to_go_back_to(cx: &mut TestAppContext) {
+    let (_, mut window, _) = stopped_by(SIGNED_OUT, cx);
+    window.click("button:Run in terminal");
+    window.click("button:Back to pull requests");
+    assert!(!window.shows("button:Run in terminal"), "it can run twice");
+    window.click("button:Show terminal");
+    assert!(window.focus_is_in(Area::Terminal));
+    assert!(!window.shows("button:Run again"), "it still runs");
+
+    window.press(Key::Interrupt);
+    window.click("button:Run again");
+    assert!(!window.shows("button:Run again"), "it didn't start over");
+    window.press(Key::Interrupt);
+    window.click("button:Back to pull requests");
+    assert!(window.shows("button:Run in terminal"));
+}
+
+#[gpui::test]
+fn the_list_is_read_when_the_command_ends_behind_it(cx: &mut TestAppContext) {
+    let (mut app, mut window, forge) = stopped_by(SIGNED_OUT, cx);
+    window.click("button:Run in terminal");
+    window.click("button:Back to pull requests");
+    forge.fail(None);
+    app.type_behind(TARKKA_ROOT, "\r");
+    assert!(shows_the_list(&mut window));
+}
+
+#[gpui::test]
+fn installing_the_cli_goes_on_to_signing_in(cx: &mut TestAppContext) {
+    let install = Some("brew install gh");
+    let cli = ForgeCli::Missing { install };
+    let (_, mut window, _) = stopped_by(ForgeProblem::NoToken { cli }, cx);
+    window.click("button:Install");
+    assert!(window.shows("tab:brew install gh"));
+    window.click("button:Run in terminal");
+    assert!(window.shows("tab:gh auth login"));
+    assert!(!window.shows("tab:brew install gh"), "it's done with");
 }
 
 #[gpui::test]

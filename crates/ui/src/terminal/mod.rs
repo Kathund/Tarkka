@@ -11,7 +11,7 @@ pub(crate) mod options;
 use components::{Button, ButtonStyle, Icon, IconName};
 use gpui::{
     App, Context, Div, Entity, FocusHandle, Focusable, KeyDownEvent, Keystroke, KeystrokeEvent,
-    MouseButton, ScrollEvent, SharedString, Subscription, Window, div, prelude::*,
+    MouseButton, ScrollEvent, SharedString, Stateful, Subscription, Window, div, prelude::*,
 };
 use model::{Desktop, Exit, Terminal, TerminalStatus, Terminals};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
@@ -21,12 +21,14 @@ pub(crate) use keys::bind_keys;
 pub(crate) use log::RunLogView;
 use options::{CTRL_KEYS, CtrlKeys};
 
-use crate::{project::TabItem, view_callback};
+use crate::{is_narrow, project::TabItem, sign_in::SignIn, view_callback};
 
 pub(crate) struct TerminalView {
     terminal: Entity<Terminal>,
     focus_handle: FocusHandle,
     part_line: PartLine,
+    /// Set when it may be running one of its steps.
+    sign_in: Option<Entity<SignIn>>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -51,8 +53,15 @@ impl TerminalView {
             terminal,
             focus_handle,
             part_line: PartLine::default(),
+            sign_in: None,
             _subscriptions: [observed, focused, intercepted],
         }
+    }
+
+    /// Leads back to the pull requests while it's `sign_in`'s last step that runs here.
+    pub(crate) fn signing_in(mut self, sign_in: Option<Entity<SignIn>>) -> Self {
+        self.sign_in = sign_in;
+        self
     }
 
     pub(crate) fn terminal(&self) -> &Entity<Terminal> {
@@ -117,6 +126,16 @@ impl TerminalView {
         self.terminal
             .update(cx, |terminal, cx| terminal.restart(cx));
         window.focus(&self.focus_handle, cx);
+    }
+
+    fn sign_in_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let again = Button::new("run-again", "Run again")
+            .style(ButtonStyle::Outline)
+            .small()
+            .icon(IconName::RotateCcw)
+            .on_click(view_callback(cx, Self::restart));
+        let sign_in = self.sign_in.as_ref()?.read(cx);
+        sign_in.bar(&self.terminal, again, is_narrow(window), cx)
     }
 
     fn render_header(&self, ended: bool, cx: &mut Context<Self>) -> Div {
@@ -220,7 +239,14 @@ impl Render for TerminalView {
                 .rposition(|row| !row.trim_end().is_empty())
                 .map_or(0, |last| last + 1)
         });
-        let header = self.render_header(ended.is_some(), cx);
+        // The bar says how a step went.
+        let (header, ended) = match self.sign_in_bar(window, cx) {
+            Some(bar) => (bar.into_any_element(), None),
+            None => {
+                let header = self.render_header(ended.is_some(), cx);
+                (header.into_any_element(), ended)
+            }
+        };
         let colors = &cx.theme().colors;
         let density = cx.density();
         let fonts = &cx.theme().fonts;

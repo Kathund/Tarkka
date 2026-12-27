@@ -6,7 +6,7 @@ use components::{Button, ButtonStyle, IconName, ProblemCard, Way};
 use gpui::{App, SharedString};
 use model::{Desktop, ForgeCli, ForgeProblem, ForgeRepository, Terminals, TokenSource};
 
-use super::{SignIn, Step};
+use super::{Ask, SignIn, Step};
 
 /// The step that solves `problem`, if a command can.
 fn step(problem: &ForgeProblem) -> Option<Step> {
@@ -63,8 +63,20 @@ impl SignIn {
             ForgeProblem::NoToken { .. } => "Sign in to GitHub".into(),
             _ => title(problem, repository),
         };
-        let card = ProblemCard::new("forge-problem", title)
-            .detail(detail(what, problem, repository, now, cx));
+        let card = ProblemCard::new("forge-problem", title);
+        let step = step(problem);
+        if let Some(running) = step.and(self.running()) {
+            let status = match running {
+                Step::Install(_) => "Installing, in a terminal",
+                Step::SignIn => "Signing in, in a terminal",
+            };
+            let show = button("show-terminal", "Show terminal", IconName::SquareTerminal)
+                .on_click(self.asks(Ask::ShowTerminal));
+            return card
+                .detail(format!("Finish in the terminal and {what} loads here."))
+                .way(cli(status).busy().button(show));
+        }
+        let card = card.detail(detail(what, problem, repository, now, cx));
         let status = match problem {
             ForgeProblem::NoToken { cli } => match cli {
                 ForgeCli::Installed => "Installed, signed out".into(),
@@ -80,8 +92,8 @@ impl SignIn {
             _ => return card,
         };
         let cli = cli(status);
-        let cli = match step(problem) {
-            Some(step) => self.with_command(step, cli, cx),
+        let cli = match step {
+            Some(step) => self.runs(step, cli, cx),
             None => {
                 let label = match narrow {
                     true => "Open its site",
@@ -101,7 +113,7 @@ impl SignIn {
     }
 
     /// Adds the command of `step` to `way`, and a button that runs it where there are terminals.
-    fn with_command(&self, step: Step, way: Way, cx: &App) -> Way {
+    fn runs(&self, step: Step, way: Way, cx: &App) -> Way {
         let way = way.command(step.command());
         let terminals = Terminals::try_global(cx);
         if !terminals.is_some_and(|terminals| terminals.read(cx).available()) {
@@ -112,7 +124,7 @@ impl SignIn {
             Step::SignIn => "Run in terminal",
         };
         let run = button("run-in-terminal", label, IconName::SquareTerminal);
-        way.button(run.on_click(self.runs(step)))
+        way.button(run.on_click(self.asks(Ask::Run(step))))
     }
 }
 

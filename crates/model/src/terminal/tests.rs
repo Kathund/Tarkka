@@ -99,20 +99,3 @@ fn a_shell_ended_while_it_starts_never_runs(cx: &mut TestAppContext) {
         assert!(terminal.process.is_none());
     });
 }
-
-#[gpui::test]
-fn a_command_typed_for_the_person_leaves_them_the_shell(cx: &mut TestAppContext) {
-    let backend: Arc<dyn PtyBackend> = Arc::new(FakePty::default());
-    let backend = Backend::new(backend, Origin::Terminal);
-    let folder = TARKKA_ROOT.into();
-    let terminal = cx.new(|cx| Terminal::typing(backend, folder, "echo hi".into(), SIZE, cx));
-    cx.run_until_parked();
-    assert_eq!(lines(&terminal, cx), ["❯ echo hi", "hi", "❯"]);
-    let title = |cx: &mut TestAppContext| terminal.read_with(cx, |terminal, _| terminal.title());
-    assert_eq!(title(cx), Some("echo hi".into()));
-
-    terminal.update(cx, |terminal, cx| terminal.restart(cx));
-    cx.run_until_parked();
-    assert_eq!(lines(&terminal, cx), ["❯"], "it ran again");
-    assert_eq!(title(cx), Some("zsh".into()));
-}

@@ -76,7 +76,7 @@ impl ProjectView {
             })
     }
 
-    fn reopen_terminal(
+    pub(super) fn reopen_terminal(
         &mut self,
         terminal: Entity<Terminal>,
         window: &mut Window,

@@ -10,7 +10,7 @@ Tarkka is a Cargo workspace, and its crates are its layers. A crate can only use
 | `ui` | Views: the screens and panels, which read models. |
 | `components` | Building blocks that render from props and the theme. |
 | `model` | Application state, and the traits that backends implement. |
-| `git`, `config`, `lsp`, `pty` | The backends: the `git` command, Tarkka's own folders on disk, language servers, and the user's shell. |
+| `git`, `github`, `config`, `lsp`, `pty` | The backends: the `git` command, GitHub's API, Tarkka's own folders on disk, language servers, and the user's shell. |
 | `disk` | File reads and writes that `git` and `config` share. |
 | `theme`, `settings` | Color, type and spacing roles, and the settings each crate declares. |
 | `text`, `language`, `markdown` | Text snapshots, syntax and Markdown. None of them knows GPUI or does I/O. |

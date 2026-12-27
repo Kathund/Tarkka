@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::{cell::Cell, sync::Arc};
 
 use gpui::{
     AppContext as _, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
     size,
 };
 use model::{
-    CheckState, FullPullRequest, Source,
+    CheckState, ForgeProblem, FullPullRequest, Source,
     fixtures::{FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
 };
 
@@ -15,7 +15,8 @@ use crate::{
         lines::{NoLines, RowKind},
         tests::settle,
     },
-    test_support::{click, init, px},
+    slow_load::SLOW,
+    test_support::{click, init, px, run_frames},
 };
 
 fn page(
@@ -31,15 +32,33 @@ fn page_with(
     with: fn(&mut FullPullRequest),
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
+    let answer = move |mut full: FullPullRequest, _: &mut App| {
+        with(&mut full);
+        Task::ready(Ok(full))
+    };
+    let (view, cx) = opening(git, |_| {}, answer, cx);
+    settle(cx);
+    (view, cx)
+}
+
+/// One that just started to open, while the forge gives `answer`. The list knows it with something
+/// about it `changed`.
+fn opening(
+    git: Arc<FakeGit>,
+    changed: fn(&mut PullRequest),
+    answer: impl Fn(FullPullRequest, &mut App) -> Task<Result<FullPullRequest>> + 'static,
+    cx: &mut TestAppContext,
+) -> (Entity<ReadingView>, &mut VisualTestContext) {
     init(cx);
     let (view, cx) = cx.add_window_view(|_, cx| {
-        let (mut full, repository) = reading::everyday_pull_request(&git, cx);
-        with(&mut full);
+        let (full, repository) = reading::everyday_pull_request(&git, cx);
+        let mut pull = full.pull.clone();
+        changed(&mut pull);
+        let ask = move |cx: &mut App| answer(full.clone(), cx);
         let projects = cx.new(|_| trusting(git));
-        ReadingView::pull_request(full, &repository, TARKKA_ROOT.into(), projects, cx)
+        ReadingView::pull_request(pull, ask, repository, TARKKA_ROOT.into(), projects, cx)
     });
     cx.simulate_resize(size(px(1200.), px(900.)));
-    settle(cx);
     (view, cx)
 }
 
@@ -94,6 +113,62 @@ fn a_pull_request_that_couldn_t_be_downloaded_reads_when_tried_again(cx: &mut Te
         assert_eq!(view.files.len(), 18);
         assert!(placed(view) > 0);
     });
+}
+
+#[gpui::test]
+fn the_files_wait_for_the_forge_under_what_the_list_knows(cx: &mut TestAppContext) {
+    let slow = |full, cx: &mut App| {
+        let wait = cx.background_executor().timer(SLOW * 4);
+        cx.background_spawn(async move {
+            wait.await;
+            Ok(full)
+        })
+    };
+    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, slow, cx);
+    run_frames(cx, SLOW / 2);
+    assert!(cx.debug_bounds("open-on-forge").is_some());
+    assert!(cx.debug_bounds("opening").is_none());
+    run_frames(cx, SLOW);
+    assert!(cx.debug_bounds("opening").is_some());
+    assert!(view.read_with(cx, |view, _| view.files.is_empty()));
+    run_frames(cx, SLOW * 4);
+    assert!(cx.debug_bounds("opening").is_none());
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.files.len(), 18);
+        assert!(placed(view) > 0);
+    });
+}
+
+#[gpui::test]
+fn a_forge_that_couldn_t_be_reached_is_asked_again(cx: &mut TestAppContext) {
+    let asked = Cell::new(0);
+    let answer = move |full, _: &mut App| {
+        asked.set(asked.get() + 1);
+        Task::ready(match asked.get() {
+            1 => Err(ForgeProblem::Offline.into()),
+            _ => Ok(full),
+        })
+    };
+    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, answer, cx);
+    settle(cx);
+    assert!(view.read_with(cx, |view, _| view.files.is_empty()));
+    let again = cx.debug_bounds("button:Try again").unwrap();
+    click(cx, again.center());
+    settle(cx);
+    view.read_with(cx, |view, _| {
+        assert_eq!(view.files.len(), 18);
+        assert!(placed(view) > 0);
+    });
+}
+
+/// The fake has nothing for the commit the list knew.
+#[gpui::test]
+fn commits_pushed_since_the_list_was_read_are_the_ones_on_the_page(cx: &mut TestAppContext) {
+    let older = |pull: &mut PullRequest| pull.head_commit = "0".repeat(40);
+    let answer = |full, _: &mut App| Task::ready(Ok(full));
+    let (view, cx) = opening(Arc::new(FakeGit::default()), older, answer, cx);
+    settle(cx);
+    view.read_with(cx, |view, _| assert_eq!(view.files.len(), 18));
 }
 
 fn scroll(view: &Entity<ReadingView>, by: f32, cx: &mut VisualTestContext) {

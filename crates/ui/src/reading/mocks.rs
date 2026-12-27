@@ -1,12 +1,13 @@
 //! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
 
-use std::{sync::Arc, time::Duration};
+use std::{future, sync::Arc, time::Duration};
 
+use anyhow::Result;
 use components::after_layout;
-use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
+use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Task, Window};
 use mock::Mock;
 use model::{
-    CheckState, FullPullRequest, ReviewThread, Verdict,
+    CheckState, ForgeProblem, FullPullRequest, ReviewThread, Verdict,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -234,18 +235,44 @@ fn from_git(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
+    let answer = move |mut full: FullPullRequest, _: &mut App| {
+        with(&mut full);
+        Task::ready(Ok(full))
+    };
+    asked(git, answer, then, window, cx)
+}
+
+/// The everyday one, while its forge gives `answer`.
+fn asked(
+    git: FakeGit,
+    answer: impl Fn(FullPullRequest, &mut App) -> Task<Result<FullPullRequest>> + 'static,
+    then: Then,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let git = Arc::new(git);
-    let (mut full, repository) = reading::everyday_pull_request(&git, cx);
-    with(&mut full);
+    let (full, repository) = reading::everyday_pull_request(&git, cx);
     let projects = cx.new(|_| {
         let mut projects = fixtures::trusting(git);
         projects.as_of = Some(fixtures::as_of());
         projects
     });
     let worktree = fixtures::TARKKA_ROOT.into();
-    let build =
-        |cx: &mut Context<_>| ReadingView::pull_request(full, &repository, worktree, projects, cx);
+    let pull = full.pull.clone();
+    let ask = move |cx: &mut App| answer(full.clone(), cx);
+    let build = |cx: &mut Context<_>| {
+        ReadingView::pull_request(pull, ask, repository, worktree, projects, cx)
+    };
     show(build, then, window, cx)
+}
+
+/// Its forge hasn't answered yet, and it's slow enough for a spinner.
+fn opening(window: &mut Window, cx: &mut App) -> Entity<ReadingView> {
+    let never = |_, cx: &mut App| cx.background_spawn(future::pending());
+    let view = asked(FakeGit::default(), never, |_, _, _| {}, window, cx);
+    let view = view.downcast::<ReadingView>().expect("it is one");
+    view.update(cx, |view, cx| view.show_spinner(cx));
+    view
 }
 
 fn sweeping(then: Then, window: &mut Window, cx: &mut App) -> AnyView {
@@ -315,13 +342,20 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         // Its files are slow enough to come for a spinner.
         mock_window::fixed("reading", "pull_request_reading", |window, cx| {
-            let view = from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx);
-            let page = view.clone().downcast::<ReadingView>();
-            page.expect("it is one").update(cx, |view, cx| {
-                view.from_git = None;
-                view.show_spinner(cx);
+            let view = opening(window, cx);
+            let (full, _) = reading::everyday_pull_request(&FakeGit::default(), cx);
+            view.update(cx, |view, cx| {
+                view.reader = None;
+                view.opened(full, cx);
             });
-            view
+            view.into()
+        }),
+        mock_window::mock("reading", "pull_request_opening", |window, cx| {
+            opening(window, cx).into()
+        }),
+        mock_window::mock("reading", "pull_request_unopened", |window, cx| {
+            let offline = |_, _: &mut App| Task::ready(Err(ForgeProblem::Offline.into()));
+            asked(FakeGit::default(), offline, |_, _, _| {}, window, cx)
         }),
         // Down to where the first file starts.
         mock_window::fixed("reading", "pull_request_files", |window, cx| {

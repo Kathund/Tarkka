@@ -6,9 +6,8 @@
 
 use gpui::{Pixels, Window, px};
 use objc2::{
-    MainThreadMarker, MainThreadOnly, class, define_class, msg_send,
-    rc::Retained,
-    runtime::{AnyClass, AnyObject},
+    MainThreadMarker, MainThreadOnly, available, class, define_class, msg_send, rc::Retained,
+    runtime::AnyObject,
 };
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -22,8 +21,8 @@ define_class!(
     impl WindowCorners {
         #[unsafe(method_id(cornerConfiguration))]
         fn corner_configuration(&self) -> Option<Retained<AnyObject>> {
-            // SAFETY: AppKit declares both as class methods that return an object, in the macOS
-            // version that calls this one.
+            // SAFETY: AppKit declares both as class methods that return an object from macOS 27
+            // on, and `top_right` makes no view on an older one.
             unsafe {
                 let radius: Retained<AnyObject> =
                     msg_send![class!(NSViewCornerRadius), containerConcentricRadius];
@@ -34,7 +33,10 @@ define_class!(
 );
 
 pub(super) fn top_right(window: &Window) -> Option<Pixels> {
-    AnyClass::get(c"NSViewCornerConfiguration")?;
+    // Looking the classes up wouldn't do: macOS 26 has some of them privately, without the rest.
+    if !available!(macos = 27.0) {
+        return None;
+    }
     let main_thread = MainThreadMarker::new()?;
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
@@ -43,8 +45,8 @@ pub(super) fn top_right(window: &Window) -> Option<Pixels> {
     // SAFETY: the handle holds the window's NSView, which outlives this borrow of the window.
     let view = unsafe { handle.ns_view.cast::<NSView>().as_ref() };
     let corners = corners_in(view, main_thread);
-    // SAFETY: AppKit declares these as properties of NSView and NSViewCornerRadii, in every
-    // version that has the class looked up above.
+    // SAFETY: AppKit declares these as properties of NSView and NSViewCornerRadii from macOS 27
+    // on, which was checked above.
     let radius: f64 = unsafe {
         let radii: Option<Retained<AnyObject>> = msg_send![&*corners, effectiveCornerRadii];
         msg_send![&*radii?, topRight]

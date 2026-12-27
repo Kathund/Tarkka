@@ -158,8 +158,9 @@ impl TitleBar {
         self
     }
 
-    /// How round the right end of what comes last is, so that it and the window's corner share a
-    /// center. [`Self::trailing`] takes an element already built, so its caller passes this on.
+    /// How round the right end of what comes last is to follow the window's corner: the corner's
+    /// radius less the gap between them. [`Self::trailing`] takes an element already built, so its
+    /// caller passes this on.
     pub fn end_radius(&self, window: &Window) -> Option<Dp> {
         let corner = self.corner.filter(|_| !self.controls)?;
         Some(Dp::from_pixels(corner, window.rem_size()) - END_GAP)

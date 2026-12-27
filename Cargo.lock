@@ -7099,6 +7099,7 @@ dependencies = [
  "config",
  "embed-resource",
  "git",
+ "github",
  "gpui",
  "gpui_platform",
  "grammars",

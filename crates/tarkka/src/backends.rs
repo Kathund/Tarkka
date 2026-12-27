@@ -1,5 +1,5 @@
-//! The Git, config, language server and terminal backends Tarkka starts with: the real ones on the
-//! desktop, and the sample ones in the browser and in a demo build.
+//! The Git, config, language server, terminal and forge backends Tarkka starts with: the real ones
+//! on the desktop, and the sample ones in the browser and in a demo build.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -57,7 +57,7 @@ pub fn startup() -> Startup {
         config: config.map(|folder| Arc::new(folder) as Arc<dyn ConfigBackend>),
         language_servers: language_servers.clone(),
         pty: Some(Arc::new(pty::Shells::default())),
-        forge: None,
+        forge: Some(Arc::new(github::GitHub::from_env())),
         settings: Box::new(move |cx| crate::cache_folder::init(language_servers, cx)),
         check: Box::new(move || problems(git.installed())),
     }

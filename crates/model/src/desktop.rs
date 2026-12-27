@@ -1,8 +1,12 @@
 //! What Tarkka knows about the computer it runs on, which the app reads once at startup.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use gpui::{App, Global, SharedString};
+use jiff::{Timestamp, tz::TimeZone};
 
 #[derive(Clone, Debug)]
 pub struct Desktop {
@@ -13,6 +17,7 @@ pub struct Desktop {
     pub app_data: Option<PathBuf>,
     /// The name the system shows for the app that opens folders, such as Finder.
     pub file_manager: SharedString,
+    pub time_zone: TimeZone,
 }
 
 impl Default for Desktop {
@@ -22,6 +27,7 @@ impl Default for Desktop {
             windows: false,
             app_data: None,
             file_manager: "your file manager".into(),
+            time_zone: TimeZone::UTC,
         }
     }
 }
@@ -42,6 +48,13 @@ impl Desktop {
             false => unix_path(path, self.home.as_deref()),
         }
         .into()
+    }
+
+    /// What a clock here says at `time`, such as `14:40`.
+    pub fn clock(&self, time: SystemTime) -> SharedString {
+        let time = Timestamp::try_from(time).unwrap_or_default();
+        let time = time.to_zoned(self.time_zone.clone());
+        time.strftime("%H:%M").to_string().into()
     }
 
     /// `text`, such as an error from Git, with the home folder in its paths written as `~`. As in

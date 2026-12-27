@@ -4,13 +4,14 @@ use components::{
     Button, ButtonStyle, FadeText, Icon, IconName, IconPicker, OpensMenu as _, callback, fade_cut,
 };
 use gpui::{AnyElement, App, Context, Div, Focusable as _, Window, div, prelude::*};
-use model::{ForgeProblem, Unread};
+use model::{Desktop, ForgeProblem, Unread};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
 use super::{
     finder::{Finder, Kind, Place},
     look::{COLORS, ICONS, Look},
     page::{Menu, Page},
+    unread::title,
 };
 use crate::{
     age::age,
@@ -172,20 +173,38 @@ impl Page {
     fn stale(&self, narrow: bool, cx: &Context<Self>) -> Option<Div> {
         let list = self.finder.read(cx).list().read(cx);
         let read = list.pulls()?.open.len();
-        let title = title(list.unread()?);
+        let unread = list.unread()?;
+        let title = title(unread, list);
+        let total = list.total();
+        let next = match unread {
+            Unread::Problem(ForgeProblem::RateLimited { until, .. }) => {
+                Some(Desktop::global(cx).clock(*until))
+            }
+            _ => None,
+        };
         let colors = &cx.theme().colors;
         let warning = Icon::new(IconName::TriangleAlert)
             .size(IconSize::Medium)
             .color(colors.diff_modified);
-        let says = match list.read_at().map(|at| age(self.now(cx), at)) {
-            None => format!("{title}, read {read} of {}", list.total()),
-            // The clock was moved back since.
-            Some(age) if age.is_empty() => format!("{title}, showing the list from earlier"),
-            Some(age) => format!("{title}, showing the list from {age} ago"),
+        let says = match (list.read_at(), &next) {
+            (None, None) => format!("{title}, read {read} of {total}"),
+            (None, Some(next)) if narrow => format!("Read {read} of {total}, the rest at {next}"),
+            (None, Some(next)) => format!("{title}, read {read} of {total}, the rest at {next}"),
+            (Some(_), Some(next)) if narrow => format!("Next read at {next}"),
+            (Some(_), Some(next)) => format!("{title}, next read at {next}"),
+            (Some(at), None) => match age(self.now(cx), at) {
+                // The clock was moved back since.
+                age if age.is_empty() => format!("{title}, showing the list from earlier"),
+                age => format!("{title}, showing the list from {age} ago"),
+            },
         };
-        let again = Button::new("try-again", "Try again")
-            .small()
-            .on_click(view_callback(cx, |page: &mut Self, _, cx| page.read(cx)));
+        // Until a limit ends, trying again can't help.
+        let again = next.is_none().then(|| {
+            Button::new("try-again", "Try again")
+                .small()
+                .when(!narrow, |again| again.icon(IconName::RefreshCw))
+                .on_click(view_callback(cx, |page: &mut Self, _, cx| page.read(cx)))
+        });
         Some(
             div()
                 .flex()
@@ -205,10 +224,7 @@ impl Page {
                         .child(div().flex_none().child(warning))
                         .child(div().min_w_0().child(says)),
                 )
-                .child(match narrow {
-                    true => again,
-                    false => again.icon(IconName::RefreshCw),
-                }),
+                .children(again),
         )
     }
 
@@ -256,14 +272,6 @@ impl Page {
                 Kind::Own => Vec::new(),
             },
         }
-    }
-}
-
-/// Such as "Can't reach GitHub", to follow with what that leaves.
-fn title(unread: &Unread) -> &'static str {
-    match unread {
-        Unread::Problem(ForgeProblem::Offline) => "Can't reach GitHub",
-        _ => "Couldn't read pull requests",
     }
 }
 

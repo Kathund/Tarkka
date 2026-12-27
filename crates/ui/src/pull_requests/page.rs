@@ -2,12 +2,12 @@
 
 use std::{collections::HashMap, mem, ops::Range, time::SystemTime};
 
-use components::{PanelMessage, SmoothScroll};
+use components::{Callback, SmoothScroll};
 use gpui::{
     App, Context, Div, Entity, EntityId, FocusHandle, Focusable, Pixels, ScrollEvent, SharedString,
     UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
-use model::{Projects, Unread};
+use model::Projects;
 use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::{
@@ -23,7 +23,6 @@ use super::{
 use crate::{
     popover::{self, Popover, PopoverHost},
     text_input::{Changed, TextInput},
-    view_callback,
 };
 
 pub(super) const CONTEXT: &str = "PullRequests";
@@ -70,6 +69,8 @@ pub(crate) struct Page {
     pub(super) finder: Entity<Finder>,
     /// Read for the time, which mocks hold still.
     projects: Entity<Projects>,
+    /// Runs a command in a new terminal.
+    pub(super) run: Callback<SharedString>,
     focus_handle: FocusHandle,
     pub(super) search: Entity<TextInput>,
     pub(super) name: Entity<TextInput>,
@@ -107,7 +108,12 @@ impl PopoverHost<Menu> for Page {
 }
 
 impl Page {
-    pub fn new(finder: Entity<Finder>, projects: Entity<Projects>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        finder: Entity<Finder>,
+        projects: Entity<Projects>,
+        run: Callback<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input = |placeholder: &'static str, cx: &mut Context<Self>| {
             cx.new(|cx| {
                 let mut input = TextInput::new(cx);
@@ -136,6 +142,7 @@ impl Page {
             scrolled: finder.read(cx).list().entity_id(),
             finder,
             projects,
+            run,
             focus_handle: cx.focus_handle(),
             search,
             name,
@@ -196,21 +203,6 @@ impl Page {
     pub(super) fn read(&mut self, cx: &mut Context<Self>) {
         let (list, now) = (self.finder.read(cx).list().clone(), self.now(cx));
         list.update(cx, |list, cx| list.read(now, cx));
-    }
-
-    /// Shows in place of a list with nothing read of it.
-    fn nothing_read(&self, cx: &Context<Self>) -> Div {
-        let failed = |why: SharedString| {
-            PanelMessage::failed("pull-requests-unread", "Couldn't read pull requests", why)
-                .on_retry(view_callback(cx, |page: &mut Self, _, cx| page.read(cx)))
-        };
-        let message = match self.finder.read(cx).list().read(cx).unread() {
-            None => PanelMessage::loading("reading-pull-requests", "Reading pull requests"),
-            Some(Unread::NotOnForge) => return nothing("This project isn't on GitHub", cx),
-            Some(Unread::Problem(problem)) => failed(problem.to_string().into()),
-            Some(Unread::Failed(why)) => failed(why.clone()),
-        };
-        div().flex_1().min_h_0().child(message)
     }
 
     /// For you shows groups instead of one list.

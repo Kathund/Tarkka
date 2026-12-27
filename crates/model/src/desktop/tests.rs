@@ -72,3 +72,14 @@ fn windows_shows_one_kind_of_separator() {
     let mixed = r"C:\Users\you\AppData\Roaming/Tarkka/themes\nord.toml";
     assert_shown_on_windows(ROAMING, mixed, r"%APPDATA%\Tarkka\themes\nord.toml");
 }
+
+#[test]
+fn a_clock_reads_the_time_where_the_computer_is() {
+    let time_zone = TimeZone::fixed(jiff::tz::offset(-5));
+    let desktop = Desktop {
+        time_zone,
+        ..Desktop::default()
+    };
+    let half_past_three = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(12_600);
+    assert_eq!(desktop.clock(half_past_three), "22:30");
+}

@@ -1,18 +1,35 @@
 //! The project's pull requests in its view: the list its remotes lead to, and when that's read
 //! again.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, SystemTime},
+};
 
-use gpui::{AppContext as _, Context, Entity, Subscription};
-use model::{Changes, PullRequestList, PullRequestLists};
+use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
+use model::{Changes, ForgeProblem, PullRequestList, PullRequestLists, Unread};
 
 use super::{Panel, ProjectView, shown_worktree::ShownWorktree};
-use crate::pull_requests::{self, Finder, Page};
+use crate::{
+    pull_requests::{self, Finder, Page},
+    view_callback_with,
+};
+
+const MINUTE: Duration = Duration::from_secs(60);
 
 pub(super) struct PullRequestPage {
     pub finder: Entity<Finder>,
     pub page: Entity<Page>,
-    _following: [Subscription; 2],
+    /// Until the forge's limit ends.
+    waiting: Option<Waiting>,
+    _following: [Subscription; 3],
+}
+
+struct Waiting {
+    until: SystemTime,
+    _task: Task<()>,
 }
 
 impl ProjectView {
@@ -49,18 +66,76 @@ impl ProjectView {
 
     pub(super) fn make_pull_requests(&mut self, finder: Entity<Finder>, cx: &mut Context<Self>) {
         let projects = self.worktree.projects.clone();
-        let (panel, page) = pull_requests::views(finder.clone(), projects.clone(), cx);
+        let run = Rc::new(view_callback_with(cx, Self::run_in_terminal));
+        let (panel, page) = pull_requests::views(finder.clone(), projects.clone(), run, cx);
         (self.rail).update(cx, |rail, _| rail.set_pull_requests(panel.into()));
         let following = [
             cx.observe(&projects, |view, _, cx| view.follow_remotes(cx)),
             cx.observe(&self.worktree.state, |view, _, cx| view.follow_branch(cx)),
+            cx.observe(&finder, |view, _, cx| view.follow_limit(cx)),
         ];
         self.pull_requests = Some(PullRequestPage {
             finder,
             page,
+            waiting: None,
             _following: following,
         });
         self.follow_branch(cx);
+        self.follow_limit(cx);
+    }
+
+    /// Leaves the page for the terminal, which is in the main view.
+    fn run_in_terminal(
+        &mut self,
+        command: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_panel(Panel::Files, cx);
+        (self.main_view).update(cx, |main_view, cx| {
+            main_view.run_in_terminal(command, window, cx)
+        });
+    }
+
+    /// Counts down on the page while the forge takes no more requests, then reads the list.
+    fn follow_limit(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = &mut self.pull_requests else {
+            return;
+        };
+        let list = shown.finder.read(cx).list().read(cx);
+        let until = match list.unread() {
+            Some(Unread::Problem(ForgeProblem::RateLimited { until, .. })) => Some(*until),
+            _ => None,
+        };
+        if shown.waiting.as_ref().map(|waiting| waiting.until) == until {
+            return;
+        }
+        shown.waiting = until.map(|until| Waiting {
+            until,
+            _task: cx.spawn(async move |view, cx| {
+                while let Ok(next) = view.update(cx, |view, cx| view.next_minute(until, cx)) {
+                    cx.background_executor().timer(next).await;
+                    let passed = view.update(cx, |view, cx| {
+                        if let Some(shown) = &view.pull_requests {
+                            shown.page.update(cx, |_, cx| cx.notify());
+                        }
+                        view.catch_up_pull_requests(cx);
+                    });
+                    if passed.is_err() {
+                        return;
+                    }
+                }
+            }),
+        });
+    }
+
+    /// How long the minutes left until then stay the same. Once it has passed it's a minute, so a
+    /// forge that still refuses is asked no more often.
+    fn next_minute(&self, until: SystemTime, cx: &Context<Self>) -> Duration {
+        let now = self.worktree.projects.read(cx).now();
+        let left = until.duration_since(now).unwrap_or_default();
+        let part = Duration::from_nanos((left.as_nanos() % MINUTE.as_nanos()) as u64);
+        if part.is_zero() { MINUTE } else { part }
     }
 
     /// Adding a remote can lead to another list.

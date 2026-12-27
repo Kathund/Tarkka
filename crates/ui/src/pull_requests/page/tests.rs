@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{rc::Rc, sync::Arc, time::Duration};
 
 use gpui::{Bounds, Modifiers, ScrollDelta, TestAppContext, VisualTestContext, point};
 use model::{
@@ -30,7 +30,8 @@ fn page_of(
         cx.new(|_| projects)
     });
     let finder = cx.new(|cx| Finder::new(list, None, cx));
-    let (page, cx) = cx.add_window_view(|_, cx| Page::new(finder, projects, cx));
+    let (page, cx) =
+        cx.add_window_view(|_, cx| Page::new(finder, projects, Rc::new(|_, _, _| {}), cx));
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     (page, cx)

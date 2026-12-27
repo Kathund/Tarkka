@@ -172,6 +172,23 @@ impl PullRequestList {
         self.repository.as_ref()
     }
 
+    /// The hosts its remotes are on, each once. A remote that's a folder has none, and
+    /// [`crate::remote_key`] writes a Windows drive as a host of one letter.
+    pub fn hosts(&self) -> Vec<&str> {
+        let mut hosts: Vec<_> = (self.remotes.iter())
+            .filter_map(|remote| Some(remote.split_once('/')?.0))
+            .filter(|host| host.len() > 1 && !host.starts_with('.'))
+            .collect();
+        hosts.sort_unstable();
+        hosts.dedup();
+        hosts
+    }
+
+    /// Whether the repository has no remotes.
+    pub fn is_local(&self) -> bool {
+        self.remotes.is_empty()
+    }
+
     /// The ones read so far, or `None` until the first of them are.
     pub fn pulls(&self) -> Option<&PullRequests> {
         self.pulls.as_ref()

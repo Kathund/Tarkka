@@ -6,6 +6,7 @@ mod making;
 mod mock_mode;
 #[cfg(feature = "mocks")]
 mod mocks;
+mod quitting;
 mod removal;
 mod run_button;
 mod screen;
@@ -29,7 +30,10 @@ use settings::Scope;
 use theme::{ActiveTheme, Dp, Typeset, dp};
 use window::open_beside;
 
-use self::making::Made;
+use self::{making::Made, quitting::Quitting};
+#[cfg(feature = "mocks")]
+pub(crate) use quitting::close_window;
+pub use quitting::save_on_quit;
 pub use window::open_window;
 
 #[cfg(feature = "mocks")]
@@ -141,6 +145,8 @@ pub struct Tarkka {
     /// What the trust dialog gives the focus back to once it stops asking.
     trust_back: Option<FocusBack>,
     awaiting_trust: Option<AwaitingTrust>,
+    /// What the window asks before it closes, when closing it quits.
+    quitting: Popover<Quitting>,
     /// Set while the window shows the mock browser, or a mock opened from it.
     #[cfg(feature = "mocks")]
     mocks: Option<MockMode>,
@@ -221,6 +227,7 @@ impl Tarkka {
         .detach();
         cx.subscribe(&projects, Self::made).detach();
         cx.on_focus_lost(window, Self::catch_lost_focus).detach();
+        window.on_window_should_close(cx, quitting::may_close);
         Self {
             projects,
             screen: Screen::Landing,
@@ -238,6 +245,7 @@ impl Tarkka {
             trust_focus: cx.focus_handle(),
             trust_back: None,
             awaiting_trust: None,
+            quitting: Popover::default(),
             #[cfg(feature = "mocks")]
             mocks: None,
             fades_in: false,
@@ -477,6 +485,10 @@ impl Tarkka {
     /// gives it back once the dialog stops asking. Trusting takes a while, since Git keeps a trust
     /// key first.
     fn focus_trust_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The question before quitting is over it, and gives the focus back once it's answered.
+        if self.quitting.key().is_some() {
+            return;
+        }
         if self.asking_trust(cx).is_some() {
             if !self.trust_focus.contains_focused(window, cx) {
                 (self.trust_back).get_or_insert_with(|| FocusBack::remember(window, cx));
@@ -946,6 +958,7 @@ impl Tarkka {
         let title_bar = TitleBar::new(project)
             .when_some(self.made_activity(cx), TitleBar::activity)
             .controls(draws_window_controls(window))
+            .on_close(quitting::close_window)
             .corner(window_corner(window))
             .notices(errors, warnings, list_open)
             .errors_reported(self.notices.read(cx).errors_reported(cx))
@@ -1098,7 +1111,7 @@ impl Render for Tarkka {
             // screen around the palette, leaves it where it was, so what was typed in keeps its
             // keys.
             .on_any_mouse_down(|_, window, _| window.prevent_default())
-            .on_action(popover::close_on_escape(cx))
+            .on_action(popover::close_on_escape::<ButtonMenu, _>(cx))
             .bg(theme.colors.surface_app)
             .text_color(theme.colors.text)
             .font_family(theme.fonts.ui.clone())
@@ -1159,7 +1172,8 @@ impl Render for Tarkka {
                         .child(self.palette_slot()),
                 )
             });
-        let root = Self::on_mock_keys(root.children(trust_dialog), cx);
+        let root = (root.children(trust_dialog)).children(self.quit_dialog(window, cx));
+        let root = Self::on_mock_keys(root, cx);
         // A window shown inside a mock leaves the frame to the real one.
         if self.is_window_root(window, cx) {
             window_frame(root.into_any_element(), window, cx)

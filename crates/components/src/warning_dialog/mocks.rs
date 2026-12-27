@@ -1,6 +1,16 @@
 use gpui::prelude::*;
 
-use super::WarningDialog;
+use super::{DialogFiles, WarningDialog};
+
+fn files(place: &'static str, files: &[(&'static str, &'static str)]) -> DialogFiles {
+    let files = files.iter();
+    DialogFiles {
+        place: Some(place.into()),
+        files: files
+            .map(|&(name, folder)| (name.into(), folder.into()))
+            .collect(),
+    }
+}
 
 pub(crate) fn mocks() -> Vec<mock::Mock> {
     vec![
@@ -62,10 +72,21 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             )
                             .into_any_element(),
                         ),
+                        (
+                            "About several files",
+                            WarningDialog::new("files", "Save 3 files before quitting?", "", "", "Save all 3")
+                                .files(vec![
+                                    files("tarkka", &[("row.rs", "crates/components/src"), ("scope.rs", "crates/components/src")]),
+                                    files("harbor", &[("layout.rs", "src/gui")]),
+                                ])
+                                .cancel_keys(Some("Esc".into()))
+                                .on_discard("Don't save", |_, _| {})
+                                .into_any_element(),
+                        ),
                     ],
                 )
                 .into_any_element()
         })
-        .size(1120., 600.),
+        .size(1120., 920.),
     ]
 }

@@ -13,6 +13,7 @@ workspace = true
 anyhow.workspace = true
 assets.workspace = true
 components.workspace = true
+futures.workspace = true
 gpui.workspace = true
 image.workspace = true
 markdown.workspace = true

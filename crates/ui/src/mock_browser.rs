@@ -576,6 +576,7 @@ fn title_bar(place: &[&'static str], window: &Window, cx: &App) -> TitleBar {
     TitleBar::new(None)
         .location(div().pl_1p5().typeset(cx.density().body).child(location))
         .controls(draws_window_controls(window))
+        .on_close(crate::root::close_window)
 }
 
 pub(crate) struct ShownMock {

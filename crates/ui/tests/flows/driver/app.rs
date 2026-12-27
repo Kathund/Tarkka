@@ -66,7 +66,10 @@ impl App {
     }
 
     fn of(projects: Entity<Projects>, git: Option<Arc<FakeGit>>, cx: &mut TestAppContext) -> Self {
-        cx.update(|cx| ui::follow_base_branches(projects.clone(), cx));
+        cx.update(|cx| {
+            ui::follow_base_branches(projects.clone(), cx);
+            ui::save_on_quit(projects.clone(), cx);
+        });
         Self {
             cx: cx.clone(),
             git,
@@ -247,6 +250,11 @@ impl App {
         act();
         self.waits.set(true);
         self.cx.run_until_parked();
+    }
+
+    /// Ends the app without closing a window first, as Quit in the macOS Dock does.
+    pub fn quit_from_outside(&mut self) {
+        self.cx.update(|cx| cx.shutdown());
     }
 
     /// Changes the repositories with `act` as a command run outside Tarkka would, which a window

@@ -33,6 +33,7 @@ use futures::future::Shared;
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
 pub use language_servers::ServerChoices;
 pub use operations::{Finished, GitWork, Operation};
+pub use saves::UnsavedWorktree;
 pub use settings::ProjectId;
 pub use shared::PROJECT_THEMES;
 pub use trust::{Trust, TrustedRepositories};

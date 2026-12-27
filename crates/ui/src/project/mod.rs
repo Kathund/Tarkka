@@ -18,7 +18,7 @@ mod selected_file;
 mod shown_worktree;
 pub(crate) mod tab_options;
 mod trust_wanted;
-mod unsaved_files;
+pub(crate) mod unsaved_files;
 mod wording;
 pub(crate) mod worktree_folder;
 

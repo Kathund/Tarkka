@@ -18,6 +18,7 @@ mod mocks;
 mod package_scripts;
 mod palette;
 mod panels;
+mod quitting;
 mod reading;
 mod rebase_screen;
 mod removal;

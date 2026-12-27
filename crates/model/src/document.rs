@@ -17,7 +17,7 @@ use std::{
 
 use anyhow::Result;
 use futures::channel::oneshot;
-use gpui::{Context, EventEmitter, Task};
+use gpui::{App, Context, EventEmitter, Task};
 use language::{Comment, Registry, Selection};
 use text::{Rope, SourceId, SourceStamp, TextChange, TextEdit, TextSnapshot};
 
@@ -530,23 +530,36 @@ impl Document {
         if !self.is_dirty() || self.conflict.is_some() {
             return None;
         }
+        let title = format!("Couldn't save {}", self.key.path.display());
+        let write = self.git.call(title, self.writing(), cx);
+        Some((self.revision, write))
+    }
+
+    /// Writes the text as the app quits, when only work off the UI thread still runs and nobody
+    /// sees a failure. Leaves out edits that failed to save, and a file being saved, since two
+    /// writes at once could end with the older one.
+    pub fn save_at_quit(&self, cx: &App) -> Task<()> {
+        if !self.is_dirty() || self.failed_to_save() || self.is_saving() {
+            return Task::ready(());
+        }
+        self.git.last_call(self.writing(), cx)
+    }
+
+    /// What writes the text as it is now, unless the file changed on disk since it was read.
+    fn writing(
+        &self,
+    ) -> impl FnOnce(&(dyn GitBackend + 'static)) -> Result<Save<Version>> + Send + 'static {
         let text = self.text.to_string();
         let expected = self.on_disk.clone();
         let (worktree, path) = (self.worktree.clone(), self.key.path.clone());
-        let title = format!("Couldn't save {}", self.key.path.display());
-        let write = self.git.call(
-            title,
-            move |git| {
-                let on_disk = git.read_file(&worktree, &path)?;
-                if on_disk != expected {
-                    return Ok(Save::ChangedOnDisk(on_disk));
-                }
-                git.write_file(&worktree, &path, text.as_bytes())?;
-                Ok(Save::Written(text))
-            },
-            cx,
-        );
-        Some((self.revision, write))
+        move |git| {
+            let on_disk = git.read_file(&worktree, &path)?;
+            if on_disk != expected {
+                return Ok(Save::ChangedOnDisk(on_disk));
+            }
+            git.write_file(&worktree, &path, text.as_bytes())?;
+            Ok(Save::Written(text))
+        }
     }
 
     fn written(&mut self, revision: usize, result: Result<Save<Version>>, cx: &mut Context<Self>) {

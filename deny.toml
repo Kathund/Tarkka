@@ -1,0 +1,11 @@
+# Settings for `cargo deny check advisories`, which `.github/workflows/advisories.yml` runs.
+
+[advisories]
+# A yanked version is one its author withdrew, often for a bug that isn't about security.
+yanked = "warn"
+# Only fail on these two kinds in crates we depend on directly. GPUI brings in several we can't
+# replace. A vulnerability fails the check wherever it is.
+unmaintained = "workspace"
+unsound = "workspace"
+# To ignore an advisory, add `{ id = "RUSTSEC-0000-0000", reason = "why it's safe to ignore" }`.
+ignore = []

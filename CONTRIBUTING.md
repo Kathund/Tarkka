@@ -91,7 +91,7 @@ Old builds pile up in `target/`. [cargo-sweep](https://github.com/holmgr/cargo-s
 
 ## Before opening a pull request
 
-Run `script/check`, which runs the checks CI runs. CI rejects any warning, and a test module or mock-only code written inline in a source file instead of in a `tests.rs` or `mocks.rs` of its own.
+Run `script/check`, which runs the checks CI runs, except the one for security advisories in dependencies. CI rejects any warning, and a test module or mock-only code written inline in a source file instead of in a `tests.rs` or `mocks.rs` of its own.
 
 `script/check` only covers the platform you run it on. CI builds every pull request on Linux, and all three platforms after each merge to master. To build another platform before merging, add its label to the pull request:
 

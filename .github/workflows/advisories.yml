@@ -1,0 +1,27 @@
+name: Advisories
+
+# Separate from `ci.yml`, which runs on every pull request. This one only runs on those that change
+# dependencies.
+on:
+  # Advisories are published without anything changing here, so check master every day too. When a
+  # scheduled run fails, GitHub notifies whoever last changed the `cron` line.
+  schedule:
+    - cron: "17 13 * * *"
+  pull_request:
+    paths:
+      - Cargo.lock
+      - "**/Cargo.toml"
+      - deny.toml
+      - .github/workflows/advisories.yml
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories

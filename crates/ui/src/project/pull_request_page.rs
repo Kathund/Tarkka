@@ -8,7 +8,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use gpui::{AppContext as _, Context, Entity, SharedString, Subscription, Task, Window};
+use gpui::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use model::{Changes, ForgeProblem, PullRequestList, PullRequestLists, Unread};
 
 use super::{
@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     pull_requests::{self, FiltersPanel, Finder, Page},
+    sign_in::{SignIn, Step},
     view_callback_with,
 };
 
@@ -72,8 +73,10 @@ impl ProjectView {
     pub(super) fn make_pull_requests(&mut self, finder: Entity<Finder>, cx: &mut Context<Self>) {
         let projects = self.worktree.projects.clone();
         let run = Rc::new(view_callback_with(cx, Self::run_in_terminal));
+        let sign_in = cx.new(|_| SignIn::new(run));
         let open = Rc::new(view_callback_with(cx, Self::open_pull_request));
-        let (filters, page) = pull_requests::views(finder.clone(), projects.clone(), run, open, cx);
+        let (filters, page) =
+            pull_requests::views(finder.clone(), projects.clone(), sign_in, open, cx);
         let beside = Some(filters.clone().into());
         (self.rail).update(cx, |rail, cx| rail.set_filters(beside, cx));
         let following = [
@@ -97,15 +100,10 @@ impl ProjectView {
     }
 
     /// Leaves the page for the terminal, which is in the main view.
-    fn run_in_terminal(
-        &mut self,
-        command: SharedString,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn run_in_terminal(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         self.show_panel(Panel::Files, cx);
         (self.main_view).update(cx, |main_view, cx| {
-            main_view.run_in_terminal(command, window, cx)
+            main_view.run_in_terminal(step.command().into(), window, cx)
         });
     }
 

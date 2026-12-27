@@ -15,21 +15,21 @@ use super::{
 };
 use crate::{
     age::age,
+    is_narrow,
     popover::{self, PopoverHost},
     view_callback, view_callback_with,
 };
 
 /// How much of the header's right end Delete stays out of, wide enough for any save button.
 const SAVE_WIDTH: Dp = dp(130.);
-/// In a narrower window each part of the header is on a line of its own, with little room to spare.
-const NARROW: Dp = dp(500.);
 
 impl Page {
     pub(super) fn header(&self, window: &Window, cx: &Context<Self>) -> Div {
         let finder = self.finder.read(cx);
         let colors = &cx.theme().colors;
         let density = cx.density();
-        let narrow = Dp::from_pixels(window.viewport_size().width, window.rem_size()) < NARROW;
+        // Each part of the header is on a line of its own then.
+        let narrow = is_narrow(window);
         let (name, look) = finder.title(finder.place());
         let editable = (finder.entry()).is_some_and(|entry| entry.kind != Kind::Suggested);
         let (icon, name) = match editable {

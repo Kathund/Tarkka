@@ -243,6 +243,18 @@ pub(crate) fn mocks() -> Vec<Mock> {
                 cx,
             )
         }),
+        mock_window::mock("pull_requests", "variable_hidden", |window, cx| {
+            let (me, token) = ("vera".into(), TokenSource::Variable("GH_TOKEN"));
+            unread(
+                Unread::Problem(ForgeProblem::Hidden { me, token }),
+                window,
+                cx,
+            )
+        }),
+        mock_window::mock("pull_requests", "unknown_failure", |window, cx| {
+            let why = "`gh` is too old to share its sign-in, so update it to 2.17 or newer";
+            unread(Unread::Failed(why.into()), window, cx)
+        }),
         mock_window::mock("pull_requests", "limited", |window, cx| {
             unread(limited(Some("vera")), window, cx)
         }),

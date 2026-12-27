@@ -91,7 +91,9 @@ Old builds pile up in `target/`. [cargo-sweep](https://github.com/holmgr/cargo-s
 
 ## Before opening a pull request
 
-Run `script/check`, which runs the checks CI runs. CI rejects any warning, and a test module or mock-only code written inline in a source file instead of in a `tests.rs` or `mocks.rs` of its own.
+Run `script/check`, which runs the checks CI runs, except the one for security advisories in dependencies. CI rejects any warning, and a test module or mock-only code written inline in a source file instead of in a `tests.rs` or `mocks.rs` of its own.
+
+CI checks dependencies for security advisories on pull requests that change them, and on master every day. The daily runs are on the [Advisories workflow page](https://github.com/Pensive-Software/Tarkka/actions/workflows/advisories.yml?query=event%3Aschedule). `deny.toml` is where to ignore an advisory, with the reason.
 
 `script/check` only covers the platform you run it on. CI builds every pull request on Linux, and all three platforms after each merge to master. To build another platform before merging, add its label to the pull request:
 

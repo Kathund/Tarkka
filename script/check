@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the checks CI runs and prints one line for each, then the output of any that failed. The
-# tests take most of the time, so they wait until everything else passes.
+# tests take most of the time, so they wait until everything else passes. The security advisory
+# check is left to CI, since it needs the network and can fail when nothing here changed.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."

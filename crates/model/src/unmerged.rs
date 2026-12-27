@@ -25,8 +25,8 @@ impl Unmerged {
     }
 }
 
-/// Whether a delete may lose work Git keeps no other copy of: a worktree's uncommitted files, or
-/// a branch's commits the base lacks.
+/// Whether a delete may lose work Git keeps no other copy of: a worktree's uncommitted files
+/// and unsaved edits, or a branch's commits the base lacks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Loss {
     Refuse,

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use gpui::{Context, Window};
-use model::{Desktop, Loss, Notice, Notices, Origin, ProjectId};
+use model::{Desktop, Notice, Notices, Origin, ProjectId};
 
 use super::Tarkka;
 use crate::{
@@ -28,13 +28,13 @@ impl Tarkka {
         }
     }
 
-    /// Deletes the worktree or branch, losing work only as `loss` accepts, or drops the stash and
-    /// closes the list, since the Changes panel says how that went. An untrusted repository asks
-    /// for trust first, since Tarkka only reads it, and then opens the list again to show it going.
+    /// Deletes the worktree or branch, losing work only as its `loss` accepts, or drops the stash
+    /// and closes the list, since the Changes panel says how that went. An untrusted repository
+    /// asks for trust first, since Tarkka only reads it, and then opens the list again to show it
+    /// going.
     pub(super) fn delete(
         &mut self,
         deletion: Deletion,
-        loss: Loss,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -43,7 +43,7 @@ impl Tarkka {
             self.close_palette(window, cx);
             self.ask_trust_to(project, window, cx, move |this, window, cx| {
                 this.show_palette(window, cx);
-                this.delete(deletion, loss, window, cx)
+                this.delete(deletion, window, cx)
             });
             return;
         }
@@ -51,6 +51,7 @@ impl Tarkka {
             return;
         };
         let projects = self.projects.clone();
+        let loss = deletion.loss;
         let deleted = match deletion.target {
             Target::Worktree { folder, .. } => projects.update(cx, |projects, cx| {
                 projects.remove_worktree(project, &from, folder, loss, cx)

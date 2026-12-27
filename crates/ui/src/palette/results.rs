@@ -7,7 +7,7 @@ use std::{
 };
 
 use components::{IconName, KeyHint, PaletteEntry};
-use gpui::{ElementId, Keymap, SharedString};
+use gpui::{App, ElementId, Keymap, SharedString};
 use model::{Changes, Checkout, Desktop, Document, ProjectId, Projects, Work};
 use settings::{AnySetting, ControlState};
 
@@ -30,6 +30,8 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// Everything the results depend on.
 pub(crate) struct Query<'a> {
     pub projects: &'a Projects,
+    /// For the edits in the projects' open files.
+    pub cx: &'a App,
     /// The project open in this window, and the worktree of it shown.
     pub shown: Option<(ProjectId, &'a Path)>,
     /// `None` until they're read.

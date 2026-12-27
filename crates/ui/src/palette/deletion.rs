@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::SharedString;
+use gpui::{App, SharedString};
 use model::{Checkout, Loss, Operation, ProjectId, Projects};
 
 use super::{Action, PaletteEvent};
@@ -24,8 +24,8 @@ pub enum Target {
 pub struct Deletion {
     pub project: ProjectId,
     pub target: Target,
-    /// Such as uncommitted files and unmerged commits. The trash's tooltip says so while it asks.
-    pub loses: Option<SharedString>,
+    /// Whether Git may discard work to do it, such as uncommitted files or unmerged commits.
+    pub loss: Loss,
 }
 
 impl Deletion {
@@ -36,8 +36,9 @@ impl Deletion {
         projects: &Projects,
         shown: Option<(ProjectId, &Path)>,
         action: &Action,
+        cx: &App,
     ) -> Option<Self> {
-        let (project, target, loses) = match action {
+        let (project, target, loss) = match action {
             Action::Emit(PaletteEvent::Open {
                 project,
                 worktree: Some(folder),
@@ -50,10 +51,12 @@ impl Deletion {
                     return None;
                 }
                 let name = worktree.head.name();
-                let at_stake = worktree.at_stake();
-                let loses = at_stake.map(|at_stake| format!("Discards {at_stake}").into());
+                let loss = match projects.nothing_at_stake(worktree, cx) {
+                    true => Loss::Refuse,
+                    false => Loss::Accept,
+                };
                 let folder = folder.clone();
-                (project, Target::Worktree { folder, name }, loses)
+                (project, Target::Worktree { folder, name }, loss)
             }
             Action::Emit(PaletteEvent::AddWorktree {
                 project,
@@ -61,41 +64,30 @@ impl Deletion {
                 ..
             }) => {
                 let unmerged = projects.unmerged(*project)?;
-                let loses = match (&unmerged.base, unmerged.commits.get(branch)) {
-                    (Some(base), _) if base == branch => return None,
-                    (Some(_), None) => None,
-                    (Some(base), Some(1)) => Some(format!("Deletes 1 commit that isn't in {base}")),
-                    (Some(base), Some(commits)) => {
-                        Some(format!("Deletes {commits} commits that aren't in {base}"))
-                    }
-                    (None, _) => Some("Deletes commits no base branch is known to have".into()),
+                if unmerged.is_base(branch) {
+                    return None;
+                }
+                let loss = match unmerged.is_merged(branch) {
+                    true => Loss::Refuse,
+                    false => Loss::Accept,
                 };
-                (
-                    project,
-                    Target::Branch(branch.clone()),
-                    loses.map(Into::into),
-                )
+                (project, Target::Branch(branch.clone()), loss)
             }
-            Action::Emit(PaletteEvent::Stashed(_, sha)) => (
-                &shown?.0,
-                Target::Stash(sha.clone()),
-                Some("Discards its changes".into()),
-            ),
+            Action::Emit(PaletteEvent::Stashed(_, sha)) => {
+                (&shown?.0, Target::Stash(sha.clone()), Loss::Accept)
+            }
             _ => return None,
         };
         Some(Self {
             project: *project,
             target,
-            loses,
+            loss,
         })
     }
 
-    /// Lets Git discard only what the row said it would, once the row has asked.
-    pub(super) fn loss(&self) -> Loss {
-        match self.loses {
-            Some(_) => Loss::Accept,
-            None => Loss::Refuse,
-        }
+    /// Whether both delete the same thing, whatever it would discard by now.
+    pub(super) fn same_target(&self, other: &Self) -> bool {
+        self.project == other.project && self.target == other.target
     }
 
     /// Runs once at a time. `None` for a stash, since the Changes panel drops it.

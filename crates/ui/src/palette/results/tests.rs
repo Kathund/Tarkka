@@ -29,6 +29,7 @@ fn query<'a>(
     Query {
         open_file: None,
         projects,
+        cx,
         shown: Some((TARKKA, root)),
         changes: projects.changes(root, cx),
         file: None,

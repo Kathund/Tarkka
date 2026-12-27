@@ -3,9 +3,9 @@
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use super::{FakeGit, FakeWorktree, Recorded, sample_mut};
+use super::{FakeGit, FakeWorktree, Recorded, sample_mut, worktree::Tree};
 use crate::{
-    Base, Branch, Commit, Head, InProgress, Upstream, Worktree,
+    Base, Branch, Commit, Head, InProgress, Upstream, Version, Worktree,
     fixtures::{DAY, HOUR, MINUTE, as_of, rebasing},
 };
 
@@ -91,13 +91,19 @@ impl Leftover {
         }
     }
 
-    /// Its files and commits. None of its commits is pushed.
+    /// Its files and commits, with a README the base has too. None of its commits is pushed.
     fn state(&self) -> FakeWorktree {
-        let mut state = FakeWorktree::default();
+        let readme = Tree::from([("README.md".into(), Version::Text("# Harbor\n".into()))]);
+        let mut state = FakeWorktree {
+            disk: readme.clone(),
+            index: readme.clone(),
+            head: readme,
+            ..FakeWorktree::default()
+        };
         for file in self.uncommitted {
             state
                 .create(Path::new(file))
-                .expect("the worktree is empty");
+                .expect("the README is its only file");
         }
         let commit = |number| Recorded {
             commit: Commit {

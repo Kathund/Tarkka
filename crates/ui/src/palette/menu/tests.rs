@@ -35,6 +35,7 @@ fn query<'a>(projects: &'a Projects, cx: &'a App, menu: TitleMenu, text: &'a str
     let root = Path::new(ROOT);
     Query {
         projects,
+        cx,
         shown: Some((HARBOR, root)),
         changes: projects.changes(root, cx),
         open_file: None,

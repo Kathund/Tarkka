@@ -806,9 +806,7 @@ impl Tarkka {
                     None => view.discard_all(cx),
                 })
             }
-            PaletteEvent::Delete(ref deletion, loss) => {
-                self.delete(deletion.clone(), loss, window, cx)
-            }
+            PaletteEvent::Delete(ref deletion) => self.delete(deletion.clone(), window, cx),
             PaletteEvent::Dismiss => self.close_palette(window, cx),
         }
     }

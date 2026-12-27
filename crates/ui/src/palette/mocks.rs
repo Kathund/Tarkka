@@ -3,17 +3,41 @@
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Window, div, prelude::*};
 use mock::Mock;
 use model::{
-    ProjectId, Projects,
+    FileKey, ProjectId, Projects, Source,
     fixtures::{self, HARBOR, TARKKA},
 };
 use theme::{DensityPreset, dp};
 
-use super::{Keyword, OpenOn, PaletteView, Shown, Tab, TitleMenu};
+use super::{Keyword, OpenOn, PaletteView, Shown, Tab, TitleMenu, deletion::Target};
 use crate::{editor::Editor, mock_window, root::PALETTE_HEIGHT};
 
 impl PaletteView {
     pub(crate) fn select(&mut self, index: usize) {
         self.selected = index;
+    }
+
+    /// Types in the README of the linked worktree on row `index`, then asks about deleting it.
+    fn ask_once_typed_in(&mut self, index: usize, cx: &mut Context<Self>) {
+        let row = self
+            .item(index, cx)
+            .and_then(|it| self.deletion(&it.action, cx));
+        let Some(Target::Worktree { folder, .. }) = row.map(|it| it.target) else {
+            return;
+        };
+        let readme = FileKey {
+            source: Source::Uncommitted,
+            path: "README.md".into(),
+        };
+        let opening = (self.projects).update(cx, |projects, cx| {
+            projects.open_document(folder, readme, cx)
+        });
+        cx.spawn(async move |palette, cx| {
+            let opened = opening.await;
+            let document = opened.document().expect("the README is text");
+            document.update(cx, |document, cx| document.edit(0..0, "TODO", cx));
+            palette.update(cx, |palette, cx| palette.delete_row(index, cx))
+        })
+        .detach();
     }
 
     /// Looks as when Git is still at it.
@@ -154,6 +178,10 @@ pub(crate) fn mocks() -> Vec<Mock> {
         // agent/settings-search has uncommitted files.
         mock("worktree_asking", |window, cx| {
             worktrees(|palette, cx| palette.delete_row(1, cx), window, cx)
+        }),
+        // fix/tooltip-clip has nothing uncommitted, but its README has edits that aren't saved.
+        mock("worktree_asking_unsaved", |window, cx| {
+            worktrees(|palette, cx| palette.ask_once_typed_in(2, cx), window, cx)
         }),
         // agent/settings-search, asked about and confirmed, while Git deletes it.
         mock("worktree_deleting", |window, cx| {

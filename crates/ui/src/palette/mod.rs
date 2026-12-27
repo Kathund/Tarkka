@@ -25,7 +25,7 @@ use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, SharedString,
     Subscription, WeakEntity, Window, actions, div, prelude::*,
 };
-use model::{Checkout, Desktop, Finished, Loss, ProjectId, Projects, Severity};
+use model::{Checkout, Desktop, Finished, ProjectId, Projects, Severity};
 use serde::{Deserialize, Serialize};
 use settings::{AnySetting, ControlState, EditTarget, Scope, Settings};
 
@@ -220,9 +220,9 @@ pub enum PaletteEvent {
     Discard(Option<PathBuf>),
     /// Closes the palette and clones a repository or makes a new one.
     MakeRepository(NewRepository),
-    /// Deletes a worktree or a branch, losing work only as the `Loss` accepts, with the palette
+    /// Deletes a worktree or a branch, losing work only as its `loss` accepts, with the palette
     /// left open on the list. Or closes the palette and drops a stash.
-    Delete(Deletion, Loss),
+    Delete(Deletion),
     Dismiss,
 }
 
@@ -435,6 +435,7 @@ impl PaletteView {
             projects_folder: projects_folder.as_ref(),
             keymap: &keymap,
             projects,
+            cx,
             shown: worktree,
             changes: worktree.and_then(|(_, worktree)| projects.changes(worktree, cx)),
             open_file: self.shown.uncommitted.as_deref(),
@@ -530,8 +531,7 @@ impl PaletteView {
         let rows = self.results(cx).into_items().enumerate();
         let mut deletions =
             rows.filter_map(|(row, item)| Some((row, self.deletion(&item.action, cx)?)));
-        let now =
-            deletions.find(|(_, it)| it.project == asked.project && it.target == asked.target);
+        let now = deletions.find(|(_, it)| it.same_target(&asked));
         if let Some((row, deletion)) = now
             && !deletion.running(self.projects.read(cx))
         {
@@ -572,7 +572,7 @@ impl PaletteView {
             || self.menu == Some(TitleMenu::Worktrees);
         let shown = self.shown.worktree.as_ref();
         let shown = shown.map(|(project, worktree)| (*project, worktree.as_path()));
-        Deletion::of(self.projects.read(cx), shown, action).filter(|_| listed)
+        Deletion::of(self.projects.read(cx), shown, action, cx).filter(|_| listed)
     }
 
     fn delete_selected(&mut self, _: &DeleteRow, _: &mut Window, cx: &mut Context<Self>) {
@@ -604,8 +604,7 @@ impl PaletteView {
         self.asking = None;
         self.leaving
             .extend(Leaving::of(self.projects.read(cx), &deletion));
-        let loss = deletion.loss();
-        cx.emit(PaletteEvent::Delete(deletion, loss));
+        cx.emit(PaletteEvent::Delete(deletion));
         cx.notify();
     }
 
@@ -654,28 +653,29 @@ impl PaletteView {
         deletion: Deletion,
         cx: &mut Context<Self>,
     ) -> PaletteEntry {
+        // What it asked about is what an answer deletes, even if a file is typed in or saved since.
+        let asked = self.asking.as_ref().filter(|it| it.same_target(&deletion));
+        let asking = asked.is_some();
+        let deletion = asked.cloned().unwrap_or(deletion);
         let state = if deletion.running(self.projects.read(cx)) {
             ConfirmState::Running("Deleting…".into())
-        } else if self.asking.as_ref() == Some(&deletion) {
+        } else if asking {
             ConfirmState::Armed
         } else {
             ConfirmState::Idle
         };
-        let tooltip = match (&state, &deletion.target, &deletion.loses) {
-            (ConfirmState::Armed, _, Some(loses)) => loses.clone(),
-            (ConfirmState::Armed, Target::Worktree { .. }, None) => {
-                "Deletes its folder, with any ignored files".into()
-            }
-            (ConfirmState::Armed, Target::Branch(_), None) => {
-                "Deletes no commits, since it's merged".into()
-            }
-            (_, Target::Worktree { .. }, _) => "Delete worktree".into(),
-            (_, Target::Branch(_), _) => "Delete branch".into(),
-            (_, Target::Stash(_), _) => "Drop stash".into(),
+        let tooltip = match &deletion.target {
+            Target::Worktree { .. } => "Delete worktree",
+            Target::Branch(_) => "Delete branch",
+            Target::Stash(_) => "Drop stash",
         };
-        let trash = ConfirmButton::new("delete", IconName::Trash2, "Delete?")
-            .state(state.clone())
-            .tooltip(tooltip)
+        let trash = ConfirmButton::new("delete", IconName::Trash2, "Delete?").state(state.clone());
+        // Asking, the button says what it does and the row's marks what that costs.
+        let trash = match asking {
+            true => trash,
+            false => trash.tooltip(tooltip),
+        };
+        let trash = trash
             .on_arm(view_callback(cx, move |palette: &mut Self, _, cx| {
                 palette.ask(deletion.clone(), cx)
             }))

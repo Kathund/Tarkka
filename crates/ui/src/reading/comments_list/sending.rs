@@ -16,6 +16,11 @@ use super::{
 use crate::clear_after;
 
 impl ReadingView {
+    /// Not from a pull request that's on a forge, since nothing takes them there yet.
+    pub(super) fn sends_comments(&self) -> bool {
+        self.reader.is_none()
+    }
+
     pub(super) fn send(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<_> = self.included().iter().map(|comment| comment.id).collect();
         if !ids.is_empty() {

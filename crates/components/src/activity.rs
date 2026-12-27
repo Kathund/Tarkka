@@ -152,7 +152,7 @@ impl RenderOnce for Activity {
             .flex_none()
             .items_center()
             .gap_2()
-            .h(dp(28.))
+            .h(cx.density().title_button_height)
             .px_2()
             .rounded(radius)
             .text_color(text)

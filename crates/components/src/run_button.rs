@@ -12,6 +12,7 @@ use crate::{
     Callback, FadeText, Icon, IconName, Opened, Tone, callback,
     hover::{TracksHover as _, hover_state},
     menu::{Around, Leading, OpensMenu as _, menu_around, menu_row, menu_section, pick},
+    title_bar::nested,
 };
 
 /// A long list of choices leaves most of the window in view.
@@ -60,6 +61,7 @@ pub struct RunButton {
     find: Option<(AnyElement, SharedString)>,
     notice: Option<AnyElement>,
     outcome: Tone,
+    corner_radius: Option<Dp>,
     on_action: Option<Callback<RunAction>>,
     on_open: Option<Callback<()>>,
     on_close: Option<Callback<()>>,
@@ -76,6 +78,7 @@ impl RunButton {
             find: None,
             notice: None,
             outcome: Tone::Neutral,
+            corner_radius: None,
             on_action: None,
             on_open: None,
             on_close: None,
@@ -121,6 +124,13 @@ impl RunButton {
     /// How its last use went, shown on it for a moment as an outline in the tone's hue.
     pub fn outcome(mut self, outcome: Tone) -> Self {
         self.outcome = outcome;
+        self
+    }
+
+    /// Rounds its top right corner by `radius` where that's rounder than its own, for in the
+    /// window's corner.
+    pub fn corner_radius(mut self, radius: Option<Dp>) -> Self {
+        self.corner_radius = radius;
         self
     }
 
@@ -247,6 +257,7 @@ impl RenderOnce for RunButton {
         let theme = cx.theme();
         let colors = &theme.colors;
         let density = cx.density();
+        let corner_radius = nested(density.radius_md, self.corner_radius);
         let failed = self.state == RunState::Failed;
         let edge = if failed {
             Tone::Error.outline(colors)
@@ -263,7 +274,11 @@ impl RenderOnce for RunButton {
                 .w(dp(24.))
                 .border_l_1()
                 .border_color(edge)
-                .when(id != "log", |segment| segment.rounded_r(density.radius_md))
+                .when(id != "log", |segment| {
+                    segment
+                        .rounded_r(density.radius_md)
+                        .rounded_tr(corner_radius)
+                })
         };
         let go = div()
             .id("go")
@@ -347,8 +362,9 @@ impl RenderOnce for RunButton {
             .relative()
             .flex()
             .flex_none()
-            .h(dp(28.))
+            .h(density.title_button_height)
             .rounded(density.radius_md)
+            .rounded_tr(corner_radius)
             .border_1()
             .bg(colors.surface_raised)
             .typeset(density.small)

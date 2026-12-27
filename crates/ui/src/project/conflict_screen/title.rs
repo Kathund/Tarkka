@@ -5,7 +5,7 @@ use components::{
     Button, ButtonStyle, ClosingKbd, ConfirmButton, ConfirmState, Icon, IconName, fade_cut,
 };
 use gpui::{Context, SharedString, Window, div, prelude::*};
-use theme::{ActiveTheme, HAIRLINE, IconSize, Typeset, dp};
+use theme::{ActiveTheme, Dp, HAIRLINE, IconSize, Typeset, dp};
 
 use super::{ConflictScreen, Leave, ScreenEvent, finishing::Ending};
 use crate::{
@@ -37,7 +37,7 @@ impl ConflictScreen {
             .flex()
             .flex_none()
             .items_center()
-            .h(dp(28.))
+            .h(density.title_button_height)
             .px_2()
             .rounded(density.radius_md)
             .text_color(colors.text_muted)
@@ -93,11 +93,22 @@ impl ConflictScreen {
 
     /// The other way to end it than its last step: Abort, or keeping the stash that Done drops,
     /// once it can be done.
-    pub fn way_out(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let abort = self.abort_button(cx).map(IntoElement::into_any_element);
-        let button = abort.or_else(|| Some(self.keep_stash_button(cx)?.into_any_element()))?;
+    pub fn way_out(
+        &self,
+        corner_radius: Option<Dp>,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let button = match self.abort_button(cx) {
+            Some(abort) => abort.corner_radius(corner_radius).into_any_element(),
+            None => {
+                let keep = self.keep_stash_button(cx)?;
+                keep.corner_radius(corner_radius).into_any_element()
+            }
+        };
         // The title bar under it moves the window.
-        Some(div().occlude().mr_1().child(button))
+        let way_out = div().occlude().child(button);
+        // On macOS the title bar leaves this room itself.
+        Some(way_out.when(!cfg!(target_os = "macos"), |way_out| way_out.mr_1()))
     }
 
     fn keep_stash_button(&self, cx: &mut Context<Self>) -> Option<Button> {

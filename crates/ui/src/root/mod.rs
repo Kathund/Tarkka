@@ -50,6 +50,7 @@ use crate::{
     text_input::TextInput,
     ticking::Ticking,
     view_callback,
+    window_corner::window_corner,
     window_frame::{draws_window_controls, window_frame},
 };
 
@@ -945,6 +946,7 @@ impl Tarkka {
         let title_bar = TitleBar::new(project)
             .when_some(self.made_activity(cx), TitleBar::activity)
             .controls(draws_window_controls(window))
+            .corner(window_corner(window))
             .notices(errors, warnings, list_open)
             .errors_reported(self.notices.read(cx).errors_reported(cx))
             .on_notices(view_callback(cx, |this: &mut Self, _, cx| {
@@ -960,10 +962,11 @@ impl Tarkka {
             .conflict_screen()
             .filter(|_| !settings_open);
         if let Some(screen) = resolving.cloned() {
+            let corner_radius = title_bar.trailing_radius(window, cx);
             return screen.update(cx, |screen, cx| {
                 title_bar
                     .location(screen.title(window, cx))
-                    .when_some(screen.way_out(cx), TitleBar::trailing)
+                    .when_some(screen.way_out(corner_radius, cx), TitleBar::trailing)
             });
         }
         let restricted =

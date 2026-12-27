@@ -1,0 +1,17 @@
+[package]
+name = "github"
+version = "0.1.0"
+description = "A forge backend that reads pull requests from GitHub's API."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+model.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

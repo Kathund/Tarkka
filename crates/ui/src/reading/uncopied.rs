@@ -1,0 +1,116 @@
+//! The comments that quitting would lose, on every page whether it's open or not, and copying them
+//! all as one prompt.
+
+use gpui::{App, BorrowAppContext as _, ClipboardItem, Context, Entity, Global, WeakEntity};
+use model::{CommentsOn, Projects, Source, UnsentComment, UnsentPage};
+
+use super::{
+    ReadingView, Subject,
+    prompt::{Asked, prompt},
+};
+
+/// The pages that keep their comments when they close.
+#[derive(Default)]
+struct OpenPages(Vec<WeakEntity<ReadingView>>);
+
+impl Global for OpenPages {}
+
+pub(super) fn opened(cx: &mut Context<ReadingView>) {
+    let page = cx.weak_entity();
+    cx.default_global::<OpenPages>();
+    cx.update_global(|pages: &mut OpenPages, _| {
+        pages.0.retain(|page| page.upgrade().is_some());
+        pages.0.push(page);
+    });
+}
+
+fn open_pages(cx: &App) -> Vec<Entity<ReadingView>> {
+    let pages = cx.try_global::<OpenPages>();
+    let pages = pages.into_iter().flat_map(|pages| &pages.0);
+    pages.filter_map(WeakEntity::upgrade).collect()
+}
+
+/// The comments that were neither sent nor copied, each page's once. Pull requests come first and
+/// uncommitted changes last.
+pub(crate) fn uncopied(projects: &Entity<Projects>, cx: &App) -> Vec<UnsentPage> {
+    let kept = projects.read(cx).kept_unsent().iter().cloned();
+    let open = open_pages(cx);
+    let open = open.iter().filter_map(|page| page.read(cx).unsent_page(cx));
+    let mut pages: Vec<UnsentPage> = Vec::new();
+    for mut page in open.chain(kept) {
+        page.comments.retain(|comment| !comment.copied);
+        match pages.iter_mut().find(|other| other.on == page.on) {
+            Some(other) => other.comments.extend(page.comments),
+            None => pages.push(page),
+        }
+    }
+    pages.retain(|page| !page.comments.is_empty());
+    pages.sort_by_key(|page| match &page.on {
+        CommentsOn::PullRequest { .. } => 0,
+        CommentsOn::Changes { source, .. } => match source {
+            Source::Uncommitted => 2,
+            _ => 1,
+        },
+    });
+    pages
+}
+
+/// Copies what [`uncopied`] gives, which is nothing from then on.
+pub(crate) fn copy_uncopied(projects: &Entity<Projects>, cx: &mut App) {
+    let text = prompt_for(&uncopied(projects, cx));
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    for page in open_pages(cx) {
+        page.update(cx, |page, _| page.all_copied());
+    }
+    projects.update(cx, |projects, _| {
+        let pages = projects.kept_unsent_mut().iter_mut();
+        for comment in pages.flat_map(|page| &mut page.comments) {
+            comment.copied = true;
+        }
+    });
+}
+
+/// Says which repository each page is in when there are several.
+fn prompt_for(pages: &[UnsentPage]) -> String {
+    let prompts = pages.iter().map(|page| {
+        let asked: Vec<_> = page.comments.iter().map(Asked::of).collect();
+        let prompt = prompt(&subject(page), false, &asked);
+        let place = match &page.on {
+            CommentsOn::PullRequest { repository, .. } => repository.path.clone(),
+            CommentsOn::Changes { worktree, .. } => worktree.display().to_string(),
+        };
+        match pages.len() {
+            1 => prompt,
+            _ => format!("In {place}:\n\n{prompt}"),
+        }
+    });
+    prompts.collect::<Vec<_>>().join("\n\n---\n\n")
+}
+
+fn subject(page: &UnsentPage) -> Subject {
+    let title = page.title.clone();
+    match &page.on {
+        CommentsOn::PullRequest { number, .. } => Subject::PullRequest {
+            number: *number,
+            title,
+            source: None,
+        },
+        CommentsOn::Changes { source, .. } => match source.commit() {
+            Some(sha) => Subject::Commit {
+                sha: sha.to_string(),
+                title,
+            },
+            None => Subject::Uncommitted,
+        },
+    }
+}
+
+/// The file `comment` is on and its lines, such as "hold.rs:8-10".
+pub(crate) fn commented_place(comment: &UnsentComment) -> String {
+    let name = comment.thread.path.file_name().unwrap_or_default();
+    let name = name.to_string_lossy();
+    match Asked::of(comment).lines {
+        Some(lines) => format!("{name}:{lines}"),
+        None => name.into_owned(),
+    }
+}

@@ -1,9 +1,9 @@
 //! What an agent is asked when comments are copied for one: what to do, then each comment under
 //! its file, its lines and their code.
 
-use model::{ReviewComment, ReviewPlace};
+use model::{ReviewComment, ReviewPlace, UnsentComment};
 
-use super::Subject;
+use super::{Subject, snippet::line_numbers};
 
 /// A comment and the code it's on.
 pub(super) struct Asked<'a> {
@@ -13,6 +13,24 @@ pub(super) struct Asked<'a> {
     pub place: &'a ReviewPlace,
     pub diff: String,
     pub comments: &'a [ReviewComment],
+}
+
+impl<'a> Asked<'a> {
+    /// About a comment whose page may be closed.
+    pub fn of(unsent: &'a UnsentComment) -> Self {
+        let code = unsent.code.as_ref();
+        let diff = match &unsent.thread.place {
+            ReviewPlace::Outdated(diff) => diff.clone(),
+            _ => code.map(|code| code.diff.clone()).unwrap_or_default(),
+        };
+        Self {
+            path: unsent.thread.path.to_string_lossy().into_owned(),
+            lines: code.and_then(|code| line_numbers(code.lines.iter().copied())),
+            place: &unsent.thread.place,
+            diff,
+            comments: &unsent.thread.comments,
+        }
+    }
 }
 
 /// Asks an agent to address `asked`, which are your own or, when `others`, said by the people

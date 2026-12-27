@@ -2,6 +2,7 @@
 //! them.
 
 use std::{
+    ops::RangeInclusive,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -11,7 +12,9 @@ use components::RunAction;
 use gpui::{AnyView, App, AppContext as _, Context, Entity, Window};
 use mock::Mock;
 use model::{
-    GitBackend as _, Operation, Projects, Runs, Source, Terminals,
+    CommentedCode, CommentsOn, DiffLine, ForgeRepository, GitBackend as _, Operation, Projects,
+    ReviewComment, ReviewPlace, ReviewThread, Rope, Runs, Source, Terminals, UnsentComment,
+    UnsentPage,
     fixtures::{
         self, CONFLICTED_SAMPLE, FakeGit, FakePty, HARBOR, HARBOR_ROOT, TARKKA, TARKKA_DETACHED,
         TARKKA_ROOT,
@@ -167,6 +170,78 @@ fn quitting(typed: Typed, changed: bool, window: &mut Window, cx: &mut App) -> A
             .ok();
         })
         .detach();
+    });
+    view.into()
+}
+
+fn unsent(path: &str, lines: RangeInclusive<usize>, text: &str) -> UnsentComment {
+    let place = ReviewPlace::Lines {
+        first: DiffLine::New(lines.start() - 1),
+        last: DiffLine::New(lines.end() - 1),
+    };
+    UnsentComment {
+        thread: ReviewThread::local(path.into(), place, vec![ReviewComment::local("You", text)]),
+        code: Some(CommentedCode {
+            lines: lines.map(|line| DiffLine::New(line - 1)).collect(),
+            diff: String::new(),
+            old: Rope::default(),
+            new: Rope::default(),
+        }),
+        included: true,
+        copied: false,
+    }
+}
+
+/// The tarkka project's window, asking `asking` to quit while a pull request has a comment that
+/// wasn't sent, and when there are `several`, so do a commit and another project.
+fn quitting_with_comments(
+    asking: Quitting,
+    several: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let on_pull = UnsentPage {
+        on: CommentsOn::PullRequest {
+            repository: ForgeRepository {
+                remote: "github.com/harbor/ferry".into(),
+                host: "github.com".into(),
+                path: "harbor/ferry".into(),
+            },
+            number: 418,
+        },
+        title: "Hold boats for late trains".into(),
+        comments: vec![unsent(
+            "crates/ferry/src/hold.rs",
+            8..=10,
+            "Read these three in one go, so a train can't move between them.",
+        )],
+    };
+    let on_changes = |root: &str, source, comment| UnsentPage {
+        on: CommentsOn::Changes {
+            worktree: root.into(),
+            source,
+        },
+        title: String::new(),
+        comments: vec![comment],
+    };
+    let palette = unsent(
+        "crates/components/src/palette.rs",
+        13..=13,
+        "Does Dense still fit two lines here?",
+    );
+    let layout = unsent(LAYOUT, 41..=41, "Name this for what it measures.");
+    let elsewhere = [
+        on_changes(TARKKA_ROOT, Source::Commit("5e35ea9".into()), palette),
+        on_changes(HARBOR_ROOT, Source::Uncommitted, layout),
+    ];
+    let mut projects = fixtures::projects(cx);
+    projects.keep_unsent(on_pull);
+    for page in elsewhere.into_iter().filter(|_| several) {
+        projects.keep_unsent(page);
+    }
+    let view = mock_window::tarkka_on(projects, Some(TARKKA), window, cx);
+    view.update(cx, |tarkka, cx| {
+        tarkka.ask_before_quitting(asking, window, cx)
     });
     view.into()
 }
@@ -327,6 +402,15 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         mock_window::mock("root", "quit_save_failed", |w, cx| {
             quitting(&[(TARKKA_ROOT, &[ROW])], true, w, cx)
+        }),
+        mock_window::mock("root", "quit_comments", |w, cx| {
+            quitting_with_comments(Quitting::Comments, true, w, cx)
+        }),
+        mock_window::mock("root", "quit_comment", |w, cx| {
+            quitting_with_comments(Quitting::Comments, false, w, cx)
+        }),
+        mock_window::mock("root", "quit_comments_copied", |w, cx| {
+            quitting_with_comments(Quitting::Copied(3), true, w, cx)
         }),
     ]
 }

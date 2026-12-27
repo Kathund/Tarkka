@@ -7,7 +7,7 @@ use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Task, Window};
 use mock::Mock;
 use model::{
-    CheckState, ForgeProblem, FullPullRequest, ReviewThread, Verdict,
+    CheckState, CommentsOn, ForgeProblem, FullPullRequest, ReviewThread, Verdict,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -111,7 +111,17 @@ fn open(
     cx: &mut App,
 ) -> AnyView {
     let projects = cx.new(|_| fixtures::clean_projects());
-    let build = |cx: &mut Context<_>| ReadingView::new(subject, read, threads, projects, cx);
+    let source = subject.source();
+    let build = |cx: &mut Context<_>| {
+        let view = ReadingView::new(subject, read, threads, projects, cx);
+        match source {
+            Some(source) => {
+                let worktree = fixtures::TARKKA_ROOT.into();
+                view.keeps_unsent(CommentsOn::Changes { worktree, source }, cx)
+            }
+            None => view,
+        }
+    };
     show(build, then, window, cx)
 }
 

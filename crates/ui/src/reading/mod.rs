@@ -34,6 +34,7 @@ mod tab;
 mod texts;
 mod thread_state;
 mod title_row;
+mod uncopied;
 mod unsent;
 mod writing;
 
@@ -70,7 +71,11 @@ use self::{
     unsent::Keeping,
     writing::Writing,
 };
-pub(crate) use self::{page_file::ReadFile, subject::Subject};
+pub(crate) use self::{
+    page_file::ReadFile,
+    subject::Subject,
+    uncopied::{commented_place, copy_uncopied, uncopied},
+};
 use crate::{
     PANEL, key_binding,
     text_input::{Changed, TextInput},

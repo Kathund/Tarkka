@@ -1,6 +1,6 @@
 use gpui::prelude::*;
 
-use super::{DialogFiles, WarningDialog};
+use super::{DialogComments, DialogFiles, WarningDialog};
 
 fn files(place: Option<&'static str>, files: &[(&'static str, &'static str)]) -> DialogFiles {
     let files = files.iter();
@@ -9,6 +9,13 @@ fn files(place: Option<&'static str>, files: &[(&'static str, &'static str)]) ->
         files: files
             .map(|&(name, folder)| (name.into(), folder.into()))
             .collect(),
+    }
+}
+
+fn comment(on: &'static str, lines: &'static str, text: &'static str) -> DialogComments {
+    DialogComments {
+        on: on.into(),
+        comments: vec![(lines.into(), text.into())],
     }
 }
 
@@ -88,10 +95,38 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                                 .on_discard("Don't save", |_, _| {})
                                 .into_any_element(),
                         ),
+                        (
+                            "About comments",
+                            WarningDialog::new(
+                                "comments",
+                                "Copy 2 comments before quitting?",
+                                "",
+                                "Tarkka only keeps them until it quits.",
+                                "Copy both as prompt",
+                            )
+                            .comments(
+                                "Not sent or copied:",
+                                [
+                                    comment(
+                                        "#418 Hold boats for late trains",
+                                        "hold.rs:8-10",
+                                        "Read these three in one go, so a train can't move between them.",
+                                    ),
+                                    comment(
+                                        "Uncommitted changes in harbor",
+                                        "layout.rs:41",
+                                        "Name this for what it measures.",
+                                    ),
+                                ],
+                            )
+                            .cancel_keys(Some("Esc".into()))
+                            .on_discard("Don't copy", |_, _| {})
+                            .into_any_element(),
+                        ),
                     ],
                 )
                 .into_any_element()
         })
-        .size(1120., 950.),
+        .size(1120., 970.),
     ]
 }

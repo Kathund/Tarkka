@@ -20,7 +20,7 @@ fn comment(window: &mut Window) {
     comment_saying("Why this one?", window);
 }
 
-fn comment_saying(text: &str, window: &mut Window) {
+pub(crate) fn comment_saying(text: &str, window: &mut Window) {
     window.type_text("c");
     window.type_text(text);
     window.press(Key::Commit);

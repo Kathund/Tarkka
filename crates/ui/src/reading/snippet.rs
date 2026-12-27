@@ -86,7 +86,11 @@ pub(super) fn diff_text(snippet: &[SnippetRow], texts: &Texts) -> String {
 
 /// What the lines in `rows` are called, such as "53-55", or nothing when all of them are removed.
 pub(super) fn numbers(lines: &Lines, rows: RangeInclusive<usize>) -> Option<String> {
-    let mut numbers = rows.filter_map(|row| match lines.rows[row].line()? {
+    line_numbers(rows.filter_map(|row| lines.rows[row].line()))
+}
+
+pub(super) fn line_numbers(lines: impl DoubleEndedIterator<Item = DiffLine>) -> Option<String> {
+    let mut numbers = lines.filter_map(|line| match line {
         DiffLine::New(line) => Some(line + 1),
         DiffLine::Old(_) => None,
     });

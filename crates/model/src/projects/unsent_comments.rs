@@ -16,6 +16,15 @@ pub enum CommentsOn {
     Changes { worktree: PathBuf, source: Source },
 }
 
+/// The comments of one page that weren't sent.
+#[derive(Clone, Debug)]
+pub struct UnsentPage {
+    pub on: CommentsOn,
+    /// The pull request's or the commit's. Empty for uncommitted changes.
+    pub title: String,
+    pub comments: Vec<UnsentComment>,
+}
+
 #[derive(Clone, Debug)]
 pub struct UnsentComment {
     pub thread: ReviewThread,
@@ -23,6 +32,8 @@ pub struct UnsentComment {
     pub code: Option<CommentedCode>,
     /// Whether it goes in what's sent or copied.
     pub included: bool,
+    /// Whether it was copied as it is now.
+    pub copied: bool,
 }
 
 /// The lines a comment is on and the file they're in, to find them again once it has changed.
@@ -37,16 +48,25 @@ pub struct CommentedCode {
 
 impl Projects {
     /// Adds to the ones that are kept already, which another window can have left.
-    pub fn keep_unsent(
-        &mut self,
-        on: CommentsOn,
-        comments: impl IntoIterator<Item = UnsentComment>,
-    ) {
-        self.unsent.entry(on).or_default().extend(comments);
+    pub fn keep_unsent(&mut self, page: UnsentPage) {
+        match self.unsent.iter_mut().find(|kept| kept.on == page.on) {
+            Some(kept) => kept.comments.extend(page.comments),
+            None => self.unsent.push(page),
+        }
+    }
+
+    /// The pages that aren't open, in the order they closed.
+    pub fn kept_unsent(&self) -> &[UnsentPage] {
+        &self.unsent
+    }
+
+    pub fn kept_unsent_mut(&mut self) -> &mut [UnsentPage] {
+        &mut self.unsent
     }
 
     /// They're the caller's to keep from then on, so two windows never hold the same one.
     pub fn take_unsent(&mut self, on: &CommentsOn) -> Vec<UnsentComment> {
-        self.unsent.remove(on).unwrap_or_default()
+        let page = self.unsent.iter().position(|kept| kept.on == *on);
+        page.map_or_else(Vec::new, |page| self.unsent.remove(page).comments)
     }
 }

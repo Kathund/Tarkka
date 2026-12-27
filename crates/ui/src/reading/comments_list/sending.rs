@@ -85,6 +85,12 @@ impl ReadingView {
         }
         let text = self.prompt_for(&comments);
         cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let copied: Vec<_> = comments.iter().map(|comment| comment.id).collect();
+        for id in copied {
+            if let Some(comment) = self.comments.get_mut(id) {
+                comment.copied = true;
+            }
+        }
         let done = clear_after(
             COPIED_FOR,
             |view: &mut Self| view.comment_list.copied = None,

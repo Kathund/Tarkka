@@ -39,7 +39,7 @@ pub use saves::UnsavedWorktree;
 pub use settings::ProjectId;
 pub use shared::PROJECT_THEMES;
 pub use trust::{Trust, TrustedRepositories};
-pub use unsent_comments::{CommentedCode, CommentsOn, UnsentComment};
+pub use unsent_comments::{CommentedCode, CommentsOn, UnsentComment, UnsentPage};
 pub use writes::skipped_conflicted;
 
 use crate::{
@@ -277,7 +277,7 @@ pub struct Projects {
     git_claims: Claims<(PathBuf, GitWork)>,
     /// The projects remembered for the next launch, once [`Self::launch`] gives a backend.
     recent: Option<recent::Recent>,
-    unsent: HashMap<CommentsOn, Vec<UnsentComment>>,
+    unsent: Vec<UnsentPage>,
 }
 
 impl WorktreeState {
@@ -320,7 +320,7 @@ impl Projects {
             made_claims: Claims::default(),
             git_claims: Claims::default(),
             recent: None,
-            unsent: HashMap::new(),
+            unsent: Vec::new(),
         }
     }
 

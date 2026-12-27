@@ -182,6 +182,7 @@ impl ReadingView {
     }
 
     /// Moves the picked line to the first one in view, once the page has scrolled away from it.
+    /// The overview has none for it to go to.
     pub(super) fn keep_pick_in_view(&mut self, window: &Window, cx: &Context<Self>) {
         let busy = self.scroll.is_gliding()
             || self.writing.is_some()
@@ -195,6 +196,12 @@ impl ReadingView {
             self.geometry.bottom(*rows.end()) > band.top
                 && self.geometry.top(*rows.start()) < band.bottom
         });
+        if self.reads_overview() {
+            if !shows || self.picked_by == PickedBy::Page {
+                self.pick = None;
+            }
+            return;
+        }
         if shows || self.lines.rows.is_empty() {
             return;
         }

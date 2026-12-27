@@ -26,6 +26,8 @@ enum Copying {
 /// Where the page was before the list opened, to go back to.
 pub(super) struct Home {
     pub current: usize,
+    /// How far down the page was, if the overview was being read.
+    on_overview: Option<Pixels>,
     pub pick: Option<Pick>,
     picked_by: PickedBy,
     /// The row at the top, and how far past it the page was.
@@ -147,12 +149,14 @@ impl ReadingView {
     pub(super) fn open_comments(&mut self, status: Status, cx: &mut Context<Self>) {
         self.keys_open = false;
         let top = self.top();
+        let on_overview = self.reads_overview().then(|| self.scroll_top());
         let list = &mut self.comment_list;
         list.lists = status;
         list.chosen = None;
         if list.home.is_none() {
             list.home = Some(Home {
                 current: self.current,
+                on_overview,
                 pick: self.pick,
                 picked_by: self.picked_by,
                 top,
@@ -179,9 +183,14 @@ impl ReadingView {
         let moved = self.comment_list.chosen.take().is_some();
         self.comment_list.person = None;
         if back && moved {
-            self.set_current(home.current, cx);
             self.pick = home.pick;
             self.picked_by = home.picked_by;
+            if let Some(scroll) = home.on_overview {
+                self.read_overview(cx);
+                self.glide(scroll, window, cx);
+                return cx.notify();
+            }
+            self.set_current(home.current, cx);
             if let Some((row, past)) = home.top {
                 self.measure(window, cx);
                 self.glide(self.geometry.top(row) + past, window, cx);

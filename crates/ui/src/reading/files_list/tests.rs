@@ -14,7 +14,7 @@ use crate::{
 /// Whether the list shows the row of the file being read, clear of the folder over the top.
 fn is_listed_in_view(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> bool {
     let name = view.read_with(cx, |view, _| {
-        view.files[view.current_file()].file.change.name()
+        view.files[view.current_file().unwrap()].file.change.name()
     });
     let height = cx.update(|window, cx| cx.density().row_height.to_pixels(window.rem_size()));
     let list = cx.debug_bounds("reading-files").unwrap();

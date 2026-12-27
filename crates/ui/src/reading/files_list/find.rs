@@ -73,7 +73,10 @@ impl ReadingView {
         let shown = self.rows_on_screen(&rows, Some(picked as f32), window, cx);
         let drawn = rows[shown.clone()]
             .iter()
-            .map(|row| self.list_row(row, matches[picked], cx).into_any_element())
+            .map(|row| {
+                self.list_row(row, Some(matches[picked]), cx)
+                    .into_any_element()
+            })
             .collect();
         self.list(rows.len(), shown, drawn, [None, None], cx)
             .into_any_element()

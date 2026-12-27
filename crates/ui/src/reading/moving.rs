@@ -96,8 +96,20 @@ impl ReadingView {
     }
 
     pub(super) fn set_current(&mut self, change: usize, cx: &mut Context<Self>) {
+        self.read_at(change, false, cx);
+    }
+
+    /// The first change is the one a step goes to from there.
+    pub(super) fn read_overview(&mut self, cx: &mut Context<Self>) {
+        self.read_at(0, true, cx);
+    }
+
+    fn read_at(&mut self, change: usize, on_overview: bool, cx: &mut Context<Self>) {
         let from = self.current_file();
         self.current = change;
+        if let Some(overview) = &mut self.overview {
+            overview.being_read = on_overview;
+        }
         let to = self.current_file();
         if from != to {
             self.list.slide(from, to, cx);
@@ -109,6 +121,12 @@ impl ReadingView {
         let Some(band) = self.band_ahead(window, cx) else {
             return Next::Change(1);
         };
+        if self.reads_overview() {
+            return match self.lines.changes.is_empty() {
+                true => Next::Done,
+                false => Next::Change(0),
+            };
+        }
         self.steps(window, cx).next(self.current, band)
     }
 
@@ -144,20 +162,27 @@ impl ReadingView {
         match self.steps(window, cx).back(self.current, band) {
             Back::More(scroll) => self.glide(scroll, window, cx),
             Back::Change(change) => self.go_to_change(change, window, cx),
-            Back::Start => self.glide(Pixels::ZERO, window, cx),
+            Back::Start => {
+                self.read_overview(cx);
+                self.glide(Pixels::ZERO, window, cx);
+            }
         }
         cx.notify();
     }
 
     /// Makes a change current as the page scrolls: the last one at or above where a step lands one,
     /// or the file's first when none has got that far. The file is the last whose header has passed
-    /// `TRACKING_LINE`. Does nothing while the current change is one that was stepped to.
+    /// `TRACKING_LINE`, and over the first it's the overview that's read. Does nothing while the
+    /// current change is one that was stepped to.
     pub(super) fn track(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.pinned || self.geometry.rows() == 0 {
             return;
         }
         let rem = window.rem_size();
         let line = self.scroll_top() + TRACKING_LINE.to_pixels(rem);
+        if self.overview.is_some() && line < self.geometry.top(0) {
+            return self.read_overview(cx);
+        }
         let file = self.lines.rows[self.geometry.row_at(line)].file;
         let changes = self.lines.changes_in(file);
         if changes.is_empty() {

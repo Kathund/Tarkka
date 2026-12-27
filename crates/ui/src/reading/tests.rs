@@ -104,7 +104,7 @@ fn space_and_shift_space_go_through_the_same_changes(cx: &mut TestAppContext) {
     there.dedup();
     assert!(there.windows(2).all(|pair| pair[1] == pair[0] + 1));
     let files = view.read_with(cx, |view, _| view.current_file());
-    assert!(files > 1, "it went on to other files");
+    assert!(files > Some(1), "it went on to other files");
 
     let mut back = vec![current(&view, cx)];
     for _ in 0..40 {

@@ -56,6 +56,19 @@ const FEW: Edit = Edit::Edited {
     every: 9,
 };
 
+const DESCRIPTION: &str = "\
+A boat now waits when a train that feeds it is **late**, up to a limit the harbor office sets. \
+Follows up on #402.
+
+### What changes
+
+- `Keeper` decides which boats wait, and for how long
+- The screens on the pier say so, in words and as a time
+- A hold ends when the boat leaves
+
+Tried with last week's timetable. Closes #398.
+";
+
 /// 18 files, two of them long, where boats learn to wait for late trains.
 pub fn everyday(cx: &mut App) -> Vec<ChangedFile> {
     let edits = everyday_edits().into_iter();
@@ -68,6 +81,9 @@ pub fn everyday(cx: &mut App) -> Vec<ChangedFile> {
 /// open in, whose remote in `git` has it.
 pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, ForgeRepository) {
     let mut full = unsaid(everyday_pull());
+    full.pull.head = "late-trains".into();
+    full.pull.files = everyday_edits().len();
+    full.description = DESCRIPTION.into();
     full.threads = everyday_threads(&everyday(cx), cx);
     let repository = ForgeRepository {
         remote: "github.com/ferry/ferry".into(),

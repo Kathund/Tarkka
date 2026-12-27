@@ -16,6 +16,7 @@ mod measure;
 #[cfg(feature = "mocks")]
 pub(crate) mod mocks;
 mod moving;
+mod overview;
 mod page;
 mod page_file;
 mod paging;
@@ -57,6 +58,7 @@ use self::{
     loading::Loading,
     measure::Measured,
     moving::Wanted,
+    overview::Overview,
     page_file::PageFile,
     picking::{Drag, Pick, PickedBy},
     pull_request::FromGit,
@@ -158,6 +160,8 @@ pub(crate) struct ReadingView {
     subject: Subject,
     /// Set for a pull request that reads its own files.
     from_git: Option<FromGit>,
+    /// Over the files of a pull request.
+    overview: Option<Overview>,
     projects: Entity<Projects>,
     loading: Loading,
     /// Waits for the files that take the place of the ones on the page.
@@ -234,6 +238,7 @@ impl ReadingView {
         let mut view = Self {
             subject,
             from_git: None,
+            overview: None,
             projects,
             loading: Loading::Done {
                 after_spinner: false,
@@ -304,9 +309,9 @@ impl ReadingView {
         self.comments.unsent().next().is_some() || writing.is_some_and(|it| it.has_unsent(cx))
     }
 
-    /// The path of the file being read.
+    /// The path of the file being read. `None` on a pull request's overview.
     pub fn reading(&self) -> Option<&Path> {
-        let file = self.files.get(self.current_file())?;
+        let file = self.files.get(self.current_file()?)?;
         Some(&file.file.change.path)
     }
 
@@ -328,9 +333,10 @@ impl ReadingView {
         cx.notify();
     }
 
-    fn current_file(&self) -> usize {
+    /// `None` while the overview is being read.
+    fn current_file(&self) -> Option<usize> {
         let change = self.lines.changes.get(self.current);
-        change.map_or(0, |change| change.file)
+        (!self.reads_overview()).then(|| change.map_or(0, |change| change.file))
     }
 
     fn scroll_top(&self) -> Pixels {
@@ -388,6 +394,7 @@ impl Render for ReadingView {
         self.color_comments(cx);
         self.measure_cards(window, cx);
         self.measure_writing(window, cx);
+        self.measure_overview(window, cx);
         self.measure(window, cx);
         if self.scroll_ready() {
             self.go_to_wanted(window, cx);
@@ -398,7 +405,7 @@ impl Render for ReadingView {
         self.follow_writing(window, cx);
         self.keep_pick_in_view(window, cx);
         let title = self.title_row(cx);
-        let content = match self.instead_of_files(window, cx) {
+        let content = match self.instead_of_page(window, cx) {
             Some(instead) => instead,
             None => self.files_and_page(window, cx),
         };
@@ -455,7 +462,11 @@ impl ReadingView {
                 .child(list)
         });
         let files = div().flex().flex_1().min_h_0().children(list).child(page);
-        self.arriving(files, "files-arriving")
+        match self.overview {
+            // It was already there while they were read.
+            Some(_) => files.into_any_element(),
+            None => self.arriving(files, "files-arriving"),
+        }
     }
 }
 

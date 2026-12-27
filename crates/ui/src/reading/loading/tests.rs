@@ -162,7 +162,7 @@ fn a_file_is_gone_to_on_a_page_too_short_to_scroll(cx: &mut TestAppContext) {
     let path = view.read_with(cx, |view, _| view.files[2].file.change.path.clone());
     view.update(cx, |view, cx| view.go_to(path, cx));
     run_frames(cx, Duration::from_millis(400));
-    assert_eq!(view.read_with(cx, |view, _| view.current_file()), 2);
+    assert_eq!(view.read_with(cx, |view, _| view.current_file()), Some(2));
 }
 
 #[gpui::test]
@@ -202,17 +202,17 @@ fn files_that_cannot_be_read_yet_are_stepped_to(cx: &mut TestAppContext) {
         files[1].change.worktree = Some(FileStatus::Conflicted);
     };
     load(&view, block, cx);
-    assert_eq!(view.read_with(cx, |view, _| view.current_file()), 0);
+    assert_eq!(view.read_with(cx, |view, _| view.current_file()), Some(0));
     cx.simulate_keystrokes("space");
     run_frames(cx, Duration::from_millis(400));
-    assert_eq!(view.read_with(cx, |view, _| view.current_file()), 1);
+    assert_eq!(view.read_with(cx, |view, _| view.current_file()), Some(1));
 }
 
 /// Returns the file of the change being read, which of its changes that is, and the row at the top
 /// of the page with how far past it the page is.
 fn place(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> (usize, usize, usize, Pixels) {
     view.read_with(cx, |view, _| {
-        let file = view.current_file();
+        let file = view.current_file().unwrap();
         let nth = view.current - view.lines.changes_in(file).start;
         let row = view.geometry.row_at(view.scroll_top());
         let past = view.scroll_top() - view.geometry.top(row);

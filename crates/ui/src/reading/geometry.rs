@@ -13,7 +13,12 @@ impl Default for Geometry {
 
 impl Geometry {
     pub fn new(heights: impl IntoIterator<Item = Pixels>) -> Self {
-        let mut top = Pixels::ZERO;
+        Self::under(Pixels::ZERO, heights)
+    }
+
+    /// The rows start `above` down.
+    pub fn under(above: Pixels, heights: impl IntoIterator<Item = Pixels>) -> Self {
+        let mut top = above;
         let mut tops = vec![top];
         tops.extend(heights.into_iter().map(|height| {
             top += height;

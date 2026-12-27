@@ -8,6 +8,14 @@ use super::ReadingView;
 use crate::view_callback;
 
 impl ReadingView {
+    /// Only the number while the overview is read, which has the rest.
+    fn title(&self) -> String {
+        match &self.overview {
+            Some(overview) if overview.being_read => format!("#{}", overview.pull.number),
+            _ => self.subject.title(),
+        }
+    }
+
     pub(super) fn title_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let colors = &cx.theme().colors;
         let density = cx.density();
@@ -32,9 +40,7 @@ impl ReadingView {
             .child(
                 div()
                     .min_w_0()
-                    .child(FadeText::new(self.subject.title(), |colors| {
-                        colors.surface_app
-                    })),
+                    .child(FadeText::new(self.title(), |colors| colors.surface_app)),
             )
             .children(about)
     }

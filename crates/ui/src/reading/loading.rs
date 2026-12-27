@@ -2,7 +2,7 @@
 
 use components::PanelMessage;
 use gpui::{
-    AnyElement, Context, Entity, IntoElement, SharedString, Styled, Window, div, prelude::*,
+    AnyElement, Context, Div, Entity, IntoElement, SharedString, Styled, Window, div, prelude::*,
 };
 use model::{Desktop, FileChange, Load, Opened, Projects};
 use theme::{ActiveTheme, Typeset};
@@ -101,14 +101,32 @@ impl ReadingView {
         self.add_awaited_threads(cx);
     }
 
-    /// `None` once there are files to show.
-    pub(super) fn instead_of_files(
+    /// `None` once there are files to show, or an overview over where they'll be.
+    pub(super) fn instead_of_page(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.overview.is_some() {
+            return None;
+        }
+        let instead = self.instead_of_files(cx)?;
+        let instead = match self.loading {
+            Loading::Done { .. } => instead
+                // The comments you wrote before their files went.
+                .relative()
+                .child(noted_bounds(&self.bounds))
+                .children(self.comments_panel(window, cx))
+                .children(self.dropped_toasts(cx)),
+            _ => instead,
+        };
+        Some(instead.into_any_element())
+    }
+
+    /// `None` once there are files to show.
+    pub(super) fn instead_of_files(&self, cx: &mut Context<Self>) -> Option<Div> {
         let instead = div().flex().flex_1().min_h_0();
-        let instead = match &self.loading {
+        Some(match &self.loading {
             Loading::Waiting => instead,
             Loading::Slow => instead.child(spinner("reading-spinner")),
             Loading::Failed(why) => instead.child(
@@ -126,15 +144,9 @@ impl ReadingView {
                 .justify_center()
                 .typeset(cx.density().body)
                 .text_color(cx.theme().colors.text_muted)
-                .child("No files changed")
-                // The comments you wrote before their files went.
-                .relative()
-                .child(noted_bounds(&self.bounds))
-                .children(self.comments_panel(window, cx))
-                .children(self.dropped_toasts(cx)),
+                .child("No files changed"),
             Loading::Done { .. } => return None,
-        };
-        Some(instead.into_any_element())
+        })
     }
 
     /// Fades `files` in if they took long enough for a spinner.

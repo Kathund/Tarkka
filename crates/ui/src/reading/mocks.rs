@@ -6,7 +6,7 @@ use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
-    ReviewThread,
+    FullPullRequest, ReviewThread,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -160,11 +160,22 @@ fn everyday(then: Then, window: &mut Window, cx: &mut App) -> AnyView {
     open(subject, files(read), threads, then, window, cx)
 }
 
-/// The everyday one, read from `git`.
-fn from_git(git: FakeGit, then: Then, window: &mut Window, cx: &mut App) -> AnyView {
+/// The everyday one, `with` something about it changed, read from `git`.
+fn from_git(
+    git: FakeGit,
+    with: fn(&mut FullPullRequest),
+    then: Then,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let git = Arc::new(git);
-    let (full, repository) = reading::everyday_pull_request(&git, cx);
-    let projects = cx.new(|_| fixtures::trusting(git));
+    let (mut full, repository) = reading::everyday_pull_request(&git, cx);
+    with(&mut full);
+    let projects = cx.new(|_| {
+        let mut projects = fixtures::trusting(git);
+        projects.as_of = Some(fixtures::as_of());
+        projects
+    });
     let worktree = fixtures::TARKKA_ROOT.into();
     let build =
         |cx: &mut Context<_>| ReadingView::pull_request(full, &repository, worktree, projects, cx);
@@ -216,14 +227,44 @@ pub(crate) fn mocks() -> Vec<Mock> {
             everyday(|_, _, _| {}, window, cx)
         }),
         mock_window::mock("reading", "pull_request", |window, cx| {
-            from_git(FakeGit::default(), |_, _, _| {}, window, cx)
+            from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx)
         }),
-        mock_window::fixed("reading", "pull_request_failed", |window, cx| {
+        // Its files are slow enough to come for a spinner.
+        mock_window::fixed("reading", "pull_request_reading", |window, cx| {
+            let view = from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx);
+            let page = view.clone().downcast::<ReadingView>();
+            page.expect("it is one").update(cx, |view, cx| {
+                view.from_git = None;
+                view.show_spinner(cx);
+            });
+            view
+        }),
+        // Down to where the first file starts.
+        mock_window::fixed("reading", "pull_request_files", |window, cx| {
+            from_git(
+                FakeGit::default(),
+                |_| {},
+                |view, window, cx| step(view, 1, window, cx),
+                window,
+                cx,
+            )
+        }),
+        // Long names in the smallest window, and nothing written.
+        mock_window::fixed("reading", "pull_request_bare", |window, cx| {
+            let bare = |full: &mut FullPullRequest| {
+                full.description.clear();
+                full.pull.title =
+                    "Hold boats for late trains, and say on every pier how long they wait".into();
+                full.pull.head = "ragna/hold-boats-for-late-trains-and-say-so-on-every-pier".into();
+            };
+            from_git(FakeGit::default(), bare, |_, _, _| {}, window, cx)
+        })
+        .size(720., 480.),
+        mock_window::mock("reading", "pull_request_failed", |window, cx| {
             let git = FakeGit::default();
             git.refuse_writes(Some(RefusedWrite::PullRequest));
-            from_git(git, |_, _, _| {}, window, cx)
-        })
-        .size(960., 540.),
+            from_git(git, |_| {}, |_, _, _| {}, window, cx)
+        }),
         // Partway, with the highlight on the one that's deleted.
         mock_window::mock("reading", "partway", |window, cx| {
             everyday(|view, window, cx| step(view, 17, window, cx), window, cx)
@@ -270,9 +311,8 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::fixed("reading", "folds_open", |window, cx| {
             everyday(
                 |view, window, cx| {
-                    let file = view.current_file();
-                    view.reveal(file + 2, 0..400, cx);
-                    view.go_to_file(file + 2, window, cx);
+                    view.reveal(2, 0..400, cx);
+                    view.go_to_file(2, window, cx);
                 },
                 window,
                 cx,

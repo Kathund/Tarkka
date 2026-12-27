@@ -59,17 +59,25 @@ impl ReadingView {
                         .into_any_element()
                 });
                 let rows = rows.into_iter().chain(comment).collect();
-                // A header that just reached the top is the one over it.
-                let over = self.geometry.row_at(top + HAIRLINE);
-                let header = self.file_title(self.lines.rows[over].file, true, window, cx);
-                (
-                    rows,
-                    Some(div().absolute().top_0().left_0().right_0().child(header)),
-                )
+                // A header that just reached the top is the one over it. The overview has none.
+                let reached = top + HAIRLINE;
+                let header = (reached >= self.geometry.top(0)).then(|| {
+                    let over = self.geometry.row_at(reached);
+                    let header = self.file_title(self.lines.rows[over].file, true, window, cx);
+                    div().absolute().top_0().left_0().right_0().child(header)
+                });
+                (rows, header)
             }
             None => (Vec::new(), None),
         };
         let bounds = self.bounds.get().unwrap_or_default();
+        let overview = (self.overview.as_ref())
+            .filter(|_| self.scroll_top() < self.overview_height().unwrap_or_default())
+            .map(|overview| {
+                let overview = self.draw_overview(overview, bounds.size.width, window, cx);
+                div().absolute().top_0().left_0().right_0().child(overview)
+            });
+        let steps = (!self.files.is_empty()).then(|| self.step_bar(window, cx));
         let height = self.page_height(bounds);
         let theme = cx.theme();
         div()
@@ -96,12 +104,13 @@ impl ReadingView {
                             .typeset(cx.density().code)
                             .text_color(theme.colors.text)
                             .whitespace_nowrap()
+                            .children(overview)
                             .children(rows),
                     ),
             )
             .child(noted_bounds(&self.bounds))
             .children(header)
-            .child(self.step_bar(window, cx))
+            .children(steps)
             .children(self.comments_panel(window, cx))
             .children(self.dropped_toasts(cx))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::let_go))
@@ -188,6 +197,7 @@ impl ReadingView {
         let PageRow { file, kind, .. } = &self.lines.rows[row];
         let file = *file;
         let change = self.lines.changes.get(self.current);
+        let change = change.filter(|_| !self.reads_overview());
         let current = change.is_some_and(|change| change.rows.contains(&row));
         match kind {
             RowKind::Header => self.file_title(file, false, window, cx),

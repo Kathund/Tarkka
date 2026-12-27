@@ -147,7 +147,8 @@ impl ReadingView {
                 .pick
                 .and_then(|pick| followed.pick(pick, &self.files, cx));
         }
-        if current_changed && self.picked_by == PickedBy::Page && self.writing.is_none() {
+        let picks = self.picked_by == PickedBy::Page && self.writing.is_none();
+        if current_changed && picks && !self.reads_overview() {
             self.pick_change(self.current);
         }
     }
@@ -182,13 +183,10 @@ impl ReadingView {
         followed
     }
 
-    /// Returns how far past that row the page is too.
+    /// The row at the top, once the page is laid out.
     pub(super) fn top(&self) -> Option<(usize, Pixels)> {
-        let measured = self.measured.is_some() && self.geometry.rows() > 0;
-        self.held.or_else(|| {
-            let row = measured.then(|| self.geometry.row_at(self.scroll_top()))?;
-            Some((row, self.scroll_top() - self.geometry.top(row)))
-        })
+        let measured = self.measured.is_some();
+        self.held.or_else(|| self.row_at_top().filter(|_| measured))
     }
 
     fn spot(&self, row: usize) -> Option<Spot> {

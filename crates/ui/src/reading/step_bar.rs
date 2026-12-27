@@ -55,6 +55,7 @@ impl ReadingView {
         let (label, short): (SharedString, _) = match next {
             Next::More { lines: 1, .. } => ("1 more line".into(), "More"),
             Next::More { lines, .. } => (format!("{} more lines", grouped(lines)).into(), "More"),
+            Next::Change(_) if self.reads_overview() => ("First change".into(), "First"),
             Next::Change(_) => ("Next change".into(), "Next"),
             Next::Done if unsent => ("Your comments".into(), "Comments"),
             Next::Done => ("Last change".into(), "Last"),
@@ -64,6 +65,10 @@ impl ReadingView {
             short,
             count: match self.lines.changes.len() {
                 0 => ["No changes".into(), "0".into()],
+                1 if self.reads_overview() => ["1 change".into(), "1".into()],
+                changes if self.reads_overview() => {
+                    [format!("{} changes", grouped(changes)), grouped(changes)]
+                }
                 changes => count_of(self.current, changes),
             },
             back: self.current > 0 || self.scroll_top() > Pixels::ZERO,

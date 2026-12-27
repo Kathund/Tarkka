@@ -7,7 +7,7 @@ use model::{
     Comparison, ForgeRepository, FullPullRequest, Projects, PullRequestCommits, ReviewThread,
 };
 
-use super::{ReadingEvent, ReadingView, Subject, loading::Loading};
+use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
 
 pub(super) struct FromGit {
     /// A worktree of the repository it's open in.
@@ -33,6 +33,7 @@ impl ReadingView {
             source: None,
         };
         let mut view = Self::still_reading(subject, projects, cx);
+        view.overview = Some(Overview::new(&full, cx));
         view.from_git = Some(FromGit {
             worktree,
             commits: PullRequestCommits::new(repository, &full.pull),

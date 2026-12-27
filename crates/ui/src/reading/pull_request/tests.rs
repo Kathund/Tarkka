@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use gpui::{AppContext as _, TestAppContext, VisualTestContext, size};
+use gpui::{
+    AppContext as _, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
+    size,
+};
 use model::{
     Source,
     fixtures::{FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
@@ -81,4 +84,81 @@ fn a_pull_request_that_couldn_t_be_downloaded_reads_when_tried_again(cx: &mut Te
         assert_eq!(view.files.len(), 18);
         assert!(placed(view) > 0);
     });
+}
+
+fn scroll(view: &Entity<ReadingView>, by: f32, cx: &mut VisualTestContext) {
+    let page = view.read_with(cx, |view, _| view.bounds.get().unwrap());
+    cx.simulate_event(ScrollEvent {
+        position: page.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-by))),
+        ..Default::default()
+    });
+    settle(cx);
+}
+
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    cx.simulate_keystrokes(keys);
+    settle(cx);
+}
+
+/// The file being read, or `None` on the overview.
+fn reading(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> Option<usize> {
+    view.read_with(cx, |view, _| view.current_file())
+}
+
+fn scrolled(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> Pixels {
+    view.read_with(cx, |view, _| view.scroll_top())
+}
+
+#[gpui::test]
+fn a_step_from_the_overview_goes_to_the_first_change_and_back_goes_to_the_top(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
+    assert_eq!(reading(&view, cx), None);
+    press(cx, "space");
+    assert_eq!(reading(&view, cx), Some(0));
+    assert_eq!(view.read_with(cx, |view, _| view.current), 0);
+    assert!(scrolled(&view, cx) > Pixels::ZERO);
+    press(cx, "shift-space");
+    assert_eq!(reading(&view, cx), None);
+    assert_eq!(scrolled(&view, cx), Pixels::ZERO);
+}
+
+#[gpui::test]
+fn scrolling_goes_on_from_the_overview_to_the_files_and_back(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    let overview = view.read_with(cx, |view, _| view.overview_height().unwrap());
+    scroll(&view, f32::from(overview) / 2., cx);
+    assert_eq!(reading(&view, cx), None);
+    scroll(&view, f32::from(overview) / 2., cx);
+    assert_eq!(reading(&view, cx), Some(0));
+    scroll(&view, -f32::from(overview), cx);
+    assert_eq!(reading(&view, cx), None);
+}
+
+#[gpui::test]
+fn closing_the_comments_goes_back_to_where_the_overview_was(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
+    scroll(&view, 40., cx);
+    let there = scrolled(&view, cx);
+    let comments = cx.debug_bounds("button:Comments 8").unwrap();
+    click(cx, comments.center());
+    press(cx, "space");
+    assert!(reading(&view, cx).is_some());
+    press(cx, "escape");
+    assert_eq!(reading(&view, cx), None);
+    assert_eq!(scrolled(&view, cx), there);
+}
+
+#[gpui::test]
+fn the_overview_stays_put_when_its_text_wraps_differently(cx: &mut TestAppContext) {
+    let (view, cx) = page(Arc::new(FakeGit::default()), cx);
+    let height = view.read_with(cx, |view, _| view.overview_height());
+    cx.simulate_resize(size(px(640.), px(900.)));
+    settle(cx);
+    assert!(view.read_with(cx, |view, _| view.overview_height()) > height);
+    assert_eq!(scrolled(&view, cx), Pixels::ZERO);
 }

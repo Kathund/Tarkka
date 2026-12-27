@@ -19,17 +19,16 @@ impl ReadingView {
 
     /// Asks for the file to be unstaged once all of it is staged.
     pub(super) fn stage_file(&mut self, _: &StageFile, _: &mut Window, cx: &mut Context<Self>) {
-        let file = self.current_file();
-        if file < self.files.len() && self.can_stage(file) {
-            self.ask_to_stage(file, cx);
-        } else {
-            cx.propagate();
+        let file = self.current_file().filter(|&file| file < self.files.len());
+        match file.filter(|&file| self.can_stage(file)) {
+            Some(file) => self.ask_to_stage(file, cx),
+            None => cx.propagate(),
         }
     }
 
     /// A title has its buttons while its file is being read or the pointer is on it.
     fn is_near(&self, file: usize) -> bool {
-        file == self.current_file() || self.hovered_title == Some(file)
+        self.current_file() == Some(file) || self.hovered_title == Some(file)
     }
 
     fn offers_stage(&self, file: usize) -> bool {

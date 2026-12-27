@@ -111,11 +111,9 @@ impl ReadingView {
         }
         // The row at the top stays there when lines wrap differently, unless rows were added.
         let rows = self.geometry.rows();
-        let same_rows = rows > 0 && rows == self.lines.rows.len();
-        let at_top = self.held.take().or_else(|| {
-            let row = same_rows.then(|| self.geometry.row_at(self.scroll_top()))?;
-            Some((row, self.scroll_top() - self.geometry.top(row)))
-        });
+        let same_rows = rows == self.lines.rows.len();
+        let at_top = self.held.take();
+        let at_top = at_top.or_else(|| self.row_at_top().filter(|_| same_rows));
         let style = code_style(window, cx);
         let text_system = window.text_system();
         let size = density.code.size.to_pixels(rem);
@@ -156,7 +154,7 @@ impl ReadingView {
                 line * rows as f32
             }
         });
-        self.geometry = Geometry::new(heights);
+        self.geometry = Geometry::under(self.overview_height().unwrap_or_default(), heights);
         self.measured = Some(measured);
         if let Some((row, past)) = at_top {
             let scroll = self.geometry.top(row) + past;
@@ -166,6 +164,13 @@ impl ReadingView {
                 handle.set_offset(gpui::point(Pixels::ZERO, -scroll));
             }
         }
+    }
+
+    /// How far past that row the page is too. `None` over the first, where the overview is.
+    pub(super) fn row_at_top(&self) -> Option<(usize, Pixels)> {
+        let row = (self.geometry.rows() > 0).then(|| self.geometry.row_at(self.scroll_top()))?;
+        let past = self.scroll_top() - self.geometry.top(row);
+        (past >= Pixels::ZERO).then_some((row, past))
     }
 
     pub(super) fn is_narrow(&self, window: &Window) -> bool {

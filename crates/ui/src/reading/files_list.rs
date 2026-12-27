@@ -4,13 +4,17 @@ mod find;
 
 use std::{cell::Cell, ops::Range, path::PathBuf, rc::Rc, time::Duration};
 
-use components::{DiffStat, Icon, IconName, ListRow, ListRowHighlight, RowPlace, SmoothScroll};
+use components::{
+    DiffStat, Icon, IconName, ListRow, ListRowHighlight, RowPlace, SmoothScroll, Spinner,
+};
 use gpui::{AnyElement, App, Bounds, Context, Div, ElementId, Pixels, Window, div, prelude::*};
 use model::FileStatus;
 use settings::Scope;
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
-use super::{FINDING, FindFile, NextMatch, PreviousMatch, ReadingView, noted_bounds};
+use super::{
+    FINDING, FindFile, NextMatch, PreviousMatch, ReadingView, loading::Loading, noted_bounds,
+};
 use crate::{
     changed_files::{Entry, FileLayout, Folder, Toggled, count, folder_row, outline},
     file_icon::file_icon,
@@ -94,14 +98,16 @@ impl FilesList {
         self.list_again();
     }
 
-    /// `from` is the file that was being read, and `to` the one that now is.
-    pub fn slide(&mut self, from: usize, to: usize, cx: &mut Context<ReadingView>) {
+    /// `from` is the file that was being read, and `to` the one that now is. Either is `None` for
+    /// the overview, whose row isn't in the list, so nothing slides to it or from it.
+    pub fn slide(&mut self, from: Option<usize>, to: Option<usize>, cx: &mut Context<ReadingView>) {
         if from == to {
             return;
         }
-        outline::moved(&self.entries, Some(from), Some(to), &mut self.toggled);
+        outline::moved(&self.entries, from, to, &mut self.toggled);
         self.follow = true;
-        if let Some(place) = self.at {
+        self.sliding.stop();
+        if let Some(place) = self.at.filter(|_| to.is_some()) {
             let scrolled = Some(self.scrolled());
             let start = Start { place, scrolled };
             (self.sliding).start(start, SLIDE, |view| &mut view.list.sliding, cx);
@@ -146,12 +152,24 @@ impl ReadingView {
             };
             (summary, self.match_list(&matches, window, cx))
         } else {
-            let summary = match self.files.len() {
+            let count = match (&self.loading, &self.overview) {
+                (Loading::Done { .. }, _) | (_, None) => self.files.len(),
+                (_, Some(overview)) => overview.pull.files,
+            };
+            let summary = match count {
                 1 => "1 file".to_string(),
                 count => format!("{count} files"),
             };
-            (summary, self.tree_list(window, cx))
+            let list = match (&self.loading, self.instead_of_files(cx)) {
+                // The spinner beside the count says so.
+                (Loading::Slow, _) => div().into_any_element(),
+                (_, Some(instead)) => instead.into_any_element(),
+                (_, None) => self.tree_list(window, cx),
+            };
+            (summary, list)
         };
+        let slow = self.loading == Loading::Slow && !finding;
+        let overview = (self.overview.is_some()).then(|| self.overview_row(finding, cx));
         let colors = &cx.theme().colors;
         let density = cx.density();
         let field = div()
@@ -169,6 +187,7 @@ impl ReadingView {
             .flex_col()
             .size_full()
             .child(field)
+            .children(overview)
             .child(
                 div()
                     .flex()
@@ -181,12 +200,44 @@ impl ReadingView {
                     .pr_2p5()
                     .typeset(density.small)
                     .text_color(colors.text_muted)
-                    .child(summary)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .children(slow.then(|| Spinner::new("files").size(IconSize::Small)))
+                            .child(summary),
+                    )
                     // What a search finds is always flat.
-                    .children((!finding).then(|| FileLayout::switch(Scope::Everywhere, cx))),
+                    .children(
+                        (!finding && !self.files.is_empty())
+                            .then(|| FileLayout::switch(Scope::Everywhere, cx)),
+                    ),
             )
             .child(list)
             .into_any_element()
+    }
+
+    /// Goes to the top of the page. What a search found is what's selected while there is one.
+    fn overview_row(&self, finding: bool, cx: &mut Context<Self>) -> Div {
+        let selected = self.reads_overview() && !finding;
+        let icon = Icon::new(IconName::BookOpen).color(match selected {
+            true => cx.theme().colors.text_strong,
+            false => cx.theme().colors.text_muted,
+        });
+        let row = ListRow::new("overview", "Overview")
+            .leading(icon)
+            .selected(selected)
+            .on_click(view_callback_with(
+                cx,
+                |this: &mut Self, _: usize, window, cx| {
+                    if this.is_finding(cx) {
+                        this.stop_finding(cx);
+                    }
+                    this.go_to_overview(window, cx);
+                },
+            ));
+        div().flex_none().px_2().pt_2().child(row)
     }
 
     /// Brings row `current` into view first, if it's to be followed.
@@ -280,8 +331,8 @@ impl ReadingView {
         self.list
             .show_as(FileLayout::shown_in(Scope::Everywhere, cx));
         let reading = self.current_file();
-        let rows = outline::shown(&self.list.entries, Some(reading), &self.list.toggled);
-        let at = rows.iter().position(|row| row.stands_for(reading));
+        let rows = outline::shown(&self.list.entries, reading, &self.list.toggled);
+        let at = reading.and_then(|reading| rows.iter().position(|row| row.stands_for(reading)));
         let place = at.map(|at| RowPlace {
             row: at as f32,
             depth: rows[at].depth(),
@@ -329,7 +380,7 @@ impl ReadingView {
     }
 
     /// The row of file `reading`, or of the closed folder it's in, is the selected one.
-    fn list_row(&self, row: &Entry, reading: usize, cx: &mut Context<Self>) -> ListRow {
+    fn list_row(&self, row: &Entry, reading: Option<usize>, cx: &mut Context<Self>) -> ListRow {
         match row {
             Entry::File {
                 index,
@@ -355,7 +406,7 @@ impl ReadingView {
                     ))
             }
         }
-        .selected(row.stands_for(reading))
+        .selected(reading.is_some_and(|reading| row.stands_for(reading)))
     }
 
     fn file_row(&self, index: usize, cx: &mut Context<Self>) -> ListRow {

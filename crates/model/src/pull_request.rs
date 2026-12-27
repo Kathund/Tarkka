@@ -237,9 +237,6 @@ pub struct PullRequests {
     pub open: Vec<PullRequest>,
     /// The numbers of the ones with commits pushed since they last read them.
     pub unread: HashSet<usize>,
-    /// The files their branch changes.
-    branch_files: HashSet<PathBuf>,
-    nearby: Vec<(usize, PathBuf)>,
 }
 
 impl PullRequests {
@@ -251,34 +248,29 @@ impl PullRequests {
         self.open.retain(|pull| !added.contains(&pull.number));
         self.open.extend(part.pulls);
         self.open.sort_by_key(|pull| Reverse(pull.updated));
-        self.find_nearby();
     }
 
     /// Drops the ones not numbered in `numbers`, such as those closed since.
     pub(crate) fn keep(&mut self, numbers: &HashSet<usize>) {
         self.open.retain(|pull| numbers.contains(&pull.number));
-        self.find_nearby();
     }
 
-    pub fn set_branch_files(&mut self, files: HashSet<PathBuf>) {
-        self.branch_files = files;
-        self.find_nearby();
-    }
-
-    fn find_nearby(&mut self) {
+    /// Other people's that change one of `files` too, such as those their branch changes, with the
+    /// first such file. The one with the most in common comes first.
+    pub fn nearby(&self, files: &HashSet<PathBuf>) -> Vec<(&PullRequest, &Path)> {
         let others = self.open.iter().filter(|pull| pull.author != self.me);
         let mut nearby: Vec<_> = others
             .filter_map(|pull| {
                 let paths = pull.paths.paths().iter();
-                let mut shared = paths.filter(|path| self.branch_files.contains(*path));
+                let mut shared = paths.filter(|path| files.contains(*path));
                 let first = shared.next()?;
-                Some((shared.count(), pull.number, first.clone()))
+                Some((shared.count(), pull, first.as_path()))
             })
             .collect();
         nearby.sort_by_key(|&(more, ..)| Reverse(more));
-        self.nearby = (nearby.into_iter())
-            .map(|(_, number, path)| (number, path))
-            .collect();
+        (nearby.into_iter())
+            .map(|(_, pull, path)| (pull, path))
+            .collect()
     }
 
     pub fn get(&self, number: usize) -> Option<&PullRequest> {
@@ -288,12 +280,6 @@ impl PullRequests {
     /// The ones waiting for their review.
     pub fn wanted(&self) -> impl Iterator<Item = &PullRequest> {
         self.open.iter().filter(|pull| pull.wants_you)
-    }
-
-    /// Other people's that change a file their branch changes too, with the first such file. The
-    /// one with the most in common comes first.
-    pub fn nearby(&self) -> impl Iterator<Item = (&PullRequest, &Path)> {
-        (self.nearby.iter()).filter_map(|(number, path)| Some((self.get(*number)?, path.as_path())))
     }
 
     /// The stack `number` is in, from the one that merges first.

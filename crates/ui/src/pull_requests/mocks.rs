@@ -6,8 +6,8 @@ use components::IconName;
 use gpui::{AnyView, App, AppContext, Context, Entity, Window};
 use mock::Mock;
 use model::{
-    PullRequests,
-    fixtures::{TARKKA, as_of, pull_requests},
+    ForgeProblem, PullRequestList, PullRequests, Unread,
+    fixtures::{TARKKA, as_of, just_read, pull_requests},
 };
 
 use theme::{DensityPreset, Theme};
@@ -110,9 +110,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         mock_window::mock("pull_requests", "searching", |window, cx| {
             busy(
-                |page, _, cx| {
-                    (page.search).update(cx, |search, cx| search.set_text("ramp", cx));
-                },
+                |page, _, cx| page.narrow(|filter| filter.text = "ramp".into(), cx),
                 window,
                 cx,
             )
@@ -136,30 +134,21 @@ pub(crate) fn mocks() -> Vec<Mock> {
             busy(|page, _, _| hover(page, Spot::Title, 904), window, cx)
         }),
         mock_window::mock("pull_requests", "first_read", |window, cx| {
-            shown(with_filters(None), |_, _, _| {}, window, cx)
+            with_filters(PullRequestList::asked(), |_, _, _| {}, window, cx)
         }),
         mock_window::mock("pull_requests", "cant_reach_github", |window, cx| {
-            busy(
-                |page, _, cx| {
-                    let read = as_of() - Duration::from_secs(2 * 60 * 60);
-                    (page.finder).update(cx, |finder, _| finder.lose_connection(read));
-                },
-                window,
-                cx,
-            )
+            let read = as_of() - Duration::from_secs(2 * 60 * 60);
+            let list = PullRequestList::read_whole(pull_requests::busy(), read);
+            let lost = list.stopped(Unread::Problem(ForgeProblem::Offline));
+            with_filters(lost, |_, _, _| {}, window, cx)
         }),
         mock_window::mock("pull_requests", "small_repository", |window, cx| {
-            shown(
-                Finder::new(Some(pull_requests::small())),
-                |_, _, _| {},
-                window,
-                cx,
-            )
+            unfiltered(pull_requests::small(), window, cx)
         }),
         mock_window::mock("pull_requests", "none_open", |window, cx| {
             let mut none = pull_requests::small();
             none.open.clear();
-            shown(Finder::new(Some(none)), |_, _, _| {}, window, cx)
+            unfiltered(none, window, cx)
         }),
         mock_window::fixed("pull_requests", "light", |window, cx| {
             cx.set_global(Theme::tarkka_light());
@@ -194,14 +183,25 @@ fn hover(page: &mut Page, spot: fn(RowId) -> Spot, number: usize) {
     page.show_hovered(spot(RowId { group: 0, number }));
 }
 
-/// The person has made two filters.
+fn unfiltered(pulls: PullRequests, window: &mut Window, cx: &mut App) -> AnyView {
+    let list = just_read(pulls, cx);
+    let finder = cx.new(|cx| Finder::new(list, cx));
+    shown(finder, |_, _, _| {}, window, cx)
+}
+
 fn busy(setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
-    let finder = with_filters(Some(pull_requests::busy()));
+    let list = PullRequestList::read_whole(pull_requests::busy(), as_of());
+    with_filters(list, setup, window, cx)
+}
+
+/// The person has made two filters.
+fn with_filters(list: PullRequestList, setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
+    let list = cx.new(|_| list);
+    let finder = cx.new(|cx| filtered(Finder::new(list, cx)));
     shown(finder, setup, window, cx)
 }
 
-fn with_filters(pulls: Option<PullRequests>) -> Finder {
-    let mut finder = Finder::new(pulls);
+fn filtered(mut finder: Finder) -> Finder {
     finder.keep(
         "Berths",
         Look::new(IconName::Folder, GREEN),
@@ -217,8 +217,7 @@ fn with_filters(pulls: Option<PullRequests>) -> Finder {
     finder
 }
 
-fn shown(finder: Finder, setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
-    let finder = cx.new(|_| finder);
+fn shown(finder: Entity<Finder>, setup: Setup, window: &mut Window, cx: &mut App) -> AnyView {
     let tarkka = mock_window::tarkka(Some(TARKKA), window, cx);
     let view = tarkka
         .read(cx)

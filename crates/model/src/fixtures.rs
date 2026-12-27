@@ -25,6 +25,8 @@ pub use fake_recent::FakeRecent;
 pub use incoming::{Incoming, WORK_SETUP, icon, in_folders, work_setup};
 pub use on_branch::{BranchCommit, work_setup_commits};
 
+pub use crate::pull_request_list::samples::just_read;
+
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -553,8 +555,13 @@ fn repositories() -> Vec<(Repository, SystemTime)> {
         (repository, ago(opened))
     };
 
+    let on_github = |(mut repository, opened): (Repository, _)| {
+        repository.identity.remotes = vec!["github.com/tarkka/tarkka".into()];
+        (repository, opened)
+    };
+
     vec![
-        repository(
+        on_github(repository(
             "~/Projects/tarkka",
             vec![
                 worktree("~/Projects/tarkka", "feat/command-palette", 3 * HOUR),
@@ -592,7 +599,7 @@ fn repositories() -> Vec<(Repository, SystemTime)> {
                 ],
             ),
             2 * MINUTE,
-        ),
+        )),
         repository(
             HARBOR_ROOT,
             vec![

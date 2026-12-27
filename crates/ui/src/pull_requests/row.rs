@@ -224,7 +224,7 @@ impl Page {
     /// Marks a pull request with commits the person hasn't read.
     fn unread(&self, id: RowId, cx: &Context<Self>) -> Option<Stateful<Div>> {
         let finder = self.finder.read(cx);
-        let unread = finder.pulls()?.unread.contains(&id.number);
+        let unread = finder.pulls(cx)?.unread.contains(&id.number);
         let dot = div()
             .id("unread")
             .absolute()

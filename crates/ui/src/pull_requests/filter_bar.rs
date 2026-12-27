@@ -43,11 +43,11 @@ impl Page {
             .max_w_full()
             .mr_2();
         let filter = finder.filter().cloned().unwrap_or_default();
-        let open = finder.open();
+        let open = finder.open(cx);
         // A repository without labels has nothing to filter by under Label. Until the list is
         // read nobody knows, so they all show. One that's set shows too, to clear it.
         let useful = |by| match by {
-            _ if finder.pulls().is_none() || filter.value(by).is_some() => true,
+            _ if finder.pulls(cx).is_none() || filter.value(by).is_some() => true,
             By::Label => open.iter().any(|pull| !pull.labels.is_empty()),
             By::Folder => open.iter().any(|pull| !pull.folders().is_empty()),
             By::Base => Value::choices(by, open).len() > 1,
@@ -103,7 +103,7 @@ impl Page {
         window: &Window,
         cx: &Context<Self>,
     ) -> FilterMenu {
-        let open = self.finder.read(cx).open();
+        let open = self.finder.read(cx).open(cx);
         let chosen = filter.value(by).cloned();
         let long = has_long_list(by, open);
         let values = self.listed_choices(by, filter, open, cx);
@@ -162,7 +162,7 @@ impl Page {
         };
         let finder = self.finder.read(cx);
         let typed = !self.find.read(cx).text().is_empty();
-        let found = self.listed_choices(by, finder.filter()?, finder.open(), cx);
+        let found = self.listed_choices(by, finder.filter()?, finder.open(cx), cx);
         found.into_iter().next().filter(|_| typed)
     }
 
@@ -182,7 +182,7 @@ impl Page {
     pub(super) fn open_filter(&mut self, by: By, window: &mut Window, cx: &mut Context<Self>) {
         self.find.update(cx, |find, cx| find.set_text("", cx));
         self.open_popover(Menu::Filter(by), window, cx);
-        if has_long_list(by, self.finder.read(cx).open()) {
+        if has_long_list(by, self.finder.read(cx).open(cx)) {
             window.focus(&self.find.focus_handle(cx), cx);
         }
     }

@@ -149,6 +149,36 @@ fn coming_back_waits_out_a_rate_limit(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn coming_back_leaves_why_it_failed_until_the_forge_answers(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    forge.fail(Some(ForgeProblem::Offline));
+    read(&list, as_of(), cx);
+    forge.fail(None);
+    list.update(cx, |list, cx| {
+        list.read_if_old(as_of(), cx);
+        assert!(list.unread().is_some() && !list.is_reading());
+    });
+    cx.run_until_parked();
+    list.read_with(cx, |list, _| {
+        assert!(list.unread().is_none() && list.is_whole());
+    });
+}
+
+#[gpui::test]
+fn trying_again_takes_why_it_failed_away_even_while_it_is_read(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let list = list_of(REMOTE, &forge, cx);
+    forge.fail(Some(ForgeProblem::Offline));
+    read(&list, as_of(), cx);
+    list.update(cx, |list, cx| {
+        list.read_if_old(as_of(), cx);
+        list.read(as_of(), cx);
+        assert!(list.unread().is_none() && list.is_reading());
+    });
+}
+
+#[gpui::test]
 fn a_host_is_named_once_and_a_folder_not_at_all(cx: &mut TestAppContext) {
     let remotes = [
         "https://gitlab.com/ferry/ferry.git",

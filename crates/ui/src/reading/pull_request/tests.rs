@@ -106,7 +106,7 @@ fn a_pull_request_that_couldn_t_be_downloaded_reads_when_tried_again(cx: &mut Te
         assert!(matches!(view.loading, Loading::Failed(_)));
     });
     git.refuse_writes(None);
-    let again = cx.debug_bounds("button:Try again").unwrap();
+    let again = cx.debug_bounds("icon-button:Try again").unwrap();
     click(cx, again.center());
     settle(cx);
     view.read_with(cx, |view, _| {
@@ -152,7 +152,7 @@ fn a_forge_that_couldn_t_be_reached_is_asked_again(cx: &mut TestAppContext) {
     let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, answer, cx);
     settle(cx);
     assert!(view.read_with(cx, |view, _| view.files.is_empty()));
-    let again = cx.debug_bounds("button:Try again").unwrap();
+    let again = cx.debug_bounds("icon-button:Try again").unwrap();
     click(cx, again.center());
     settle(cx);
     view.read_with(cx, |view, _| {

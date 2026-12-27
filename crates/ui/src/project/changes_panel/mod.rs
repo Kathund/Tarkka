@@ -22,7 +22,7 @@ mod unsaved;
 
 use std::{collections::HashMap, path::PathBuf};
 
-use components::{PanelMessage, after_layout};
+use components::{PanelMessage, Problem, after_layout};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Window,
     div, prelude::*,
@@ -212,16 +212,14 @@ impl ChangesPanel {
     fn changes_message(&self, cx: &mut Context<Self>) -> Option<PanelMessage> {
         match self.worktree.state.read(cx).changes_load() {
             Some(Load::Ready(_)) => None,
-            Some(Load::Failed(why)) => Some(
-                PanelMessage::failed(
-                    "changes-message",
-                    "Couldn't read changes",
-                    Desktop::global(cx).shown_in(why),
-                )
-                .on_retry(view_callback(cx, |this: &mut Self, _, cx| {
-                    this.read_changes(cx)
-                })),
-            ),
+            Some(Load::Failed(why)) => {
+                let problem = Problem::new("changes-problem", "Couldn't read changes")
+                    .error(Desktop::global(cx).shown_in(why))
+                    .on_retry(view_callback(cx, |this: &mut Self, _, cx| {
+                        this.read_changes(cx)
+                    }));
+                Some(PanelMessage::problem("changes-message", problem))
+            }
             Some(Load::Loading) | None => {
                 Some(PanelMessage::loading("changes-message", "Reading changes"))
             }

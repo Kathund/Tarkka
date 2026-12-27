@@ -1,7 +1,7 @@
 //! What the page says while there's no list to show: that it's being read, or why it can't be and
 //! what to do about it.
 
-use components::{PanelMessage, ProblemCard};
+use components::{IconName, LoadingLine, Problem};
 use gpui::{Context, Div, SharedString, Window, div, prelude::*};
 use model::{PullRequestList, Unread};
 
@@ -17,21 +17,19 @@ const ID: &str = "pull-requests-unread";
 impl Page {
     pub(super) fn nothing_read(&self, window: &Window, cx: &Context<Self>) -> Div {
         let list = self.finder.read(cx).list().read(cx);
-        let room = div().flex_1().min_h_0();
-        match list.unread() {
-            None => room.child(PanelMessage::loading(
-                "reading-pull-requests",
-                "Reading pull requests",
-            )),
+        let narrow = is_narrow(window);
+        let says = match list.unread() {
+            None => LoadingLine::new("reading-pull-requests", "Reading pull requests")
+                .into_any_element(),
             Some(unread) => {
-                let narrow = is_narrow(window);
-                let card = self.explained(unread, list, narrow, cx).narrow(narrow);
-                let card = centered().pt_2().pb_5().child(card);
-                let card = card.when(narrow, |card| card.px_2());
-                let scrolls = div().id(ID).size_full().overflow_y_scroll();
-                room.child(scrolls.child(card))
+                let problem = self.explained(unread, list, narrow, cx);
+                problem.narrow(narrow).into_any_element()
             }
-        }
+        };
+        let says = centered().pt_3().pb_5().child(says);
+        let says = says.when(narrow, |says| says.px_2());
+        let scrolls = div().id(ID).size_full().overflow_y_scroll();
+        div().flex_1().min_h_0().child(scrolls.child(says))
     }
 
     fn explained(
@@ -40,26 +38,28 @@ impl Page {
         list: &PullRequestList,
         narrow: bool,
         cx: &Context<Self>,
-    ) -> ProblemCard {
-        let (card, again) = match unread {
+    ) -> Problem {
+        let (problem, again) = match unread {
             Unread::Failed(why) => {
-                let card = ProblemCard::new(ID, title(unread, list)).error(why.clone());
-                (card, true)
+                let problem = Problem::new(ID, title(unread, list)).error(why.clone());
+                (problem, true)
             }
             Unread::NotOnForge => {
-                let card = ProblemCard::new(ID, title(unread, list)).detail(where_it_is(list));
-                (card, false)
+                let problem = Problem::new(ID, title(unread, list))
+                    .detail(where_it_is(list))
+                    .mark(IconName::GitPullRequest, |colors| colors.text_muted);
+                (problem, false)
             }
             Unread::Problem(problem) => {
                 let sign_in = self.sign_in.read(cx);
                 let (repository, now) = (list.repository(), self.now(cx));
-                let card = sign_in.card("the list", problem, repository, now, narrow, cx);
-                (card, can_try_again(problem))
+                let explained = sign_in.explain("the list", problem, repository, now, narrow, cx);
+                (explained, can_try_again(problem))
             }
         };
         match again {
-            true => card.on_retry(view_callback(cx, |page: &mut Self, _, cx| page.read(cx))),
-            false => card,
+            true => problem.on_retry(view_callback(cx, |page: &mut Self, _, cx| page.read(cx))),
+            false => problem,
         }
     }
 }
@@ -74,11 +74,18 @@ pub(super) fn title(unread: &Unread, list: &PullRequestList) -> SharedString {
 }
 
 fn where_it_is(list: &PullRequestList) -> String {
-    let at = match &list.hosts()[..] {
-        [] if list.is_local() => "It has no remotes".into(),
-        [] => "Its remote is a folder".into(),
-        [host] => format!("Its remote is on {host}"),
-        [hosts @ .., last] => format!("Its remotes are on {} and {last}", hosts.join(", ")),
-    };
-    format!("{at}. Tarkka reads pull requests from github.com.")
+    match &list.hosts()[..] {
+        [] => {
+            let at = match list.is_local() {
+                true => "It has no remotes",
+                false => "Its remote is a folder",
+            };
+            format!("{at}. Tarkka reads pull requests from github.com.")
+        }
+        [host] => format!("Its remote is on {host}, which Tarkka doesn't support yet."),
+        [hosts @ .., last] => format!(
+            "Its remotes are on {} and {last}, which Tarkka doesn't support yet.",
+            hosts.join(", ")
+        ),
+    }
 }

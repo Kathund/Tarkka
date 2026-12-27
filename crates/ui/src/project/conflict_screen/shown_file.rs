@@ -5,7 +5,7 @@ use std::{path::Path, time::Duration};
 
 use components::{
     Animate as _, Breadcrumb, Button, ButtonStyle, ConfirmButton, ConfirmState, IconName,
-    PanelMessage,
+    PanelMessage, Problem,
 };
 use gpui::{Animation, AnyElement, Context, SharedString, Window, div, ease_out_quint, prelude::*};
 use model::Desktop;
@@ -163,18 +163,15 @@ impl ConflictScreen {
             Contents::Unread | Contents::Reading => div().into_any_element(),
             Contents::Failed(why) => {
                 let title = format!("Couldn't open {}", file.label(&self.round.files));
-                PanelMessage::failed(
-                    "conflict-file-message",
-                    title,
-                    Desktop::global(cx).shown_in(why),
-                )
-                .on_retry(view_callback(cx, |this: &mut Self, window, cx| {
-                    let shown = this.round.shown;
-                    this.round.files[shown].contents = Contents::Unread;
-                    this.show_file(shown, cx);
-                    this.read_files(window, cx);
-                }))
-                .into_any_element()
+                let problem = Problem::new("conflict-file-problem", title)
+                    .error(Desktop::global(cx).shown_in(why))
+                    .on_retry(view_callback(cx, |this: &mut Self, window, cx| {
+                        let shown = this.round.shown;
+                        this.round.files[shown].contents = Contents::Unread;
+                        this.show_file(shown, cx);
+                        this.read_files(window, cx);
+                    }));
+                PanelMessage::problem("conflict-file-message", problem).into_any_element()
             }
             Contents::Binary(binary) => self.binary_panes(file, binary, window, cx),
             Contents::Text(text) if text.is_missing(cx) => {

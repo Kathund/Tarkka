@@ -2,11 +2,12 @@ use gpui::{div, prelude::*};
 use theme::dp;
 
 use super::PanelMessage;
+use crate::Problem;
 
 fn panel(message: PanelMessage) -> gpui::AnyElement {
     div()
         .w(dp(280.))
-        .h(dp(260.))
+        .h(dp(180.))
         .child(message)
         .into_any_element()
 }
@@ -14,6 +15,8 @@ fn panel(message: PanelMessage) -> gpui::AnyElement {
 pub(crate) fn mocks() -> Vec<mock::Mock> {
     vec![
         mock::Mock::component("panel_message", "gallery", || {
+            let long = "`git status --porcelain=v2 -z` failed in ~/work/monorepo: fatal: unable to \
+                        read tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904";
             crate::Gallery::new("PanelMessage")
                 .section(
                     "States",
@@ -23,28 +26,18 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             panel(PanelMessage::loading("loading", "Reading changes")),
                         ),
                         (
-                            "Failed",
-                            panel(PanelMessage::failed(
+                            "A problem",
+                            panel(PanelMessage::problem(
                                 "failed",
-                                "Couldn't read changes",
-                                "`git status --porcelain=v2 -z` failed in ~/work/monorepo: \
-                                 fatal: unable to read tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-                            )
-                            .on_retry(|_, _| {})),
-                        ),
-                        (
-                            "Failed, short",
-                            panel(PanelMessage::failed(
-                                "short",
-                                "Couldn't open projects.rs",
-                                "fatal: bad object 6284693",
-                            )
-                            .on_retry(|_, _| {})),
+                                Problem::new("problem", "Couldn't read changes")
+                                    .error(long)
+                                    .on_retry(|_, _| {}),
+                            )),
                         ),
                     ],
                 )
                 .into_any_element()
         })
-        .size(960., 380.),
+        .size(660., 300.),
     ]
 }

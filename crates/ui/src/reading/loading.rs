@@ -1,11 +1,11 @@
 //! The page before its files are read, and in place of them when none could be.
 
-use components::{PanelMessage, Spinner};
+use components::{LoadingLine, PanelMessage, Problem};
 use gpui::{
     AnyElement, Context, Div, Entity, IntoElement, SharedString, Styled, Window, div, prelude::*,
 };
 use model::{Desktop, FileChange, Load, Opened, Projects};
-use theme::{ActiveTheme, IconSize, Typeset, dp};
+use theme::{ActiveTheme, Typeset};
 
 use super::{ReadFile, ReadingEvent, ReadingView, Subject, noted_bounds};
 use crate::{
@@ -130,7 +130,10 @@ impl ReadingView {
         Some(match &self.loading {
             Loading::Waiting => instead,
             Loading::Slow => instead.child(spinner("reading-spinner")),
-            Loading::Failed(why) => instead.child(failed("Couldn't read these changes", why, cx)),
+            Loading::Failed(why) => {
+                let problem = failed("Couldn't read these changes", why, cx);
+                instead.child(PanelMessage::problem("reading-failed", problem))
+            }
             Loading::Done { .. } if self.files.is_empty() => instead
                 .items_center()
                 .justify_center()
@@ -148,21 +151,12 @@ impl ReadingView {
             Loading::Slow => Some(
                 div()
                     .debug_selector(|| "opening".into())
-                    .flex()
-                    .items_center()
-                    .gap(dp(9.))
-                    .pt(dp(6.))
-                    .text_color(cx.theme().colors.text_muted)
-                    .child(Spinner::new("opening").size(IconSize::Medium))
-                    .child("Reading the pull request")
+                    .child(LoadingLine::new("opening", "Reading the pull request"))
                     .into_any_element(),
             ),
-            Loading::Failed(why) => Some(
-                div()
-                    .py_6()
-                    .child(failed("Couldn't read the pull request", why, cx))
-                    .into_any_element(),
-            ),
+            Loading::Failed(why) => {
+                Some(failed("Couldn't read the pull request", why, cx).into_any_element())
+            }
         }
     }
 
@@ -181,12 +175,12 @@ impl ReadingView {
     }
 }
 
-fn failed(title: &'static str, why: &str, cx: &Context<ReadingView>) -> PanelMessage {
-    PanelMessage::failed("reading-failed", title, Desktop::global(cx).shown_in(why)).on_retry(
-        view_callback(cx, |_: &mut ReadingView, _, cx| {
+fn failed(title: &'static str, why: &str, cx: &Context<ReadingView>) -> Problem {
+    Problem::new("reading-problem", title)
+        .error(Desktop::global(cx).shown_in(why))
+        .on_retry(view_callback(cx, |_: &mut ReadingView, _, cx| {
             cx.emit(ReadingEvent::ReadAgain)
-        }),
-    )
+        }))
 }
 
 #[cfg(test)]

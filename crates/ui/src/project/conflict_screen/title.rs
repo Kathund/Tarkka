@@ -97,7 +97,9 @@ impl ConflictScreen {
         let abort = self.abort_button(cx).map(IntoElement::into_any_element);
         let button = abort.or_else(|| Some(self.keep_stash_button(cx)?.into_any_element()))?;
         // The title bar under it moves the window.
-        Some(div().occlude().mr_1().child(button))
+        let way_out = div().occlude().child(button);
+        // On macOS the title bar leaves this room itself.
+        Some(way_out.when(!cfg!(target_os = "macos"), |way_out| way_out.mr_1()))
     }
 
     fn keep_stash_button(&self, cx: &mut Context<Self>) -> Option<Button> {

@@ -476,7 +476,8 @@ impl RenderOnce for TitleBar {
             .pl(crate::rail::icon_center(cx) - TILE / 2. - CRUMB_PADDING)
             .pr_1()
             .when(cfg!(target_os = "macos"), |bar| {
-                bar.pl(TRAFFIC_LIGHTS_WIDTH)
+                // Closer than this, the last button crowds the window's rounded corner.
+                bar.pl(TRAFFIC_LIGHTS_WIDTH).pr_2()
             })
             .border_b_1()
             .border_color(colors.border_subtle)

@@ -38,7 +38,7 @@ impl Tarkka {
             .on_open(view_callback(cx, |this: &mut Self, window, cx| {
                 this.open_popover(ButtonMenu::Terminals, window, cx)
             }))
-            .on_close(popover::dismiss(cx))
+            .on_close(popover::dismiss::<ButtonMenu, _>(cx))
             .on_action(view_callback_with(
                 cx,
                 move |this: &mut Self, action: TerminalAction, window, cx| {

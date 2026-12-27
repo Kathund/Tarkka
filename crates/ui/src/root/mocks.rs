@@ -1,19 +1,27 @@
 //! The root view's mocks: the window at launch, the landing screen, a project, and what opens over
 //! them.
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use components::RunAction;
 use gpui::{AnyView, App, AppContext as _, Context, Entity, Window};
 use mock::Mock;
 use model::{
-    Operation, Projects, Runs, Terminals,
-    fixtures::{self, FakeGit, FakePty, HARBOR, TARKKA, TARKKA_DETACHED},
+    GitBackend as _, Operation, Projects, Runs, Source, Terminals,
+    fixtures::{
+        self, CONFLICTED_SAMPLE, FakeGit, FakePty, HARBOR, HARBOR_ROOT, TARKKA, TARKKA_DETACHED,
+        TARKKA_ROOT,
+    },
 };
 use theme::Theme;
 
-use super::{ButtonMenu, Launch, RunControl, Screen, Tarkka, making::Made};
+use super::{ButtonMenu, Launch, RunControl, Screen, Tarkka, making::Made, quitting::Quitting};
 use crate::{
+    editor::{SAVE, SaveMode},
     mock_window,
     palette::{OpenOn, Tab, TitleMenu},
     popover::PopoverHost,
@@ -108,6 +116,65 @@ fn run_menu(typed: &'static str, window: &mut Window, cx: &mut App) -> AnyView {
     });
     view.into()
 }
+
+/// Files typed in, by the root of the worktree they're in.
+type Typed = &'static [(&'static str, &'static [&'static str])];
+
+/// The tarkka project's window under Manual saving, with its first files open, asking to quit after
+/// each of `typed` was typed in. With `changed`, another program changed them too, and the save
+/// that was asked for failed.
+fn quitting(typed: Typed, changed: bool, window: &mut Window, cx: &mut App) -> AnyView {
+    SAVE.set(SaveMode::Manual, cx);
+    let git = Arc::new(FakeGit::default());
+    let mut projects = fixtures::trusting(git.clone());
+    projects.as_of = Some(fixtures::as_of());
+    let view = mock_window::tarkka_on(projects, Some(TARKKA), window, cx);
+    view.update(cx, |tarkka, cx| {
+        let opening = tarkka.projects.update(cx, |projects, cx| {
+            let opening = typed.iter().flat_map(|(root, paths)| {
+                let paths = paths.iter().map(PathBuf::from);
+                projects.open_files(Path::new(root), &Source::Uncommitted, paths, cx)
+            });
+            opening.collect::<Vec<_>>()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            for opening in opening {
+                if let Some(document) = opening.await.document() {
+                    document.update(cx, |document, cx| document.edit(0..0, "// TODO: ", cx));
+                }
+            }
+            // The changes are read by now, which say what the tabs can show.
+            this.update(cx, |tarkka, cx| {
+                main_view(tarkka, cx).update(cx, |main_view, cx| {
+                    for index in [1, 2, 3, 0] {
+                        main_view.select_uncommitted(index, cx);
+                    }
+                });
+            })
+            .ok();
+            if changed {
+                for (root, paths) in typed {
+                    for path in *paths {
+                        git.write_file(Path::new(root), Path::new(path), b"elsewhere")
+                            .expect("the fake writes any file");
+                    }
+                }
+            }
+            this.update_in(cx, |tarkka, window, cx| match changed {
+                true => tarkka.save_then_quit(window, cx),
+                false => tarkka.ask_before_quitting(Quitting::Unsaved, window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    });
+    view.into()
+}
+
+const ROW: &str = "crates/components/src/palette/row.rs";
+const SCOPE: &str = "crates/components/src/palette/scope.rs";
+const COLORS: &str = "crates/theme/src/colors.rs";
+const LAYOUT: &str = "src/gui/layout.rs";
 
 pub(crate) fn mocks() -> Vec<Mock> {
     vec![
@@ -230,6 +297,36 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let url = "https://github.com/zed-industries/zed.git";
             view.update(cx, |tarkka, _| tarkka.show_clone_failed(url, error));
             view.into()
+        }),
+        mock_window::mock("root", "quit_unsaved", |w, cx| {
+            quitting(&[(TARKKA_ROOT, &[ROW])], false, w, cx)
+        }),
+        mock_window::mock("root", "quit_unsaved_several", |w, cx| {
+            quitting(&[(TARKKA_ROOT, &[ROW, SCOPE, COLORS])], false, w, cx)
+        }),
+        // More than the list shows at once.
+        mock_window::mock("root", "quit_unsaved_many", |w, cx| {
+            let typed: Typed = &[
+                (
+                    TARKKA_ROOT,
+                    &[
+                        ROW,
+                        SCOPE,
+                        COLORS,
+                        "crates/components/src/palette.rs",
+                        "crates/ui/src/root.rs",
+                        "docs/design.md",
+                    ],
+                ),
+                (HARBOR_ROOT, &[LAYOUT, CONFLICTED_SAMPLE]),
+            ];
+            quitting(typed, false, w, cx)
+        }),
+        mock_window::mock("root", "quit_unsaved_elsewhere", |w, cx| {
+            quitting(&[(HARBOR_ROOT, &[LAYOUT])], false, w, cx)
+        }),
+        mock_window::mock("root", "quit_save_failed", |w, cx| {
+            quitting(&[(TARKKA_ROOT, &[ROW])], true, w, cx)
         }),
     ]
 }

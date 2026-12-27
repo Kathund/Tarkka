@@ -84,6 +84,7 @@ fn main() {
             })
             .detach();
 
+            ui::save_on_quit(projects.clone(), cx);
             ui::follow_base_branches(projects.clone(), cx);
             ui::follow_merge_commits(projects.clone(), cx);
             ui::follow_language_servers(projects.clone(), cx);

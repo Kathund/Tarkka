@@ -46,6 +46,19 @@ impl<B: ?Sized + Send + Sync + 'static> Backend<B> {
         self.report(failure.into(), running, cx)
     }
 
+    /// Runs `work` on the background executor as the app quits. By then no notice can show, so a
+    /// failure is dropped.
+    pub fn last_call<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&B) -> Result<T> + Send + 'static,
+        cx: &App,
+    ) -> Task<()> {
+        let backend = self.backend.clone();
+        cx.background_executor().spawn(async move {
+            work(&backend).ok();
+        })
+    }
+
     /// Calls `work`, which returns at once with what to wait for, such as an answer from a
     /// thread of the backend's own, and reports a failure as [`Self::call`] does.
     pub fn wait<T: 'static, F: Future<Output = Result<T>> + 'static>(

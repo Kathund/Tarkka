@@ -70,6 +70,7 @@ pub struct TitleBar {
     errors_reported: usize,
     on_notices: Option<Callback<()>>,
     controls: bool,
+    on_close: Option<Callback<()>>,
     corner: Option<Pixels>,
     on_project: Option<Callback<()>>,
     on_branch: Option<Callback<()>>,
@@ -103,6 +104,7 @@ impl TitleBar {
             errors_reported: 0,
             on_notices: None,
             controls: false,
+            on_close: None,
             corner: None,
             on_project: None,
             on_branch: None,
@@ -147,6 +149,12 @@ impl TitleBar {
     /// Draws minimize, maximize and close, for platforms that leave them to the app.
     pub fn controls(mut self, controls: bool) -> Self {
         self.controls = controls;
+        self
+    }
+
+    /// The close button's click, where the platform doesn't answer it itself.
+    pub fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_close = Some(callback(handler));
         self
     }
 
@@ -488,16 +496,19 @@ impl RenderOnce for TitleBar {
                     "minimize",
                     IconName::WindowMinimize,
                     WindowControlArea::Min,
+                    None,
                 ))
                 .child(window_control(
                     "maximize",
                     IconName::WindowMaximize,
                     WindowControlArea::Max,
+                    None,
                 ))
                 .child(window_control(
                     "close",
                     IconName::WindowClose,
                     WindowControlArea::Close,
+                    self.on_close,
                 ))
         });
 
@@ -652,17 +663,26 @@ fn drag_area(id: &'static str, window: &mut Window, cx: &mut App) -> Stateful<Di
 /// Windows answers these itself through the control area, for snap layouts. It does so only
 /// when the mouse up isn't handled first, and a button's click stops it, so there the button
 /// takes no click. Elsewhere the click does it.
-fn window_control(id: &'static str, icon: IconName, area: WindowControlArea) -> impl IntoElement {
+fn window_control(
+    id: &'static str,
+    icon: IconName,
+    area: WindowControlArea,
+    on_close: Option<Callback<()>>,
+) -> impl IntoElement {
     let button = IconButton::new(id, icon)
         .size(dp(28.))
         .color(|colors| colors.text_faint);
     let button = if cfg!(target_os = "windows") {
         button
     } else {
-        button.on_click(move |window, _| match area {
+        button.on_click(move |window, cx| match area {
             WindowControlArea::Min => window.minimize_window(),
             WindowControlArea::Max => window.zoom_window(),
-            WindowControlArea::Close => window.remove_window(),
+            WindowControlArea::Close => {
+                if let Some(on_close) = &on_close {
+                    on_close((), window, cx)
+                }
+            }
             WindowControlArea::Drag => {}
         })
     };

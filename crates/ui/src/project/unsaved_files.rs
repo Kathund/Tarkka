@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use gpui::SharedString;
 
-pub(super) struct UnsavedFiles {
+pub(crate) struct UnsavedFiles {
     /// "row.rs", or "2 files".
-    which: String,
+    pub which: String,
     /// The one file's path, or every file's name.
     pub subject: SharedString,
     /// Whose edits they are: "Its" or "Their".

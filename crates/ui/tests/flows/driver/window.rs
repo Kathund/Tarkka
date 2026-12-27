@@ -4,7 +4,7 @@ use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc, sync::Mutex, 
 
 use gpui::{
     Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, ScrollDelta, ScrollEvent, VisualTestContext, point,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, VisualContext as _, VisualTestContext, point,
 };
 use theme::WindowTheme as _;
 
@@ -108,6 +108,9 @@ impl Window {
         }
         self.cx.run_until_parked();
         for _ in 0..MOST_FRAMES {
+            if !self.is_open() {
+                break;
+            }
             if (self.cx).update(|window, cx| window.simulate_next_frame(cx)) == 0 {
                 break;
             }
@@ -371,6 +374,19 @@ impl Window {
     pub fn activate(&mut self) {
         self.cx.update(|window, _| window.activate_window());
         self.cx.run_until_parked();
+    }
+
+    /// Closes it with the operating system's own close button, unless the app has something to do
+    /// first.
+    pub fn close(&mut self) {
+        if self.cx.simulate_close() {
+            self.cx.update(|window, _| window.remove_window());
+        }
+        self.settle();
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.cx.windows().contains(&self.cx.window_handle())
     }
 
     /// Moves the user's attention to another app.

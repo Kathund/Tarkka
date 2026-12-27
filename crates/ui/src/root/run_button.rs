@@ -70,7 +70,7 @@ impl Tarkka {
                 button.find(field, self.run_find.read(cx).text().to_owned())
             })
             .on_open(view_callback(cx, Self::open_run_menu))
-            .on_close(popover::dismiss(cx))
+            .on_close(popover::dismiss::<ButtonMenu, _>(cx))
             .notice(
                 self.run_notice
                     .tooltip(RunControl, cx)
@@ -125,7 +125,7 @@ impl Tarkka {
         let shown = self.screen.project().map(|shown| shown.id);
         if let Some(index) = shown.and_then(|project| self.found_run(project, cx)) {
             self.run_action(RunAction::Choose(index), window, cx);
-            self.close_popover(window, cx);
+            PopoverHost::<ButtonMenu>::close_popover(self, window, cx);
         }
     }
 

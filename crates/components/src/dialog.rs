@@ -8,8 +8,9 @@ use crate::{FadeText, Icon, IconName};
 
 const WIDTH: Dp = dp(460.);
 
-/// A dialog that asks `title` about `subject`, which shows in the code font, such as a path.
-/// What it says and its buttons go in as children.
+/// A dialog that asks `title` about `subject`, which shows in the code font, such as a path, or
+/// nothing when it's empty. What it says and its buttons go in as children. It's no larger than the
+/// window, so children that can shrink do in a small one.
 pub(crate) fn dialog(
     id: ElementId,
     icon: IconName,
@@ -29,6 +30,8 @@ pub(crate) fn dialog(
         .flex_col()
         .gap_4()
         .w(WIDTH)
+        .max_w_full()
+        .max_h_full()
         .p_5()
         .rounded(density.radius_lg)
         .border_1()
@@ -39,6 +42,7 @@ pub(crate) fn dialog(
         .child(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap_3()
                 .child(
@@ -73,7 +77,9 @@ pub(crate) fn dialog(
                                 .font_family(theme.fonts.code.clone())
                                 .typeset(density.small)
                                 .text_color(colors.text_faint)
-                                .child(FadeText::new(subject, |colors| colors.surface_panel)),
+                                .children((!subject.is_empty()).then(|| {
+                                    FadeText::new(subject, |colors| colors.surface_panel)
+                                })),
                         ),
                 ),
         )

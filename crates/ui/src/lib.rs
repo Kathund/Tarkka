@@ -75,7 +75,7 @@ pub use languages::{
 pub use mock_browser::MockThumbnails;
 pub use palette::{Keyword, NewRepository, PaletteEvent, PaletteView, Tab};
 pub use project::{base_branch::follow_base_branches, merge_commits::follow_merge_commits};
-pub use root::{Tarkka, open_window};
+pub use root::{Tarkka, open_window, save_on_quit};
 pub use terminal::options::declare_settings as declare_terminal_settings;
 
 /// The width of a view's panel beside the rail. Every view uses it, so switching between them reads

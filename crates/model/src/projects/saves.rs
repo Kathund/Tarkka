@@ -6,8 +6,17 @@ use anyhow::{Result, anyhow};
 use futures::future;
 use gpui::{App, AsyncApp, Context, Entity, Task, WeakEntity};
 
-use super::Projects;
+use super::{ProjectId, Projects};
 use crate::{Document, FileKey, Source, Staging, list_order};
+
+/// One worktree's open files whose edits aren't all on disk.
+pub struct UnsavedWorktree {
+    /// `None` once the project no longer has the worktree.
+    pub project: Option<ProjectId>,
+    pub worktree: PathBuf,
+    /// In [`list_order`].
+    pub files: Vec<Entity<Document>>,
+}
 
 impl Projects {
     /// The open files in `worktree` whose edits aren't all on disk, in [`list_order`].
@@ -19,6 +28,32 @@ impl Projects {
             .filter(|document| document.read(cx).is_dirty())
             .collect();
         unsaved.sort_by_cached_key(|document| list_order(&document.read(cx).key().path));
+        unsaved
+    }
+
+    /// [`Self::unsaved_files`] in every worktree that has some, whether or not a window shows it,
+    /// each project's together and its main worktree first.
+    pub fn every_unsaved_file(&self, cx: &App) -> Vec<UnsavedWorktree> {
+        let worktrees = self.worktrees.keys().map(|worktree| UnsavedWorktree {
+            project: self.project_at(worktree),
+            worktree: worktree.clone(),
+            files: self.unsaved_files(worktree, cx),
+        });
+        let mut unsaved: Vec<_> = worktrees.filter(|it| !it.files.is_empty()).collect();
+        unsaved.sort_by_cached_key(|it| {
+            let place = self
+                .projects
+                .iter()
+                .position(|project| Some(project.id) == it.project);
+            let root = place.map(|place| &self.projects[place].repository.root);
+            // No place would sort first.
+            (
+                place.is_none(),
+                place,
+                root != Some(&it.worktree),
+                it.worktree.clone(),
+            )
+        });
         unsaved
     }
 

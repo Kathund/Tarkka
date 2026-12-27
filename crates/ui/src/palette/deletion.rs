@@ -26,9 +26,6 @@ pub struct Deletion {
     pub target: Target,
     /// Whether Git may discard work to do it, such as uncommitted files or unmerged commits.
     pub loss: Loss,
-    /// What the trash's tooltip says while it asks. `None` when the row's marks already say what
-    /// goes.
-    pub cost: Option<SharedString>,
 }
 
 impl Deletion {
@@ -41,7 +38,7 @@ impl Deletion {
         action: &Action,
         cx: &App,
     ) -> Option<Self> {
-        let (project, target, loss, cost) = match action {
+        let (project, target, loss) = match action {
             Action::Emit(PaletteEvent::Open {
                 project,
                 worktree: Some(folder),
@@ -54,15 +51,12 @@ impl Deletion {
                     return None;
                 }
                 let name = worktree.head.name();
-                let (loss, cost) = match projects.nothing_at_stake(worktree, cx) {
-                    true => (
-                        Loss::Refuse,
-                        Some("Deletes its folder, with any ignored files".into()),
-                    ),
-                    false => (Loss::Accept, None),
+                let loss = match projects.nothing_at_stake(worktree, cx) {
+                    true => Loss::Refuse,
+                    false => Loss::Accept,
                 };
                 let folder = folder.clone();
-                (project, Target::Worktree { folder, name }, loss, cost)
+                (project, Target::Worktree { folder, name }, loss)
             }
             Action::Emit(PaletteEvent::AddWorktree {
                 project,
@@ -70,45 +64,24 @@ impl Deletion {
                 ..
             }) => {
                 let unmerged = projects.unmerged(*project)?;
-                let (loss, cost) = match (&unmerged.base, unmerged.commits.get(branch)) {
-                    (Some(base), _) if base == branch => return None,
-                    (Some(_), None) => (
-                        Loss::Refuse,
-                        "Deletes no commits, since it's merged".to_owned(),
-                    ),
-                    (Some(base), Some(1)) => (
-                        Loss::Accept,
-                        format!("Deletes 1 commit that isn't in {base}"),
-                    ),
-                    (Some(base), Some(commits)) => (
-                        Loss::Accept,
-                        format!("Deletes {commits} commits that aren't in {base}"),
-                    ),
-                    (None, _) => (
-                        Loss::Accept,
-                        "Deletes commits no base branch is known to have".to_owned(),
-                    ),
+                if unmerged.is_base(branch) {
+                    return None;
+                }
+                let loss = match unmerged.is_merged(branch) {
+                    true => Loss::Refuse,
+                    false => Loss::Accept,
                 };
-                (
-                    project,
-                    Target::Branch(branch.clone()),
-                    loss,
-                    Some(cost.into()),
-                )
+                (project, Target::Branch(branch.clone()), loss)
             }
-            Action::Emit(PaletteEvent::Stashed(_, sha)) => (
-                &shown?.0,
-                Target::Stash(sha.clone()),
-                Loss::Accept,
-                Some("Discards its changes".into()),
-            ),
+            Action::Emit(PaletteEvent::Stashed(_, sha)) => {
+                (&shown?.0, Target::Stash(sha.clone()), Loss::Accept)
+            }
             _ => return None,
         };
         Some(Self {
             project: *project,
             target,
             loss,
-            cost,
         })
     }
 

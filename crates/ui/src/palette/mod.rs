@@ -664,16 +664,16 @@ impl PaletteView {
         } else {
             ConfirmState::Idle
         };
-        let tooltip = match (&state, &deletion.target) {
-            (ConfirmState::Armed, _) => deletion.cost.clone(),
-            (_, Target::Worktree { .. }) => Some("Delete worktree".into()),
-            (_, Target::Branch(_)) => Some("Delete branch".into()),
-            (_, Target::Stash(_)) => Some("Drop stash".into()),
+        let tooltip = match &deletion.target {
+            Target::Worktree { .. } => "Delete worktree",
+            Target::Branch(_) => "Delete branch",
+            Target::Stash(_) => "Drop stash",
         };
         let trash = ConfirmButton::new("delete", IconName::Trash2, "Delete?").state(state.clone());
-        let trash = match tooltip {
-            Some(tooltip) => trash.tooltip(tooltip),
-            None => trash,
+        // Asking, the button says what it does and the row's marks what that costs.
+        let trash = match asking {
+            true => trash,
+            false => trash.tooltip(tooltip),
         };
         let trash = trash
             .on_arm(view_callback(cx, move |palette: &mut Self, _, cx| {

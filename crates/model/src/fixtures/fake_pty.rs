@@ -2,7 +2,7 @@
 //! what's typed as a terminal does, other control keys as `^G` and the like, and knows `echo`,
 //! `pwd`, `stty size` and `exit`. It prints a sample run with a failing test for `cargo test`, and
 //! for `cargo run` an app that keeps running, or panics with `--features demo`. `brew install gh`
-//! works, and `gh auth login` signs in once Enter is pressed, or fails on Ctrl C.
+//! and `brew install git` work, and `gh auth login` signs in once Enter is pressed, or fails on Ctrl C.
 
 use std::{
     path::{Path, PathBuf},
@@ -84,19 +84,25 @@ const INSTALL: &str = "\
 \x1b[34m==>\x1b[0m \x1b[1mPouring gh--2.106.1.arm64_tahoe.bottle.tar.gz\x1b[0m\r
 ";
 
-/// Starts shells only in the folders it knows, the sample main worktrees unless it's made with
-/// others. Every folder has its worktree until [`Self::delete_worktree`].
+const INSTALL_GIT: &str = "\
+\x1b[34m==>\x1b[0m \x1b[1mFetching downloads for: git\x1b[0m\r
+\x1b[34m==>\x1b[0m \x1b[1mPouring git--2.55.0.arm64_tahoe.bottle.tar.gz\x1b[0m\r
+";
+
+/// Starts shells only in the folders it knows, the home folder and the sample main worktrees unless
+/// it's made with others. Every folder has its worktree until [`Self::delete_worktree`].
 #[derive(Debug)]
 pub struct FakePty {
     folders: Vec<PathBuf>,
     deleted: Mutex<Vec<PathBuf>>,
+    never_ending: bool,
     running: Arc<AtomicUsize>,
     started: AtomicUsize,
 }
 
 impl Default for FakePty {
     fn default() -> Self {
-        Self::new([TARKKA_ROOT, HARBOR_ROOT].map(PathBuf::from).into())
+        Self::new(["~", TARKKA_ROOT, HARBOR_ROOT].map(PathBuf::from).into())
     }
 }
 
@@ -105,8 +111,17 @@ impl FakePty {
         Self {
             folders,
             deleted: Mutex::default(),
+            never_ending: false,
             running: Arc::default(),
             started: AtomicUsize::default(),
+        }
+    }
+
+    /// Has the commands it runs print what they do but not end, to show one partway.
+    pub fn never_ending() -> Self {
+        Self {
+            never_ending: true,
+            ..Self::default()
         }
     }
 
@@ -142,7 +157,9 @@ impl PtyBackend for FakePty {
         let (output, outcome) = shell.answer(command.trim());
         shell.print(&output);
         shell.signing_in = matches!(outcome, Outcome::SignsIn);
-        if let Outcome::Exits(code) | Outcome::ExitsShell(code) = outcome {
+        if let Outcome::Exits(code) | Outcome::ExitsShell(code) = outcome
+            && !self.never_ending
+        {
             shell.exit(Exit { code, signal: None });
         }
         Ok(running(shell, events))
@@ -319,10 +336,11 @@ impl Shell {
             "cargo" if rest.starts_with("run") => (CARGO_RUN.into(), Outcome::KeepsRunning),
             "gh" if rest == "auth login" => (SIGN_IN.into(), Outcome::SignsIn),
             "brew" if rest == "install gh" => (INSTALL.into(), Outcome::Exits(0)),
+            "brew" if rest == "install git" => (INSTALL_GIT.into(), Outcome::Exits(0)),
             _ => {
                 let unknown = format!(
                     "{name}: the sample shell only knows echo, pwd, stty size, cargo test, cargo \
-                     run, gh auth login, brew install gh and exit\r\n"
+                     run, gh auth login, brew install gh, brew install git and exit\r\n"
                 );
                 (unknown, Outcome::Exits(127))
             }

@@ -12,11 +12,12 @@ use components::RunAction;
 use gpui::{AnyView, App, AppContext as _, Context, Entity, Window};
 use mock::Mock;
 use model::{
-    CommentedCode, CommentsOn, DiffLine, ForgeRepository, GitBackend as _, Operation, Projects,
-    ReviewComment, ReviewPlace, ReviewThread, Rope, Runs, Source, Terminals, UnsentComment,
-    UnsentPage,
+    CommentedCode, CommentsOn, Desktop, DiffLine, ForgeRepository, GitBackend as _, Operation,
+    Projects, ReviewComment, ReviewPlace, ReviewThread, Rope, Runs, Source, Terminals,
+    UnsentComment, UnsentPage,
     fixtures::{
-        self, CONFLICTED_SAMPLE, FakeGit, HARBOR, HARBOR_ROOT, TARKKA, TARKKA_DETACHED, TARKKA_ROOT,
+        self, CONFLICTED_SAMPLE, FailingRead, FakeGit, FakePty, HARBOR, HARBOR_ROOT, TARKKA,
+        TARKKA_DETACHED, TARKKA_ROOT,
     },
 };
 use theme::Theme;
@@ -28,6 +29,7 @@ use crate::{
     palette::{OpenOn, Tab, TitleMenu},
     popover::PopoverHost,
     project::MainView,
+    read_error::RunFix,
     settings::SettingsView,
     terminal::mocks::{later, sample_runs},
 };
@@ -55,6 +57,21 @@ impl Tarkka {
         let notice = operation.failed(&anyhow::anyhow!(error.to_owned()));
         self.made_notice.show_lasting(Made::Clone, notice);
     }
+}
+
+/// The landing screen on a computer without Git.
+fn without_git(shells: FakePty, window: &mut Window, cx: &mut App) -> Entity<Tarkka> {
+    crate::declare_settings(cx);
+    mock_window::set_terminals_on(shells, cx);
+    cx.set_global(Desktop {
+        home: Some("~".into()),
+        ..Desktop::default()
+    });
+    let git = FakeGit::failing(FailingRead::NoGit);
+    let projects = cx.new(|_| Projects::new(Arc::new(git)));
+    projects.update(cx, |projects, cx| projects.check_git(cx).detach());
+    #[expect(clippy::disallowed_methods, reason = "the mock draws the whole window")]
+    cx.new(|cx| Tarkka::new(projects, None, window, cx))
 }
 
 fn project(window: &mut Window, cx: &mut App) -> AnyView {
@@ -272,6 +289,15 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         mock_window::mock("root", "landing", |w, cx| {
             mock_window::tarkka(None, w, cx).into()
+        }),
+        mock_window::mock("root", "git_missing", |w, cx| {
+            without_git(FakePty::default(), w, cx).into()
+        }),
+        mock_window::mock("root", "git_installing", |w, cx| {
+            let view = without_git(FakePty::never_ending(), w, cx);
+            let fix = RunFix("brew install git".into());
+            view.update(cx, |tarkka, cx| tarkka.run_fix(&fix, w, cx));
+            view.into()
         }),
         mock_window::mock("root", "project", project),
         mock_window::fixed("root", "project_light", |w, cx| {

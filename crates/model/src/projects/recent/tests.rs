@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::*;
-use crate::fixtures::{FakeGit, FakeRecent};
+use crate::fixtures::{FailingRead, FakeGit, FakeRecent};
 
 fn remembered(root: &str, worktree: &str, seconds: u64) -> RecentProject {
     RecentProject {
@@ -109,6 +109,28 @@ async fn a_project_that_wont_open_is_forgotten_and_the_next_shows(cx: &mut TestA
     let (projects, shown) = launch(&recent, &[], cx).await;
     let harbor = id(&projects, "~/code/harbor", cx);
     assert_eq!(shown, Some((harbor, "~/code/harbor".into())));
+    assert_eq!(roots(&recent), [PathBuf::from("~/code/harbor")]);
+}
+
+#[gpui::test]
+async fn projects_wait_for_a_git_to_open_them_with(cx: &mut TestAppContext) {
+    let recent = Arc::new(FakeRecent::new(vec![remembered(
+        "~/code/harbor",
+        "~/code/harbor",
+        200,
+    )]));
+    let git = Arc::new(FakeGit::failing(FailingRead::NoGit));
+    let projects = cx.new(|_| Projects::new(git.clone()));
+    let shown = projects.update(cx, |projects, cx| {
+        projects.launch(Some(recent.clone()), Vec::new(), cx)
+    });
+    assert_eq!(shown.await, None);
+    projects.read_with(cx, |projects, _| assert!(projects.projects.is_empty()));
+
+    git.fail(None);
+    let looking = projects.update(cx, |projects, cx| projects.check_git(cx));
+    looking.await;
+    id(&projects, "~/code/harbor", cx);
     assert_eq!(roots(&recent), [PathBuf::from("~/code/harbor")]);
 }
 

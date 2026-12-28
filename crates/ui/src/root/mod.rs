@@ -2,6 +2,7 @@
 //! Settings in place of either, with the command palette over them or under the title bar as a
 //! menu.
 
+mod git_wanted;
 mod making;
 mod mock_mode;
 #[cfg(feature = "mocks")]
@@ -30,7 +31,7 @@ use settings::Scope;
 use theme::{ActiveTheme, Dp, Typeset, dp};
 use window::open_beside;
 
-use self::{making::Made, quitting::Quitting};
+use self::{git_wanted::GitWanted, making::Made, quitting::Quitting};
 #[cfg(feature = "mocks")]
 pub(crate) use quitting::close_window;
 pub use quitting::save_on_quit;
@@ -146,6 +147,7 @@ pub struct Tarkka {
     /// What the trust dialog gives the focus back to once it stops asking.
     trust_back: Option<FocusBack>,
     awaiting_trust: Option<AwaitingTrust>,
+    git_wanted: GitWanted,
     /// What the window asks before it closes, when closing it quits.
     quitting: Popover<Quitting>,
     /// Set while the window shows the mock browser, or a mock opened from it.
@@ -207,6 +209,7 @@ impl Tarkka {
         let palette = cx.new(|cx| {
             PaletteView::new(projects.clone(), Shown::default(), OpenOn::StartingTab, cx)
         });
+        let git_wanted = GitWanted::new(projects.read(cx));
         let notices = cx.new(|cx| NoticeOverlay::new(window, cx));
         cx.observe(&notices, |_, _, cx| cx.notify()).detach();
         let palette_events = cx.subscribe_in(&palette, window, Self::on_palette_event);
@@ -214,7 +217,14 @@ impl Tarkka {
         cx.observe_in(&projects, window, |tarkka, _, window, cx| {
             tarkka.leave_deleted_worktree(window, cx);
             tarkka.focus_trust_dialog(window, cx);
-            tarkka.act_once_trusted(window, cx)
+            tarkka.act_once_trusted(window, cx);
+            tarkka.follow_git(window, cx)
+        })
+        .detach();
+        cx.observe_window_activation(window, |tarkka, window, cx| {
+            if window.is_window_active() {
+                tarkka.look_for_git(cx);
+            }
         })
         .detach();
         cx.subscribe(&projects, Self::made).detach();
@@ -237,6 +247,7 @@ impl Tarkka {
             trust_focus: cx.focus_handle(),
             trust_back: None,
             awaiting_trust: None,
+            git_wanted,
             quitting: Popover::default(),
             #[cfg(feature = "mocks")]
             mocks: None,
@@ -379,7 +390,11 @@ impl Tarkka {
         if let Some(shown) = self.screen.project_mut() {
             (shown.palette).get_or_insert_with(|| FocusBack::remember(window, cx));
         }
-        window.focus(&self.palette.focus_handle(cx), cx);
+        let focus = match self.wants_git(cx) {
+            true => self.focus_handle.clone(),
+            false => self.palette.focus_handle(cx),
+        };
+        window.focus(&focus, cx);
         cx.notify();
     }
 
@@ -1013,22 +1028,35 @@ impl Tarkka {
     fn landing(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let density = cx.density();
-        div()
-            .size_full()
+        let logo = svg()
+            .path("logo.svg")
+            .size(dp(64.))
+            .flex_none()
+            .mb_2()
+            .text_color(theme.colors.text_strong);
+        let landing = div()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .gap_4()
             .py_8()
-            .child(
-                svg()
-                    .path("logo.svg")
-                    .size(dp(64.))
-                    .flex_none()
-                    .mb_2()
-                    .text_color(theme.colors.text_strong),
-            )
+            .child(logo);
+        if let Some(problem) = self.projects.read(cx).git_problem().cloned() {
+            let landing = landing
+                .min_h_full()
+                .px_4()
+                .child(self.git_card(&problem, window, cx))
+                .children(self.mocks_button(window, cx));
+            let scrolls = div()
+                .id("landing")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.git_wanted.scroll);
+            return scrolls.child(landing).into_any_element();
+        }
+        landing
+            .size_full()
             .child(self.palette_slot())
             .child(
                 div()
@@ -1040,6 +1068,7 @@ impl Tarkka {
                     })),
             )
             .children(self.mocks_button(window, cx))
+            .into_any_element()
     }
 }
 
@@ -1104,6 +1133,7 @@ impl Render for Tarkka {
             // keys.
             .on_any_mouse_down(|_, window, _| window.prevent_default())
             .on_action(popover::close_on_escape::<ButtonMenu, _>(cx))
+            .on_action(cx.listener(Self::run_fix))
             .bg(theme.colors.surface_app)
             .text_color(theme.colors.text)
             .font_family(theme.fonts.ui.clone())

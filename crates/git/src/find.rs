@@ -15,12 +15,11 @@ use model::{GitProblem, GitVersion};
 use crate::{GitCli, command};
 
 /// How long a problem stands before Tarkka looks for Git again. Opening a repository runs about
-/// ten commands in under a second, so they share one look, and macOS's install prompt can't reopen
-/// with every command. Installing Git takes longer than this, so nobody waits on it.
+/// ten commands in under a second, so they share one look.
 const RECHECK: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Git {
+pub(crate) struct Git {
     pub path: PathBuf,
     pub version: GitVersion,
 }
@@ -34,11 +33,6 @@ impl GitCli {
         Self {
             finder: Finder::new(candidates),
         }
-    }
-
-    /// Blocks while it looks.
-    pub fn installed(&self) -> Result<Git, GitProblem> {
-        self.finder.git()
     }
 }
 
@@ -67,6 +61,14 @@ impl Finder {
         }
         let (found, _) = last.get_or_insert_with(|| (find(&self.candidates), Instant::now()));
         found.clone()
+    }
+
+    /// [`Self::git`], without keeping a problem for [`RECHECK`].
+    pub(crate) fn look_again(&self) -> Result<Git, GitProblem> {
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        last.take_if(|(found, _)| found.is_err());
+        drop(last);
+        self.git()
     }
 
     /// Makes the next call look again, such as after the Git it found went missing.
@@ -121,7 +123,7 @@ fn find(candidates: &[PathBuf]) -> Result<Git, GitProblem> {
     first_usable(
         candidates
             .iter()
-            .filter(|path| runnable(path))
+            .filter(|path| runnable(path) && !stands_in(path))
             .map(|path| check(path.clone())),
     )
 }
@@ -141,6 +143,22 @@ fn first_usable(
         }
     }
     Err(first_problem.unwrap_or(GitProblem::Missing))
+}
+
+/// Whether this is the `git` macOS has before Apple's command line tools are installed. All it does
+/// is open a prompt to install them, so Tarkka doesn't run it.
+#[cfg(target_os = "macos")]
+fn stands_in(path: &Path) -> bool {
+    path == Path::new("/usr/bin/git")
+        && !command::clean(Path::new("/usr/bin/xcode-select"))
+            .arg("--print-path")
+            .output()
+            .is_ok_and(|printed| printed.status.success())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn stands_in(_: &Path) -> bool {
+    false
 }
 
 /// A file that could be a program: on Unix one with an execute bit, on Windows any file.

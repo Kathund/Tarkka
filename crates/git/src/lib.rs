@@ -30,12 +30,10 @@ use std::{
 use anyhow::{Context as _, Result};
 use model::{
     Branch, ChangedFile, Changes, Checkout, Comparison, ConflictSide, ConflictSides, Earlier,
-    FileVersions, GitBackend, Head, Identity, Loss, Merged, Popped, Prompts, PullRequestCommits,
-    Reconcile, RemoteBranch, Repository, Restore, Restored, Source, TomlFile, Trust, Unmerged,
-    Version, Worktree, WorktreeFiles,
+    FileVersions, GitBackend, GitProblem, Head, Identity, Loss, Merged, Popped, Prompts,
+    PullRequestCommits, Reconcile, RemoteBranch, Repository, Restore, Restored, Source, TomlFile,
+    Trust, Unmerged, Version, Worktree, WorktreeFiles,
 };
-
-pub use crate::find::Git;
 
 /// The key in a repository's Git config that holds its project id.
 const PROJECT_ID: &str = "tarkka.project";
@@ -95,6 +93,10 @@ pub struct GitCli {
 }
 
 impl GitBackend for GitCli {
+    fn problem(&self) -> Option<GitProblem> {
+        self.finder.look_again().err()
+    }
+
     fn repository(&self, path: &Path, trust: Trust) -> Result<Repository> {
         let listed = parse::worktrees(&self.at(path, trust)?.git(parse::WORKTREES)?);
         let root = listed

@@ -1,16 +1,13 @@
 //! The worktree's terminals in the main view: showing one in its tab, starting one and ending one.
 
 use gpui::{App, AppContext, Context, Entity, Focusable, SharedString, Window};
-use model::{GridSize, Terminal, Terminals};
+use model::{Terminal, Terminals};
 
 use super::{MainView, tabs::Tab};
 use crate::{
     sign_in::{SignIn, Step},
-    terminal::TerminalView,
+    terminal::{STARTING_SIZE, TerminalView},
 };
-
-/// The size a shell starts at, until the main view lays it out.
-const STARTING_SIZE: GridSize = GridSize { rows: 24, cols: 80 };
 
 impl MainView {
     pub(crate) fn shown_terminal(&self, cx: &App) -> Option<Entity<Terminal>> {

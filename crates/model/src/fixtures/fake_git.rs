@@ -665,6 +665,11 @@ impl FakeGit {
 }
 
 impl GitBackend for FakeGit {
+    fn problem(&self) -> Option<GitProblem> {
+        let failing = *self.failing.lock().expect("not poisoned");
+        (failing == Some(FailingRead::NoGit)).then_some(GitProblem::Missing)
+    }
+
     /// A checked-out branch compares with its upstream as its worktree's changes say, and each
     /// worktree counts the uncommitted files its changes list. A detached head's commits are on
     /// no branch.

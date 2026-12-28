@@ -16,7 +16,7 @@ fn broken_git(folder: &Path) -> PathBuf {
 }
 
 fn real_git() -> Git {
-    GitCli::from_env().installed().unwrap()
+    GitCli::from_env().finder.git().unwrap()
 }
 
 fn too_old(path: &str) -> GitProblem {
@@ -140,8 +140,7 @@ fn a_problem_stands_until_git_is_looked_for_again() {
     assert_eq!(finder.git(), Err(GitProblem::Missing));
     symlink(real_git().path, &path).unwrap();
     assert_eq!(finder.git(), Err(GitProblem::Missing));
-    finder.forget();
-    assert_eq!(finder.git().unwrap().path, path);
+    assert_eq!(finder.look_again().unwrap().path, path);
 
     let later = folder.path().join("later");
     let impatient = Finder {

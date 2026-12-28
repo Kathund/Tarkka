@@ -8,12 +8,12 @@ mod log;
 pub(crate) mod mocks;
 pub(crate) mod options;
 
-use components::{Button, ButtonStyle, Icon, IconName};
+use components::{Button, ButtonStyle, Callback, Icon, IconButton, IconName, callback};
 use gpui::{
     App, Context, Div, Entity, FocusHandle, Focusable, KeyDownEvent, Keystroke, KeystrokeEvent,
     MouseButton, ScrollEvent, SharedString, Stateful, Subscription, Window, div, prelude::*,
 };
-use model::{Desktop, Exit, Terminal, TerminalStatus, Terminals};
+use model::{Desktop, Exit, GridSize, Terminal, TerminalStatus, Terminals};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
 use grid::CursorShape;
@@ -23,12 +23,16 @@ use options::{CTRL_KEYS, CtrlKeys};
 
 use crate::{is_narrow, project::TabItem, sign_in::SignIn, view_callback};
 
+/// The size a shell starts at, until its view is laid out.
+pub(crate) const STARTING_SIZE: GridSize = GridSize { rows: 24, cols: 80 };
+
 pub(crate) struct TerminalView {
     terminal: Entity<Terminal>,
     focus_handle: FocusHandle,
     part_line: PartLine,
     /// Set when it may be running one of its steps.
     sign_in: Option<Entity<SignIn>>,
+    close: Option<Callback<()>>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -54,6 +58,7 @@ impl TerminalView {
             focus_handle,
             part_line: PartLine::default(),
             sign_in: None,
+            close: None,
             _subscriptions: [observed, focused, intercepted],
         }
     }
@@ -61,6 +66,12 @@ impl TerminalView {
     /// Leads back to the pull requests while it's `sign_in`'s last step that runs here.
     pub(crate) fn signing_in(mut self, sign_in: Option<Entity<SignIn>>) -> Self {
         self.sign_in = sign_in;
+        self
+    }
+
+    /// Adds a button to its header that closes it, for one that isn't in a tab.
+    pub(crate) fn on_close(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.close = Some(callback(handler));
         self
     }
 
@@ -151,6 +162,11 @@ impl TerminalView {
                         .on_click(view_callback(cx, Self::restart)),
                 )
             })
+            .children(self.close.clone().map(|close| {
+                IconButton::new("close-terminal", IconName::X)
+                    .tooltip("Close")
+                    .on_click(move |window, cx| close((), window, cx))
+            }))
     }
 }
 

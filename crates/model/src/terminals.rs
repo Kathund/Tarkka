@@ -107,6 +107,19 @@ impl Terminals {
         Some(self.list(terminal, cx))
     }
 
+    /// Has a shell run `command` in `folder` for a view that ends it itself. It's in no worktree's
+    /// list, even when `folder` is one.
+    pub fn run_apart(
+        &self,
+        folder: PathBuf,
+        command: String,
+        size: GridSize,
+        cx: &mut App,
+    ) -> Option<Entity<Terminal>> {
+        let backend = self.backend.clone()?;
+        Some(cx.new(|cx| Terminal::run(backend, folder, command, size, cx)))
+    }
+
     fn list(&mut self, terminal: Entity<Terminal>, cx: &mut Context<Self>) -> Entity<Terminal> {
         let folder = terminal.read(cx).folder().to_path_buf();
         let listed = self.open.entry(folder).or_default();

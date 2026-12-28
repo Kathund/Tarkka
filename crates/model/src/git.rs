@@ -9,13 +9,15 @@ use anyhow::Result;
 use gpui::SharedString;
 
 use crate::{
-    Branch, Changes, ConflictSide, FileChange, FileVersions, ForgeRepository, Loss, PullRequest,
-    RemoteBranch, Source, TomlFile, Trust, Unmerged, Version, Worktree, WorktreeFiles,
+    Branch, Changes, ConflictSide, FileChange, FileVersions, ForgeRepository, GitProblem, Loss,
+    PullRequest, RemoteBranch, Source, TomlFile, Trust, Unmerged, Version, Worktree, WorktreeFiles,
 };
 
 /// Calls block, so models run them off the UI thread. Each call that runs Git takes the
 /// repository's [`Trust`].
 pub trait GitBackend: Send + Sync + Debug {
+    /// Looks for a Git to run, again if none could be used before, and says why when none can.
+    fn problem(&self) -> Option<GitProblem>;
     /// Reads the repository that contains `path`.
     fn repository(&self, path: &Path, trust: Trust) -> Result<Repository>;
     /// Where `repository` lists the worktree that the folder at `path` is in, or its root when

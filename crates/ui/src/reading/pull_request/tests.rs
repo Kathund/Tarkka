@@ -6,7 +6,7 @@ use gpui::{
     size,
 };
 use model::{
-    CheckState, ForgeProblem, FullPullRequest, ReviewPlace, Source,
+    CheckState, ForgeProblem, PullRequest, ReviewPlace, Source,
     fixtures::{FakeForge, FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
 };
 
@@ -30,7 +30,7 @@ fn page(
 /// The page of a pull request `with` something about it changed.
 fn page_with(
     git: Arc<FakeGit>,
-    with: fn(&mut FullPullRequest),
+    with: fn(&mut PullRequest),
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
     let (view, cx) = opening(git, with, |_, _, _, _| {}, cx);
@@ -42,8 +42,8 @@ fn page_with(
 /// knows of it.
 fn opening(
     git: Arc<FakeGit>,
-    with: fn(&mut FullPullRequest),
-    set_up: impl FnOnce(&mut PullRequest, &Arc<FakeForge>, &Entity<ForgePullRequest>, &mut App),
+    with: fn(&mut PullRequest),
+    set_up: impl FnOnce(&mut PullRequestSummary, &Arc<FakeForge>, &Entity<LivePullRequest>, &mut App),
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
     init(cx);
@@ -114,7 +114,7 @@ fn a_pull_request_that_couldn_t_be_downloaded_reads_when_tried_again(cx: &mut Te
 
 #[gpui::test]
 fn the_files_wait_for_the_forge_under_what_the_list_knows(cx: &mut TestAppContext) {
-    let slow = |_: &mut _, _: &_, pull: &Entity<ForgePullRequest>, cx: &mut App| {
+    let slow = |_: &mut _, _: &_, pull: &Entity<LivePullRequest>, cx: &mut App| {
         let held = pull.update(cx, |pull, cx| pull.hold(cx));
         let wait = cx.background_executor().timer(SLOW * 4);
         let answers = cx.background_spawn(async move {
@@ -207,7 +207,7 @@ fn a_sign_in_that_ends_takes_why_it_failed_away(cx: &mut TestAppContext) {
 /// The fake has nothing for the commit the list knew.
 #[gpui::test]
 fn commits_pushed_since_the_list_was_read_are_the_ones_on_the_page(cx: &mut TestAppContext) {
-    let older = |pull: &mut PullRequest, _: &_, _: &_, _: &mut _| {
+    let older = |pull: &mut PullRequestSummary, _: &_, _: &_, _: &mut _| {
         pull.head_commit = "0".repeat(40);
     };
     let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, older, cx);
@@ -294,11 +294,11 @@ fn the_overview_stays_put_when_its_text_wraps_differently(cx: &mut TestAppContex
 
 #[gpui::test]
 fn only_a_failed_check_lists_the_checks_by_itself(cx: &mut TestAppContext) {
-    let fail_one = |full: &mut FullPullRequest| full.checks[3].state = CheckState::Failed;
+    let fail_one = |full: &mut PullRequest| full.checks[3].state = CheckState::Failed;
     let (_, cx) = page_with(Arc::new(FakeGit::default()), fail_one, cx);
     assert!(cx.debug_bounds("passed-checks").is_some());
 
-    let run_one = |full: &mut FullPullRequest| full.checks[3].state = CheckState::Running;
+    let run_one = |full: &mut PullRequest| full.checks[3].state = CheckState::Running;
     let (_, cx) = page_with(Arc::new(FakeGit::default()), run_one, cx);
     assert!(cx.debug_bounds("passed-checks").is_none());
     let checks = cx.debug_bounds("checks").unwrap();
@@ -324,7 +324,7 @@ fn listing_the_checks_moves_the_files_down_and_folding_them_moves_them_back(
     assert_eq!(turned(), listed);
 }
 
-fn unreviewed(full: &mut FullPullRequest) {
+fn unreviewed(full: &mut PullRequest) {
     full.pull.reviews.clear();
     full.threads.clear();
 }
@@ -334,7 +334,7 @@ fn newest_goes_to_the_end_of_a_conversation_too_long_for_the_page(cx: &mut TestA
     let (_, cx) = page(Arc::new(FakeGit::default()), cx);
     assert!(cx.debug_bounds("button:Newest").is_none());
 
-    let talk = |full: &mut FullPullRequest| {
+    let talk = |full: &mut PullRequest| {
         unreviewed(full);
         let more = (0..20).map(|age| reading::remark("wanda", None, age, "Still waiting."));
         full.remarks.extend(more);
@@ -351,7 +351,7 @@ fn newest_goes_to_the_end_of_a_conversation_too_long_for_the_page(cx: &mut TestA
 
 #[gpui::test]
 fn a_bot_s_remark_opens_and_folds_when_it_s_clicked(cx: &mut TestAppContext) {
-    let only_a_bot = |full: &mut FullPullRequest| {
+    let only_a_bot = |full: &mut PullRequest| {
         unreviewed(full);
         let text = "Coverage went up.\n\nBy a lot.\n\nIn every file.";
         full.remarks = vec![reading::remark("coverage-bot", None, 5, text)];
@@ -372,7 +372,7 @@ fn a_bot_s_remark_opens_and_folds_when_it_s_clicked(cx: &mut TestAppContext) {
 #[gpui::test]
 fn other_comments_show_under_the_reviews_once_their_line_is_clicked(cx: &mut TestAppContext) {
     // So the line is on screen.
-    let fewer = |full: &mut FullPullRequest| full.threads.clear();
+    let fewer = |full: &mut PullRequest| full.threads.clear();
     let (view, cx) = page_with(Arc::new(FakeGit::default()), fewer, cx);
     let mut turned = || {
         let fold = cx.debug_bounds("thread-fold").unwrap();
@@ -390,7 +390,7 @@ fn other_comments_show_under_the_reviews_once_their_line_is_clicked(cx: &mut Tes
 
 /// Clicks the only line comment on the overview.
 fn click_line_comment(
-    with: fn(&mut FullPullRequest),
+    with: fn(&mut PullRequest),
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
     let (view, cx) = page_with(Arc::new(FakeGit::default()), with, cx);
@@ -420,7 +420,7 @@ fn a_line_comment_opens_on_its_line_in_the_code(cx: &mut TestAppContext) {
 fn a_line_comment_on_old_code_opens_in_the_list_which_goes_back_to_the_overview(
     cx: &mut TestAppContext,
 ) {
-    let outdated = |full: &mut FullPullRequest| {
+    let outdated = |full: &mut PullRequest| {
         full.threads.truncate(1);
         full.threads[0].place = ReviewPlace::Outdated("-let id = 1;".into());
     };

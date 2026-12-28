@@ -7,7 +7,7 @@ use std::{collections::HashSet, mem, path::PathBuf, time::Duration};
 use components::IconName;
 use gpui::{App, Context, Entity, SharedString, Subscription, Task};
 use model::{
-    Notice, Notices, Origin, ProjectId, PullRequest, PullRequestList, PullRequests, Severity,
+    Notice, Notices, Origin, ProjectId, PullRequestList, PullRequestSummary, PullRequests, Severity,
 };
 use settings::Settings;
 
@@ -269,7 +269,7 @@ impl Finder {
     pub fn nearby<'a>(
         &'a self,
         cx: &'a App,
-    ) -> impl Iterator<Item = (&'a PullRequest, &'a SharedString)> {
+    ) -> impl Iterator<Item = (&'a PullRequestSummary, &'a SharedString)> {
         let pulls = self.pulls(cx);
         let nearby = self.nearby.iter();
         nearby.filter_map(move |(number, file)| Some((pulls?.get(*number)?, file)))
@@ -280,7 +280,7 @@ impl Finder {
         self.list.read(cx).pulls()
     }
 
-    pub fn open<'a>(&self, cx: &'a App) -> &'a [PullRequest] {
+    pub fn open<'a>(&self, cx: &'a App) -> &'a [PullRequestSummary] {
         self.pulls(cx).map_or(&[], |pulls| &pulls.open)
     }
 

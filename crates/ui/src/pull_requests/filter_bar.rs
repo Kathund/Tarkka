@@ -5,7 +5,7 @@ use components::{
     ReviewMark, StatusMark, label_color,
 };
 use gpui::{AnyElement, App, Context, Div, Focusable, Window, actions, div, prelude::*};
-use model::{PullRequest, PullRequestList};
+use model::{PullRequestList, PullRequestSummary};
 use strum::VariantArray;
 use theme::{ActiveTheme, IconSize, Typeset, dp, program_color};
 
@@ -225,7 +225,12 @@ impl Page {
         }
     }
 
-    fn custom_size(&self, size: Option<Size>, open: &[PullRequest], cx: &Context<Self>) -> Div {
+    fn custom_size(
+        &self,
+        size: Option<Size>,
+        open: &[PullRequestSummary],
+        cx: &Context<Self>,
+    ) -> Div {
         let colors = &cx.theme().colors;
         let shown = size.unwrap_or(Size::ANY);
         let slider = RangeSlider::new("size", sizes(open), (shown.from, shown.to)).on_change(
@@ -263,7 +268,7 @@ impl Page {
     }
 }
 
-fn choice_mark(value: &Value, open: &[PullRequest], cx: &App) -> Option<AnyElement> {
+fn choice_mark(value: &Value, open: &[PullRequestSummary], cx: &App) -> Option<AnyElement> {
     let colors = &cx.theme().colors;
     let icon = |name, color| {
         Icon::new(name)

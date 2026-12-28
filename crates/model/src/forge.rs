@@ -7,8 +7,7 @@ use anyhow::Result;
 use gpui::SharedString;
 
 use crate::{
-    DiffLine, ForgeId, FullPullRequest, NextPart, PullRequestPart, ReviewComment, ReviewThread,
-    Verdict,
+    DiffLine, ForgeId, NextPart, PullRequest, PullRequestPart, ReviewComment, ReviewThread, Verdict,
 };
 
 /// A repository on a forge.
@@ -42,7 +41,7 @@ pub trait ForgeBackend: Send + Sync + fmt::Debug {
         after: Option<&NextPart>,
     ) -> Result<PullRequestPart>;
     /// The pull request with that number, with every thread and remark.
-    fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<FullPullRequest>;
+    fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<PullRequest>;
 
     /// How many lines from a change a comment can be, where the lines next to one are 1 from it.
     /// Only its first and its last line have to be that near, each to any change in the file. This

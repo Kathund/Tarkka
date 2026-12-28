@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::{
     api::Api,
     pages::PageAnswer,
-    pull::{self, PullRequestAnswer},
+    pull::{self, PullRequestSummaryAnswer},
 };
 
 /// How many are in a part. On a repository with 70 checks to a pull request, 25 take 3 to 4 seconds
@@ -27,7 +27,7 @@ struct OpenAnswer {
 struct PullRequestsAnswer {
     total_count: usize,
     #[serde(flatten)]
-    page: PageAnswer<PullRequestAnswer>,
+    page: PageAnswer<PullRequestSummaryAnswer>,
 }
 
 pub(crate) fn open(

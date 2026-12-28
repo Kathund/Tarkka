@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 
 use anyhow::Result;
 use jiff::Timestamp;
-use model::{Check, ForgeId, Label, PullRequest, Review, Verdict};
+use model::{Check, ForgeId, Label, PullRequestSummary, Review, Verdict};
 use serde::{Deserialize, de::IgnoredAny};
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct PullRequestAnswer {
+pub(crate) struct PullRequestSummaryAnswer {
     id: String,
     number: usize,
     url: String,
@@ -120,7 +120,7 @@ struct FirstCheckSuiteAnswer {
 /// What to read of whoever wrote something, for an [`ActorAnswer`].
 pub(crate) const AUTHOR: &str = "author { __typename login }";
 
-/// What to read of a pull request, for a [`PullRequestAnswer`].
+/// What to read of a pull request, for a [`PullRequestSummaryAnswer`].
 pub(crate) fn fields() -> String {
     let checks = checks::fields();
     let reviews = format!("nodes {{ {AUTHOR} state submittedAt }}");
@@ -140,12 +140,12 @@ pub(crate) fn fields() -> String {
     )
 }
 
-impl PullRequestAnswer {
+impl PullRequestSummaryAnswer {
     /// The pull request, and the checks it counts.
-    pub(crate) fn read(self, api: &Api) -> Result<(PullRequest, Vec<Check>)> {
+    pub(crate) fn read(self, api: &Api) -> Result<(PullRequestSummary, Vec<Check>)> {
         let checks = checks::read(api, self.status_check_rollup)?;
         let newest = self.commits.into_iter().next();
-        let pull = PullRequest {
+        let pull = PullRequestSummary {
             id: ForgeId(self.id),
             number: self.number,
             url: self.url,

@@ -21,7 +21,7 @@ mod write;
 
 use anyhow::Result;
 use model::{
-    ForgeBackend, ForgeId, ForgeRepository, FullPullRequest, NewComment, NewReview, NextPart,
+    ForgeBackend, ForgeId, ForgeRepository, NewComment, NewReview, NextPart, PullRequest,
     PullRequestPart, ReviewComment, ReviewThread,
 };
 
@@ -54,7 +54,7 @@ impl ForgeBackend for GitHub {
         list::open(&self.api, repository, after)
     }
 
-    fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<FullPullRequest> {
+    fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<PullRequest> {
         full::read(&self.api, repository, number)
     }
 

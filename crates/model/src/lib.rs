@@ -15,11 +15,11 @@ mod emulator;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod forge;
-mod forge_pull_request;
 mod generation;
 mod git;
 mod git_problem;
 mod language_server;
+mod live_pull_request;
 mod load;
 mod notice;
 mod notices;
@@ -63,9 +63,6 @@ pub use forge::{
     ForgeBackend, ForgeCli, ForgeProblem, ForgeRepository, NewComment, NewReview, TokenSource,
     WriteProblem,
 };
-pub use forge_pull_request::{
-    ForgePullRequest, NotSaved, PendingComment, PendingId, SAVE_AGAIN_AFTER,
-};
 pub(crate) use generation::Ticket;
 pub use git::{
     ChangedFile, Checkout, Comparison, ConflictSides, Earlier, GitBackend, Identity, Merged,
@@ -77,6 +74,9 @@ pub use language_server::{
     Definition, Diagnostic, DiagnosticSeverity, FileEvent, Hover, InlayHint, InlayHintKind,
     LanguageGroup, LanguageServerBackend, LanguageSession, Reply, ServerOption, ServerOptions,
     ServerProvider, SessionFile, Stamped, Started, Starting,
+};
+pub use live_pull_request::{
+    LivePullRequest, NotSaved, PendingComment, PendingId, SAVE_AGAIN_AFTER,
 };
 pub use load::{Load, ReadError};
 pub use notice::{Detail, Fix, FixStep, FixtureGap, Notice, Origin, Severity};
@@ -92,8 +92,8 @@ pub use projects::{
 };
 pub use pty::{Exit, GridSize, Pty, PtyBackend, PtyEvent, PtyProcess};
 pub use pull_request::{
-    ChangedPaths, Check, CheckState, Checks, ForgeId, FullPullRequest, Label, NextPart,
-    PullRequest, PullRequestPart, PullRequests, Review, Verdict,
+    ChangedPaths, Check, CheckState, Checks, ForgeId, Label, NextPart, PullRequest,
+    PullRequestPart, PullRequestSummary, PullRequests, Review, Verdict,
 };
 pub use pull_request_list::{PullRequestList, PullRequestLists, Unread};
 pub use recent::{RecentBackend, RecentProject};

@@ -1,7 +1,7 @@
 //! The pull request that's open in place of the list, and the way back to it.
 
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
-use model::{PullRequest, PullRequestLists};
+use model::{PullRequestLists, PullRequestSummary};
 
 use super::{Panel, ProjectView};
 use crate::reading::{ReadingEvent, ReadingView};
@@ -15,7 +15,7 @@ impl ProjectView {
     /// Asks for trust first, since reading its files can download them.
     pub(super) fn open_pull_request(
         &mut self,
-        pull: PullRequest,
+        pull: PullRequestSummary,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

@@ -2,7 +2,7 @@ use std::{rc::Rc, sync::Arc};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, size};
 use model::{
-    DiffLine, ForgePullRequest, Projects, PullRequest, ReviewPlace, Rope, TokenSource,
+    DiffLine, LivePullRequest, Projects, PullRequestSummary, ReviewPlace, Rope, TokenSource,
     WriteProblem,
     fixtures::{FakeGit, TARKKA_ROOT, reading, trusting},
 };
@@ -18,8 +18,8 @@ use crate::{
 /// none.
 struct Shown {
     projects: Entity<Projects>,
-    pull: PullRequest,
-    on_forge: Entity<ForgePullRequest>,
+    pull: PullRequestSummary,
+    on_forge: Entity<LivePullRequest>,
 }
 
 impl Shown {

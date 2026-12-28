@@ -3,8 +3,8 @@ use std::{path::Path, sync::Mutex, time::SystemTime};
 use jiff::Timestamp;
 use model::{
     ChangedPaths, Check, CheckState, Checks, CommentOnForge, DiffLine, ForgeId, ForgeProblem,
-    Label, PullRequest, Remark, Review, ReviewComment, ReviewPlace, ReviewThread, ThreadOnForge,
-    TokenSource, Verdict, WriteProblem,
+    Label, PullRequestSummary, Remark, Review, ReviewComment, ReviewPlace, ReviewThread,
+    ThreadOnForge, TokenSource, Verdict, WriteProblem,
     fixtures::contract::forge::{Served, fails_with},
 };
 use serde_json::{Value, json};
@@ -51,7 +51,7 @@ fn with(mut value: Value, changes: Value) -> Value {
 }
 
 /// A pull request last updated on the day of its number, as GitHub answers and as it should read.
-fn quiet(number: usize) -> (Value, PullRequest) {
+fn quiet(number: usize) -> (Value, PullRequestSummary) {
     let updated = day(number as u32);
     let answer = json!({
         "id": format!("pull-{number}"),
@@ -80,7 +80,7 @@ fn quiet(number: usize) -> (Value, PullRequest) {
         ] },
         "statusCheckRollup": null,
     });
-    let pull = PullRequest {
+    let pull = PullRequestSummary {
         id: ForgeId(format!("pull-{number}")),
         number,
         url: format!("https://github.com/ferry/ferry/pull/{number}"),
@@ -111,7 +111,7 @@ fn quiet(number: usize) -> (Value, PullRequest) {
 /// A pull request with something in every field, stacked on one that merged. Its newest commit was
 /// made on the 2nd and pushed on the 4th. Amal approved it, then only commented. Noor was
 /// asked to look again, which leaves them out of the latest reviews.
-fn busy() -> (Value, PullRequest) {
+fn busy() -> (Value, PullRequestSummary) {
     let (answer, pull) = quiet(12);
     let review =
         |by, state, date| json!({ "author": person(by), "state": state, "submittedAt": day(date) });
@@ -168,7 +168,7 @@ fn busy() -> (Value, PullRequest) {
         verdict,
         at: at(&day(date)),
     };
-    let pull = PullRequest {
+    let pull = PullRequestSummary {
         author: "vera".into(),
         draft: false,
         labels: vec![Label {
@@ -247,7 +247,7 @@ fn read_thread(id: &str, place: ReviewPlace) -> ReviewThread {
 }
 
 /// [`busy`] with what was said about it. Its second page of threads is [`more_threads`].
-fn discussed() -> (Value, FullPullRequest) {
+fn discussed() -> (Value, PullRequest) {
     let (answer, pull) = busy();
     let on_lines = json!({
         "line": 12, "startLine": 10, "startDiffSide": "LEFT",
@@ -303,7 +303,7 @@ fn discussed() -> (Value, FullPullRequest) {
         at: at(&day(date)),
         verdict,
     };
-    let full = FullPullRequest {
+    let full = PullRequest {
         pull,
         description: "Only at *noon*.".into(),
         checks: vec![

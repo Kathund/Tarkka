@@ -4,7 +4,7 @@ use futures::channel::oneshot;
 
 use super::*;
 
-impl ForgePullRequest {
+impl LivePullRequest {
     /// Keeps the calls made from now on waiting until what it gives is dropped.
     pub fn hold(&mut self, cx: &mut Context<Self>) -> oneshot::Sender<()> {
         let (held, let_go) = oneshot::channel();

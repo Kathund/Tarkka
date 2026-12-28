@@ -11,8 +11,8 @@ use anyhow::{Error, Result};
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Global, Task, WeakEntity};
 
 use crate::{
-    Backend, Failure, ForgeBackend, ForgeProblem, ForgePullRequest, ForgeRepository, NextPart,
-    Origin, PullRequest, PullRequestPart, PullRequests, ReadError,
+    Backend, Failure, ForgeBackend, ForgeProblem, ForgeRepository, LivePullRequest, NextPart,
+    Origin, PullRequestPart, PullRequestSummary, PullRequests, ReadError,
 };
 
 /// How long a list goes for each part it took to read, before it's old enough to read again
@@ -30,7 +30,7 @@ pub struct PullRequestLists {
     /// By the repository's remotes, which its worktrees have in common.
     lists: HashMap<Vec<String>, Entity<PullRequestList>>,
     /// Each pull request that was opened, which has comments that may not be saved yet.
-    opened: Vec<Entity<ForgePullRequest>>,
+    opened: Vec<Entity<LivePullRequest>>,
 }
 
 struct GlobalLists(Entity<PullRequestLists>);
@@ -75,21 +75,21 @@ impl PullRequestLists {
     pub fn open(
         &mut self,
         repository: ForgeRepository,
-        pull: PullRequest,
+        pull: PullRequestSummary,
         cx: &mut App,
-    ) -> Option<Entity<ForgePullRequest>> {
+    ) -> Option<Entity<LivePullRequest>> {
         let mut opened = self.opened.iter();
         if let Some(open) = opened.find(|it| it.read(cx).is(&repository, pull.number)) {
             return Some(open.clone());
         }
         let backend = self.backend.clone()?;
-        let open = cx.new(|_| ForgePullRequest::new(backend, repository, pull));
+        let open = cx.new(|_| LivePullRequest::new(backend, repository, pull));
         self.opened.push(open.clone());
         Some(open)
     }
 
     /// Every pull request that was opened since Tarkka started.
-    pub fn opened(cx: &App) -> &[Entity<ForgePullRequest>] {
+    pub fn opened(cx: &App) -> &[Entity<LivePullRequest>] {
         let lists = cx.try_global::<GlobalLists>();
         lists.map_or(&[], |lists| &lists.0.read(cx).opened)
     }

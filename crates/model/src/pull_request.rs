@@ -17,7 +17,7 @@ use crate::{Remark, ReviewThread};
 pub struct ForgeId(pub String);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PullRequest {
+pub struct PullRequestSummary {
     pub id: ForgeId,
     pub number: usize,
     /// Its page on the forge.
@@ -170,7 +170,7 @@ pub enum Verdict {
     Dismissed,
 }
 
-impl PullRequest {
+impl PullRequestSummary {
     /// The folders its files are in, by the name people know them by.
     pub fn folders(&self) -> &[SharedString] {
         &self.paths.folders
@@ -199,8 +199,8 @@ impl PullRequest {
 
 /// One pull request with everything said about it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FullPullRequest {
-    pub pull: PullRequest,
+pub struct PullRequest {
+    pub pull: PullRequestSummary,
     /// Markdown, and empty when its author wrote none.
     pub description: String,
     pub checks: Vec<Check>,
@@ -217,7 +217,7 @@ pub struct PullRequestPart {
     /// The name the person looking goes by on the forge.
     pub me: SharedString,
     /// The one updated last comes first, here and from one part to the next.
-    pub pulls: Vec<PullRequest>,
+    pub pulls: Vec<PullRequestSummary>,
     /// How many are open, counting those in the other parts.
     pub total: usize,
     /// `None` when this is the last.
@@ -234,7 +234,7 @@ pub struct PullRequests {
     /// The name they go by on the forge.
     pub me: SharedString,
     /// The one updated last comes first.
-    pub open: Vec<PullRequest>,
+    pub open: Vec<PullRequestSummary>,
     /// The numbers of the ones with commits pushed since they last read them.
     pub unread: HashSet<usize>,
 }
@@ -257,7 +257,7 @@ impl PullRequests {
 
     /// Other people's that change one of `files` too, such as those their branch changes, with the
     /// first such file. The one with the most in common comes first.
-    pub fn nearby(&self, files: &HashSet<PathBuf>) -> Vec<(&PullRequest, &Path)> {
+    pub fn nearby(&self, files: &HashSet<PathBuf>) -> Vec<(&PullRequestSummary, &Path)> {
         let others = self.open.iter().filter(|pull| pull.author != self.me);
         let mut nearby: Vec<_> = others
             .filter_map(|pull| {
@@ -273,12 +273,12 @@ impl PullRequests {
             .collect()
     }
 
-    pub fn get(&self, number: usize) -> Option<&PullRequest> {
+    pub fn get(&self, number: usize) -> Option<&PullRequestSummary> {
         self.open.iter().find(|pull| pull.number == number)
     }
 
     /// The ones waiting for their review.
-    pub fn wanted(&self) -> impl Iterator<Item = &PullRequest> {
+    pub fn wanted(&self) -> impl Iterator<Item = &PullRequestSummary> {
         self.open.iter().filter(|pull| pull.wants_you)
     }
 

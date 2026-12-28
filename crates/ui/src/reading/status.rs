@@ -4,7 +4,7 @@ use components::{
     Avatar, Button, ButtonStyle, FadeText, Icon, IconName, ReviewMark, Spinner, text_tooltip,
 };
 use gpui::{AnyElement, App, Context, Div, ElementId, SharedString, div, prelude::*};
-use model::{Check, CheckState, Checks, FullPullRequest, PullRequest};
+use model::{Check, CheckState, Checks, PullRequest, PullRequestSummary};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
 use super::ReadingView;
@@ -24,7 +24,7 @@ pub(super) struct Status {
 }
 
 impl Status {
-    pub fn new(full: &FullPullRequest) -> Self {
+    pub fn new(full: &PullRequest) -> Self {
         let mut status = Self {
             checks: full.checks.clone(),
             waiting_on: full.waiting_on.clone(),
@@ -118,7 +118,7 @@ impl ReadingView {
     pub(super) fn draw_status(
         &self,
         status: &Status,
-        pull: &PullRequest,
+        pull: &PullRequestSummary,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let colors = &cx.theme().colors;
@@ -258,7 +258,7 @@ impl ReadingView {
 }
 
 /// What each reviewer said last, and who's still to say something.
-fn reviewers(status: &Status, pull: &PullRequest, cx: &App) -> Div {
+fn reviewers(status: &Status, pull: &PullRequestSummary, cx: &App) -> Div {
     let colors = &cx.theme().colors;
     let who = pull.reviews.iter().map(|review| {
         let mark = mark(review.verdict);

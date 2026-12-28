@@ -2,7 +2,7 @@ use gpui::TestAppContext;
 
 use super::*;
 use crate::{
-    PullRequest,
+    PullRequestSummary,
     fixtures::{FakeForge, as_of, pull_requests::busy},
 };
 
@@ -44,7 +44,7 @@ fn read_with_first_part(
     drop(watching);
 }
 
-fn open(list: &Entity<PullRequestList>, cx: &mut TestAppContext) -> Vec<PullRequest> {
+fn open(list: &Entity<PullRequestList>, cx: &mut TestAppContext) -> Vec<PullRequestSummary> {
     list.read_with(cx, |list, _| list.pulls().unwrap().open.clone())
 }
 

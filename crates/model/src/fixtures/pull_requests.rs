@@ -9,9 +9,9 @@ use std::{
 
 use super::{HOUR, as_of, reading::on_forge};
 use crate::{
-    ChangedPaths, Check, CheckState, Checks, DiffLine, ForgeId, FullPullRequest, Label,
-    PullRequest, PullRequestCommits, PullRequestPart, PullRequests, Remark, Review, ReviewComment,
-    ReviewPlace, ReviewThread, Verdict,
+    ChangedPaths, Check, CheckState, Checks, DiffLine, ForgeId, Label, PullRequest,
+    PullRequestCommits, PullRequestPart, PullRequestSummary, PullRequests, Remark, Review,
+    ReviewComment, ReviewPlace, ReviewThread, Verdict,
 };
 
 pub(super) const ME: &str = "vera";
@@ -33,8 +33,8 @@ fn pull(
     title: &str,
     lines: (usize, usize),
     hours: u64,
-) -> PullRequest {
-    PullRequest {
+) -> PullRequestSummary {
+    PullRequestSummary {
         id: ForgeId(format!("pull-{number}")),
         number,
         url: format!("https://github.com/ferry/ferry/pull/{number}"),
@@ -89,7 +89,7 @@ fn review(by: &str, verdict: Verdict, days: u64) -> Review {
 }
 
 /// The parts the samples set one at a time.
-impl PullRequest {
+impl PullRequestSummary {
     fn with(mut self, change: impl FnOnce(&mut Self)) -> Self {
         change(&mut self);
         self
@@ -130,7 +130,7 @@ impl PullRequest {
 }
 
 /// The newest of the busy repository's, which show every state one can be in.
-fn newest() -> Vec<PullRequest> {
+fn newest() -> Vec<PullRequestSummary> {
     use Verdict::{Approved, ChangesRequested, Commented, Dismissed};
     vec![
         pull(
@@ -427,7 +427,7 @@ fn mixed(index: usize, draw: usize, below: usize) -> usize {
 }
 
 /// The older ones, numbered down from the newest, spread the same way on every run.
-fn older(count: usize) -> Vec<PullRequest> {
+fn older(count: usize) -> Vec<PullRequestSummary> {
     const OTHERS: &[&str] = &[
         "maren", "tobias", "ilka", "piotr", "amal", "dorte", "kaito", "wanda", "joaquin", "freya",
         "emil", "noor",
@@ -487,7 +487,7 @@ fn older(count: usize) -> Vec<PullRequest> {
 
 /// As they read once every part is in, with those numbered in `wanted` waiting for a review and
 /// each of `stacks` on each other.
-fn read(mut open: Vec<PullRequest>, wanted: &[usize], stacks: &[&[usize]]) -> PullRequests {
+fn read(mut open: Vec<PullRequestSummary>, wanted: &[usize], stacks: &[&[usize]]) -> PullRequests {
     for pull in &mut open {
         pull.wants_you = wanted.contains(&pull.number);
         let stack = stacks.iter().find(|stack| stack.contains(&pull.number));
@@ -528,7 +528,7 @@ pub fn branch_files() -> HashSet<PathBuf> {
 }
 
 /// `pull` before anyone says a word, with a check for each it counts and one that was skipped.
-pub fn unsaid(pull: PullRequest) -> FullPullRequest {
+pub fn unsaid(pull: PullRequestSummary) -> PullRequest {
     const NAMES: [&str; 12] = [
         "lint",
         "format",
@@ -564,7 +564,7 @@ pub fn unsaid(pull: PullRequest) -> FullPullRequest {
             .then(|| pull.pushed + Duration::from_secs(200 + 10 * name.len() as u64)),
         log: Some(format!("{}/checks/{}", pull.url, name.replace(' ', "-"))),
     };
-    FullPullRequest {
+    PullRequest {
         description: String::new(),
         checks: (NAMES.into_iter().zip(states))
             .chain([("release", CheckState::Skipped)])
@@ -579,7 +579,7 @@ pub fn unsaid(pull: PullRequest) -> FullPullRequest {
 
 /// One of [`busy`]'s with everything said about it: a thread in each kind of place, one of them
 /// not sent yet, and a remark from each reviewer and a bot.
-pub fn discussed() -> FullPullRequest {
+pub fn discussed() -> PullRequest {
     let thread = |place, comments: &[(&str, &str)]| {
         let comments = comments.iter();
         let comments = comments.map(|&(author, text)| ReviewComment::local(author, text));
@@ -615,7 +615,7 @@ pub fn discussed() -> FullPullRequest {
         at: ago(days * 24),
         verdict,
     };
-    FullPullRequest {
+    PullRequest {
         description: "Two people agree on a trade, and the *office* only hears about it.".into(),
         threads,
         remarks: vec![
@@ -640,7 +640,7 @@ pub fn discussed() -> FullPullRequest {
 }
 
 /// The one [`super::reading::everyday`] has the files of.
-pub(super) fn everyday_pull() -> PullRequest {
+pub(super) fn everyday_pull() -> PullRequestSummary {
     pull(418, "ragna", "Hold boats for late trains", (342, 44), 1)
 }
 

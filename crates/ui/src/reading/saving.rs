@@ -3,8 +3,7 @@
 
 use gpui::{App, Context, SharedString, Task};
 use model::{
-    ForgeProblem, ForgePullRequest, NotSaved, PendingComment, ReviewPlace, TokenSource,
-    WriteProblem,
+    ForgeProblem, LivePullRequest, NotSaved, PendingComment, ReviewPlace, TokenSource, WriteProblem,
 };
 
 use super::{
@@ -210,7 +209,7 @@ impl ReadingView {
 
 impl Comment {
     /// Takes how saving it goes. Returns whether that has just started.
-    fn note(&mut self, pending: &PendingComment, review: &ForgePullRequest) -> bool {
+    fn note(&mut self, pending: &PendingComment, review: &LivePullRequest) -> bool {
         self.included = pending.unsent.included;
         self.copied = pending.unsent.copied;
         self.state.rewritten();
@@ -224,7 +223,7 @@ impl Comment {
 }
 
 impl Failed {
-    fn new(pending: &PendingComment, failed: &NotSaved, forge: &ForgePullRequest) -> Self {
+    fn new(pending: &PendingComment, failed: &NotSaved, forge: &LivePullRequest) -> Self {
         let done = match failed.deleting {
             true => "deleted",
             false => "saved",

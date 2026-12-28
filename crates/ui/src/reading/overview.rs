@@ -8,7 +8,7 @@ use gpui::{
     App, Context, Div, IntoElement, Pixels, SharedString, Size, Task, Window, div, prelude::*,
 };
 use markdown::Document;
-use model::{FullPullRequest, PullRequest};
+use model::{PullRequest, PullRequestSummary};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, WindowTheme, dp};
 
 use super::{
@@ -23,7 +23,7 @@ const PADDING_X: Dp = dp(24.);
 const PADDING_BOTTOM: Dp = dp(28.);
 
 pub(super) struct Overview {
-    pub pull: PullRequest,
+    pub pull: PullRequestSummary,
     /// Whether `pull` is all that's known of it so far.
     opening: bool,
     pub status: Status,
@@ -53,8 +53,8 @@ struct TopFrom {
 
 impl Overview {
     /// With only what the list knows of it.
-    pub fn opening(pull: PullRequest, cx: &mut Context<ReadingView>) -> Self {
-        let unsaid = FullPullRequest {
+    pub fn opening(pull: PullRequestSummary, cx: &mut Context<ReadingView>) -> Self {
+        let unsaid = PullRequest {
             pull,
             description: String::new(),
             checks: Vec::new(),
@@ -69,7 +69,7 @@ impl Overview {
     }
 
     /// `issues` is what the address of a number such as `#12` starts with.
-    pub fn new(full: &FullPullRequest, issues: &str, cx: &mut Context<ReadingView>) -> Self {
+    pub fn new(full: &PullRequest, issues: &str, cx: &mut Context<ReadingView>) -> Self {
         let mut overview = Self {
             pull: full.pull.clone(),
             opening: false,
@@ -170,7 +170,7 @@ impl ReadingView {
         self.measured = None;
     }
 
-    fn updated(&self, pull: &PullRequest, cx: &Context<Self>) -> SharedString {
+    fn updated(&self, pull: &PullRequestSummary, cx: &Context<Self>) -> SharedString {
         let age = age(self.projects.read(cx).now(), pull.updated);
         match age.is_empty() {
             // The forge's clock can be ahead of this one.
@@ -274,7 +274,7 @@ impl ReadingView {
     }
 
     /// Who wrote it, where it merges, its size and age, and the way to its page.
-    fn about(&self, pull: &PullRequest, cx: &Context<Self>) -> Div {
+    fn about(&self, pull: &PullRequestSummary, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let colors = &theme.colors;
         let part = || div().flex().min_w_0().items_center().gap(dp(6.));

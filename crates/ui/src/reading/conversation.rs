@@ -7,7 +7,7 @@ mod review;
 
 use components::{Button, ButtonStyle, IconName, ThreadCard, ThreadFold, height_at};
 use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
-use model::{FullPullRequest, Remark};
+use model::{PullRequest, Remark};
 use theme::{ActiveTheme, Density, Dp, Typeset, dp};
 
 use self::{entry::Entry, review::Review};
@@ -41,7 +41,7 @@ enum Piece {
 
 impl Conversation {
     /// `issues` is what the address of a number such as `#12` starts with.
-    pub fn new(full: &FullPullRequest, issues: &str) -> Self {
+    pub fn new(full: &PullRequest, issues: &str) -> Self {
         let mut remarks: Vec<&Remark> = full.remarks.iter().collect();
         let reviews = review::reviews(full, issues, &mut remarks);
         let others = remarks.into_iter().map(|remark| {

@@ -10,7 +10,8 @@ use gpui::SharedString;
 
 use crate::{
     Branch, Changes, ConflictSide, FileChange, FileVersions, ForgeRepository, GitProblem, Loss,
-    PullRequest, RemoteBranch, Source, TomlFile, Trust, Unmerged, Version, Worktree, WorktreeFiles,
+    PullRequestSummary, RemoteBranch, Source, TomlFile, Trust, Unmerged, Version, Worktree,
+    WorktreeFiles,
 };
 
 /// Calls block, so models run them off the UI thread. Each call that runs Git takes the
@@ -326,7 +327,7 @@ pub struct PullRequestCommits {
 }
 
 impl PullRequestCommits {
-    pub fn new(repository: &ForgeRepository, pull: &PullRequest) -> Self {
+    pub fn new(repository: &ForgeRepository, pull: &PullRequestSummary) -> Self {
         Self {
             remote: repository.remote.clone(),
             base: pull.base_commit.clone(),

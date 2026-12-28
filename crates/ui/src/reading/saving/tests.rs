@@ -3,7 +3,7 @@ use std::{rc::Rc, sync::Arc};
 use futures::channel::oneshot;
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, size};
 use model::{
-    DiffLine, ForgeBackend as _, ForgePullRequest, ForgeRepository, Projects, PullRequest,
+    DiffLine, ForgeBackend as _, ForgeRepository, LivePullRequest, Projects, PullRequestSummary,
     SAVE_AGAIN_AFTER,
     fixtures::{FakeForge, FakeGit, TARKKA_ROOT, reading, trusting},
 };
@@ -19,10 +19,10 @@ use crate::{
 struct Shown<'a> {
     git: Arc<FakeGit>,
     projects: Entity<Projects>,
-    pull: PullRequest,
+    pull: PullRequestSummary,
     forge: Arc<FakeForge>,
     repository: ForgeRepository,
-    on_forge: Entity<ForgePullRequest>,
+    on_forge: Entity<LivePullRequest>,
     /// `None` while it's closed.
     view: Option<Entity<ReadingView>>,
     cx: &'a mut VisualTestContext,

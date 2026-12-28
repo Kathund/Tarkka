@@ -22,7 +22,7 @@ mod unread;
 
 use components::Callback;
 use gpui::{App, AppContext, Entity};
-use model::{Projects, PullRequest};
+use model::{Projects, PullRequestSummary};
 
 #[cfg(feature = "mocks")]
 pub(crate) use mocks::mocks;
@@ -37,7 +37,7 @@ pub(crate) fn views(
     finder: Entity<Finder>,
     projects: Entity<Projects>,
     sign_in: Entity<SignIn>,
-    open: Callback<PullRequest>,
+    open: Callback<PullRequestSummary>,
     cx: &mut App,
 ) -> (Entity<FiltersPanel>, Entity<Page>) {
     let panel = cx.new(|cx| FiltersPanel::new(finder.clone(), cx));

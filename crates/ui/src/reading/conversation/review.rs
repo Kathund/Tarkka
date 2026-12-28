@@ -4,7 +4,7 @@
 use std::time::SystemTime;
 
 use gpui::{AnyElement, Context, Pixels, SharedString, prelude::*};
-use model::{FullPullRequest, Remark, ReviewThread, Verdict};
+use model::{PullRequest, Remark, ReviewThread, Verdict};
 
 use super::{Piece, entry::Entry, line_comment::LineComment};
 use crate::reading::ReadingView;
@@ -16,11 +16,7 @@ pub(super) struct Review {
 
 /// One for each reviewer, with the verdict that still counts, and for anyone else with an open
 /// comment on the code. The oldest comes first. Takes what they show out of `remarks`.
-pub(super) fn reviews(
-    full: &FullPullRequest,
-    issues: &str,
-    remarks: &mut Vec<&Remark>,
-) -> Vec<Review> {
+pub(super) fn reviews(full: &PullRequest, issues: &str, remarks: &mut Vec<&Remark>) -> Vec<Review> {
     let mut reviews: Vec<Review> = Vec::new();
     for known in &full.pull.reviews {
         let shows = |remark: &&Remark| {
@@ -63,13 +59,13 @@ fn starter(thread: &ReviewThread) -> Option<(&str, SystemTime)> {
 
 fn started_by<'a>(
     person: &'a str,
-    full: &'a FullPullRequest,
+    full: &'a PullRequest,
 ) -> impl Iterator<Item = &'a ReviewThread> {
     let threads = full.threads.iter();
     threads.filter(move |thread| starter(thread).is_some_and(|(by, _)| by == person))
 }
 
-fn open_by(person: &str, full: &FullPullRequest, issues: &str) -> Vec<LineComment> {
+fn open_by(person: &str, full: &PullRequest, issues: &str) -> Vec<LineComment> {
     let open = started_by(person, full).filter(|thread| !thread.resolved);
     open.filter_map(|thread| LineComment::new(thread, issues))
         .collect()

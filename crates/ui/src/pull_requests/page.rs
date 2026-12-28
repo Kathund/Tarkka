@@ -7,7 +7,7 @@ use gpui::{
     App, Context, Div, Entity, EntityId, FocusHandle, Focusable, Pixels, ScrollEvent, SharedString,
     UniformListScrollHandle, Window, div, prelude::*, uniform_list,
 };
-use model::{Projects, PullRequest};
+use model::{Projects, PullRequestSummary};
 use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::{
@@ -71,7 +71,7 @@ pub(crate) struct Page {
     /// Read for the time, which mocks hold still.
     projects: Entity<Projects>,
     pub(super) sign_in: Entity<SignIn>,
-    open: Callback<PullRequest>,
+    open: Callback<PullRequestSummary>,
     focus_handle: FocusHandle,
     pub(super) search: Entity<TextInput>,
     pub(super) name: Entity<TextInput>,
@@ -113,7 +113,7 @@ impl Page {
         finder: Entity<Finder>,
         projects: Entity<Projects>,
         sign_in: Entity<SignIn>,
-        open: Callback<PullRequest>,
+        open: Callback<PullRequestSummary>,
         cx: &mut Context<Self>,
     ) -> Self {
         let input = |placeholder: &'static str, cx: &mut Context<Self>| {

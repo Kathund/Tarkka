@@ -16,11 +16,15 @@ use crate::{
     pages::NodesAnswer,
 };
 
+/// GitHub's documentation doesn't say, so this is what it took when tried. Its diffs show as many
+/// lines around a change.
+pub(crate) const COMMENT_REACH: usize = 3;
+
 /// What `addPullRequestReviewThread` gives.
 #[derive(Deserialize)]
 struct AddedThreadAnswer {
-    /// `None` for a line more than 3 from a change, or a file the pull request doesn't change.
-    /// GitHub gives no error for either.
+    /// `None` for a line out of [`COMMENT_REACH`], or a file the pull request doesn't change. GitHub
+    /// gives no error for either.
     thread: Option<NewThreadAnswer>,
 }
 

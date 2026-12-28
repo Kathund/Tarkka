@@ -263,7 +263,10 @@ impl Failed {
                     }
                     ReviewPlace::File => isn_t("The pull request no longer changes this file"),
                     ReviewPlace::Lines { .. } => {
-                        isn_t("GitHub only takes comments within 3 lines of a change")
+                        let reach = forge.comment_reach();
+                        isn_t(&format!(
+                            "GitHub only takes comments within {reach} lines of a change"
+                        ))
                     }
                 },
                 WriteProblem::NewerCommits => {

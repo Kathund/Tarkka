@@ -1,8 +1,9 @@
-//! Comments on lines too far from a change for GitHub to take, which go on the whole file with
+//! Comments on lines too far from a change for the forge to take, which go on the whole file with
 //! those lines quoted in them.
 
 use std::{iter, path::Path};
 
+use gpui::{App, Context};
 use model::ReviewPlace;
 
 use super::{
@@ -14,18 +15,14 @@ use super::{
     writing::Draft,
 };
 
-/// How many unchanged lines can be between a change and a line that GitHub takes a comment on,
-/// counting that one.
-const REACH: usize = 3;
-
-/// Whether GitHub takes a comment that starts or ends on the line in `row`.
-fn is_near(lines: &Lines, row: usize) -> bool {
-    fn reaches<'a>(rows: impl Iterator<Item = &'a PageRow>) -> bool {
+/// Whether the line in `row` is changed or at most `reach` lines from one that is.
+fn is_near(lines: &Lines, row: usize, reach: usize) -> bool {
+    fn reaches<'a>(rows: impl Iterator<Item = &'a PageRow>, reach: usize) -> bool {
         let rows = rows.filter(|row| !row.kind.is_under_line());
-        let mut rows = rows.take_while(|row| row.line().is_some()).take(REACH + 1);
+        let mut rows = rows.take_while(|row| row.line().is_some()).take(reach + 1);
         rows.any(|row| row.changed)
     }
-    reaches(lines.rows[..=row].iter().rev()) || reaches(lines.rows[row..].iter())
+    reaches(lines.rows[..=row].iter().rev(), reach) || reaches(lines.rows[row..].iter(), reach)
 }
 
 impl Draft {
@@ -45,15 +42,17 @@ impl Draft {
 impl ReadingView {
     /// Whether a comment on these lines has to go on the whole file. It never does where no forge
     /// takes it.
-    pub(super) fn is_far(&self, pick: Pick) -> bool {
-        let rows = self.pick_rows(pick).filter(|_| self.saves_comments());
-        rows.is_some_and(|rows| {
-            !(is_near(&self.lines, *rows.start()) && is_near(&self.lines, *rows.end()))
-        })
+    pub(super) fn is_far(&self, pick: Pick, cx: &App) -> bool {
+        let (Some(reader), Some(rows)) = (&self.reader, self.pick_rows(pick)) else {
+            return false;
+        };
+        let reach = reader.forge.read(cx).comment_reach();
+        let is_near = |row| is_near(&self.lines, row, reach);
+        !(is_near(*rows.start()) && is_near(*rows.end()))
     }
 
     /// Moves a comment that the forge didn't take where it was to its whole file.
-    pub(super) fn add_to_file(&mut self, id: CommentId, cx: &mut gpui::Context<Self>) {
+    pub(super) fn add_to_file(&mut self, id: CommentId, cx: &mut Context<Self>) {
         let Some(comment) = self.comments.remove(id) else {
             return;
         };

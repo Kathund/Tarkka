@@ -1,5 +1,6 @@
-//! Reads pull requests from GitHub's GraphQL API and writes on them, with a token from the environment or from
-//! GitHub's own command line tool. Only github.com, not a company's own GitHub server.
+//! Reads pull requests from GitHub's GraphQL API and writes on them, with a token from the
+//! environment or from GitHub's own command line tool. Only github.com, not a company's own GitHub
+//! server.
 //!
 //! A type whose name ends in `Answer` is a piece of GitHub's JSON, with only the fields a query asks
 //! for, and optional where GitHub's schema says they may be null. What the app works with is in
@@ -55,6 +56,10 @@ impl ForgeBackend for GitHub {
 
     fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<FullPullRequest> {
         full::read(&self.api, repository, number)
+    }
+
+    fn comment_reach(&self) -> usize {
+        write::COMMENT_REACH
     }
 
     fn save_comment(

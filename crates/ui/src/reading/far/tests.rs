@@ -7,7 +7,7 @@ use crate::{
     reading::lines::{Body, RowKind, Under},
 };
 
-/// GitHub took the same lines on a file changed like this.
+/// GitHub, which reaches 3 lines, took the same ones on a file changed like this.
 #[test]
 fn lines_are_near_a_change_up_to_the_third_unchanged_one() {
     let line = |line| editor::Row::Line {
@@ -23,7 +23,7 @@ fn lines_are_near_a_change_up_to_the_third_unchanged_one() {
     };
     // The next file's change is right under the last line of this one.
     let lines = Lines::new(&[body(0..12), body(5..6)], [comment]);
-    let near = |line| is_near(&lines, lines.row_of(0, DiffLine::New(line)).unwrap());
+    let near = |line| is_near(&lines, lines.row_of(0, DiffLine::New(line)).unwrap(), 3);
     let near: Vec<_> = (0..12).filter(|&line| near(line)).collect();
     assert_eq!(near, (2..=8).collect::<Vec<_>>());
 }

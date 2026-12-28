@@ -62,7 +62,8 @@ impl Platform {
 pub enum GitProblem {
     /// No `git` in any of the places Tarkka looks.
     Missing,
-    /// A `git` whose `git version` failed, such as macOS's own once the command line tools it runs are gone.
+    /// A `git` whose `git version` failed, such as macOS's own once the command line tools it
+    /// runs are gone.
     Broken {
         path: PathBuf,
         reason: String,

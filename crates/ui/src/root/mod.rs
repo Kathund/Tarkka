@@ -390,9 +390,9 @@ impl Tarkka {
         if let Some(shown) = self.screen.project_mut() {
             (shown.palette).get_or_insert_with(|| FocusBack::remember(window, cx));
         }
-        let focus = match self.wants_git(cx) {
-            true => self.focus_handle.clone(),
-            false => self.palette.focus_handle(cx),
+        let focus = match self.git_wanted() {
+            Some(_) => self.focus_handle.clone(),
+            None => self.palette.focus_handle(cx),
         };
         window.focus(&focus, cx);
         cx.notify();
@@ -1042,7 +1042,7 @@ impl Tarkka {
             .gap_4()
             .py_8()
             .child(logo);
-        if let Some(problem) = self.projects.read(cx).git_problem().cloned() {
+        if let Some(problem) = self.git_wanted().cloned() {
             let landing = landing
                 .min_h_full()
                 .px_4()

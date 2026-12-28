@@ -90,8 +90,13 @@ impl App {
 
     /// Gives terminals and runs the sample shell, which the browser build doesn't have, and
     /// declares the terminal's settings, as the app does where a shell runs.
-    pub fn with_shell(mut self) -> Self {
-        let shells = Arc::new(FakePty::default());
+    pub fn with_shell(self) -> Self {
+        self.with_shell_on(FakePty::default())
+    }
+
+    /// [`Self::with_shell`], where `shells` runs the terminals.
+    pub fn with_shell_on(mut self, shells: FakePty) -> Self {
+        let shells = Arc::new(shells);
         self.shells = Some(shells.clone());
         let commands = Arc::new(FakePty::default());
         self.commands = Some(commands.clone());

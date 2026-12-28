@@ -2,7 +2,8 @@
 //! what's typed as a terminal does, other control keys as `^G` and the like, and knows `echo`,
 //! `pwd`, `stty size` and `exit`. It prints a sample run with a failing test for `cargo test`, and
 //! for `cargo run` an app that keeps running, or panics with `--features demo`. `brew install gh`
-//! and `brew install git` work, and `gh auth login` signs in once Enter is pressed, or fails on Ctrl C.
+//! and `brew install git` work, and `gh auth login` signs in once Enter is pressed, or fails on
+//! Ctrl C.
 
 use std::{
     path::{Path, PathBuf},
@@ -95,7 +96,7 @@ const INSTALL_GIT: &str = "\
 pub struct FakePty {
     folders: Vec<PathBuf>,
     deleted: Mutex<Vec<PathBuf>>,
-    never_ending: bool,
+    until_interrupted: bool,
     running: Arc<AtomicUsize>,
     started: AtomicUsize,
 }
@@ -111,16 +112,16 @@ impl FakePty {
         Self {
             folders,
             deleted: Mutex::default(),
-            never_ending: false,
+            until_interrupted: false,
             running: Arc::default(),
             started: AtomicUsize::default(),
         }
     }
 
-    /// Has the commands it runs print what they do but not end, to show one partway.
-    pub fn never_ending() -> Self {
+    /// Has the commands it runs print what they do but end only on Ctrl C, to show one partway.
+    pub fn until_interrupted() -> Self {
         Self {
-            never_ending: true,
+            until_interrupted: true,
             ..Self::default()
         }
     }
@@ -157,8 +158,9 @@ impl PtyBackend for FakePty {
         let (output, outcome) = shell.answer(command.trim());
         shell.print(&output);
         shell.signing_in = matches!(outcome, Outcome::SignsIn);
+        shell.interrupts = shell.signing_in || self.until_interrupted;
         if let Outcome::Exits(code) | Outcome::ExitsShell(code) = outcome
-            && !self.never_ending
+            && !self.until_interrupted
         {
             shell.exit(Exit { code, signal: None });
         }
@@ -189,6 +191,7 @@ impl FakePty {
             size,
             line: String::new(),
             signing_in: false,
+            interrupts: false,
             events: Some(events),
             running: self.running.clone(),
         };
@@ -258,6 +261,8 @@ struct Shell {
     line: String,
     /// Whether it runs `gh auth login`, which waits for Enter.
     signing_in: bool,
+    /// Whether it runs a command that Ctrl C ends.
+    interrupts: bool,
     /// None once it has exited.
     events: Option<mpsc::UnboundedSender<PtyEvent>>,
     /// The count of its backend's shells that haven't ended, which it leaves when it exits.
@@ -274,7 +279,7 @@ impl Shell {
                     signal: None,
                 });
             }
-            '\x03' if self.signing_in => {
+            '\x03' if self.interrupts => {
                 self.print("^C\r\n");
                 self.exit(Exit {
                     code: 2,

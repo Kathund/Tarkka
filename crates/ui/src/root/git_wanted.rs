@@ -4,8 +4,8 @@
 use std::mem;
 
 use gpui::{
-    AnyElement, App, Context, Entity, Focusable as _, ScrollHandle, SharedString, Subscription,
-    Window, div, prelude::*,
+    AnyElement, Context, Entity, Focusable as _, ScrollHandle, SharedString, Subscription, Window,
+    div, prelude::*,
 };
 use model::{Desktop, GitProblem, Projects, Terminals};
 use theme::{ActiveTheme, Dp, dp};
@@ -24,8 +24,9 @@ const WIDEST: Dp = dp(640.);
 const TERMINAL_HEIGHT: Dp = dp(200.);
 
 pub(super) struct GitWanted {
-    /// Whether there was no Git to use when the window last heard.
-    missing: bool,
+    /// Why no Git can be used. It stands while a fix runs, even once there's a Git, since the fix
+    /// may not be done.
+    problem: Option<GitProblem>,
     fix: Option<Fix>,
     pub(super) scroll: ScrollHandle,
 }
@@ -33,7 +34,7 @@ pub(super) struct GitWanted {
 impl GitWanted {
     pub(super) fn new(projects: &Projects) -> Self {
         Self {
-            missing: projects.git_problem().is_some(),
+            problem: projects.git_problem().cloned(),
             fix: None,
             scroll: ScrollHandle::new(),
         }
@@ -50,11 +51,9 @@ struct Fix {
 
 impl Tarkka {
     /// Looks again when someone comes back to the landing screen, since Git may have been
-    /// installed or removed meanwhile. A fix that's running has it looked for once it ends, so an
-    /// install isn't cut short by the Git it has already put there.
+    /// installed or removed meanwhile.
     pub(super) fn look_for_git(&self, cx: &mut Context<Self>) {
-        let fixing = self.git_wanted.fix.as_ref().is_some_and(|fix| fix.running);
-        if matches!(self.screen, Screen::Landing) && !fixing {
+        if let Screen::Landing = self.screen {
             self.check_git(cx);
         }
     }
@@ -64,18 +63,27 @@ impl Tarkka {
             .update(cx, |projects, cx| projects.check_git(cx).detach());
     }
 
-    /// Whether the card is in the palette's place.
-    pub(super) fn wants_git(&self, cx: &App) -> bool {
-        matches!(self.screen, Screen::Landing) && self.projects.read(cx).git_problem().is_some()
+    /// What the card in the palette's place says, if it's there.
+    pub(super) fn git_wanted(&self) -> Option<&GitProblem> {
+        let landing = matches!(self.screen, Screen::Landing);
+        self.git_wanted.problem.as_ref().filter(|_| landing)
     }
 
-    /// Swaps the palette and the card on the landing screen once Git goes or is there again.
+    /// Swaps the palette and the card on the landing screen once Git goes or is there again, and
+    /// any fix has ended.
     pub(super) fn follow_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let missing = self.projects.read(cx).git_problem().is_some();
-        if mem::replace(&mut self.git_wanted.missing, missing) == missing {
+        let problem = self.projects.read(cx).git_problem().cloned();
+        let found = problem.is_none();
+        let fixing = self.git_wanted.fix.as_ref().is_some_and(|fix| fix.running);
+        if self.git_wanted.problem == problem || (found && fixing) {
             return;
         }
-        if !missing {
+        cx.notify();
+        let shown = mem::replace(&mut self.git_wanted.problem, problem);
+        if shown.is_some() != found {
+            return;
+        }
+        if found {
             self.end_fix(cx);
         }
         if matches!(self.screen, Screen::Landing) && self.settings.is_none() {
@@ -97,18 +105,22 @@ impl Tarkka {
         let Some(terminal) = terminal else {
             return;
         };
-        let watching = cx.observe(&terminal, |this, terminal, cx| {
+        let watching = cx.observe_in(&terminal, window, |this, terminal, window, cx| {
             let running = terminal.read(cx).is_running();
             if let Some(fix) = &mut this.git_wanted.fix
                 && mem::replace(&mut fix.running, running) != running
             {
                 cx.notify();
                 if !running {
+                    this.follow_git(window, cx);
                     this.check_git(cx);
                 }
             }
         });
-        let close = view_callback(cx, |this: &mut Self, _, cx| this.end_fix(cx));
+        let close = view_callback(cx, |this: &mut Self, window, cx| {
+            this.end_fix(cx);
+            this.follow_git(window, cx);
+        });
         let terminal = cx.new(|cx| TerminalView::new(terminal, window, cx).on_close(close));
         window.focus(&terminal.focus_handle(cx), cx);
         self.git_wanted.scroll.scroll_to_bottom();

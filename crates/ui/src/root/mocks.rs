@@ -294,7 +294,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
             without_git(FakePty::default(), w, cx).into()
         }),
         mock_window::mock("root", "git_installing", |w, cx| {
-            let view = without_git(FakePty::never_ending(), w, cx);
+            let view = without_git(FakePty::until_interrupted(), w, cx);
             let fix = RunFix("brew install git".into());
             view.update(cx, |tarkka, cx| tarkka.run_fix(&fix, w, cx));
             view.into()

@@ -58,8 +58,11 @@ impl ReadingView {
         cx.observe(&forge, |this, _, cx| {
             this.show_newer(cx);
             this.show_pending(cx);
+            this.show_review(cx);
         })
         .detach();
+        cx.subscribe(&forge, |this, _, sent, cx| this.review_sent(sent, cx))
+            .detach();
         cx.observe(&sign_in, |this, _, cx| this.explain_again(cx))
             .detach();
         cx.subscribe(&sign_in, |this, _, _: &StepEnded, cx| {

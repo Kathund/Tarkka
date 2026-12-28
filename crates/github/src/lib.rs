@@ -22,7 +22,7 @@ mod write;
 use anyhow::Result;
 use model::{
     ForgeBackend, ForgeId, ForgeRepository, ForgeSignIn, NewComment, NewReview, NextPart,
-    PullRequest, PullRequestPart, ReviewComment, ReviewThread,
+    PullRequest, PullRequestPart, ReviewComment, ReviewThread, Verdict,
 };
 
 #[derive(Debug)]
@@ -95,6 +95,14 @@ impl ForgeBackend for GitHub {
 
     fn set_resolved(&self, thread: &ForgeId, resolved: bool) -> Result<()> {
         write::set_resolved(&self.api, thread, resolved)
+    }
+
+    fn takes_own_verdict(&self) -> bool {
+        false
+    }
+
+    fn takes_empty(&self, verdict: Verdict) -> bool {
+        verdict == Verdict::Approved
     }
 
     fn send_review(&self, pull: &ForgeId, commit: &str, review: &NewReview) -> Result<()> {

@@ -199,21 +199,10 @@ impl ReadingView {
         let count = self.included().len();
         let copy = format!("Copy {count} as prompt");
         let copy = (self.copy_button(Copying::Included, copy, cx)).disabled(count == 0);
-        let sends = self.subject.number();
-        let sends = sends.filter(|_| self.sends_comments() && !self.lists_sent());
-        let buttons = match sends {
-            Some(number) => [
-                Button::new("send-comments", format!("Send {count} to #{number}"))
-                    .style(ButtonStyle::Primary)
-                    .disabled(count == 0)
-                    .on_click(view_callback(cx, |this: &mut Self, _, cx| this.send(cx))),
-                copy,
-            ],
-            None => [
-                copy.style(ButtonStyle::Primary),
-                Button::new("open-in-chat", "Open in chat").disabled(true),
-            ],
-        };
+        let buttons = [
+            copy.style(ButtonStyle::Primary),
+            Button::new("open-in-chat", "Open in chat").disabled(true),
+        ];
         let show = match self.comment_list.prompt_open {
             true => "Hide prompt",
             false => "Show prompt",

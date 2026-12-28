@@ -8,7 +8,7 @@ use theme::{ActiveTheme, Density, Dp, dp};
 use super::{
     Dismiss, FindFile, GoToEnd, GoToLines, GoToTop, PageDown, PageUp, PickDown, PickMoreDown,
     PickMoreUp, PickUp, ReadingView, ShowKeys, StageFile, StepBack, StepForward, ToggleIncluded,
-    UndoDrop, WriteComment, steps::Next,
+    UndoDrop, WriteComment, WriteReview, steps::Next,
 };
 use crate::{shortcut::shortcut, view_callback};
 
@@ -129,6 +129,7 @@ impl ReadingView {
     fn key_list(&self, cx: &App) -> KeyList {
         let finds = !self.listed_beside;
         let stages = self.subject.is_uncommitted();
+        let reviews = self.reader.is_some();
         // Whether each one does something here, what it does and the actions it runs.
         let rows: &[(bool, &'static str, &[&dyn Action])] = match self.comment_list.is_open() {
             true => &[
@@ -154,6 +155,7 @@ impl ReadingView {
                 (true, "Pick a line", &[&PickUp, &PickDown]),
                 (true, "Pick several lines", &[&PickMoreUp, &PickMoreDown]),
                 (true, "Comment on them", &[&WriteComment]),
+                (reviews, "Send your review", &[&WriteReview]),
                 (true, "Undo discarding a comment", &[&UndoDrop]),
                 (finds, "Find a file", &[&FindFile]),
                 (true, "Close what's open", &[&Dismiss]),

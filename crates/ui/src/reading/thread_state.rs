@@ -35,11 +35,6 @@ impl ThreadState {
         self.height = None;
     }
 
-    pub fn close(&mut self) {
-        self.open = false;
-        self.height = None;
-    }
-
     /// Opens a part that was closed, or closes one that was open.
     pub fn turn(&mut self, part: (usize, Part)) {
         if !self.turned.remove(&part) {

@@ -5,8 +5,8 @@ use gpui::{
     AppContext as _, Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, size,
 };
 use model::{
-    DiffLine, ForgeBackend as _, ForgeRepository, LivePullRequest, Projects, PullRequestSummary,
-    SAVE_AGAIN_AFTER,
+    DiffLine, ForgeBackend as _, ForgeProblem, ForgeRepository, LivePullRequest, Projects,
+    PullRequest, PullRequestSummary, SAVE_AGAIN_AFTER,
     fixtures::{FakeForge, FakeGit, TARKKA_ROOT, reading, trusting},
 };
 
@@ -18,23 +18,28 @@ use crate::{
 };
 
 /// A window that shows a pull request's page, which can close and open again.
-struct Shown<'a> {
+pub(in crate::reading) struct Shown<'a> {
     git: Arc<FakeGit>,
     projects: Entity<Projects>,
     pull: PullRequestSummary,
-    forge: Arc<FakeForge>,
+    pub forge: Arc<FakeForge>,
     repository: ForgeRepository,
-    on_forge: Entity<LivePullRequest>,
+    pub on_forge: Entity<LivePullRequest>,
     /// `None` while it's closed.
     view: Option<Entity<ReadingView>>,
-    cx: &'a mut VisualTestContext,
+    pub cx: &'a mut VisualTestContext,
 }
 
 impl<'a> Shown<'a> {
-    fn new(cx: &'a mut TestAppContext) -> Self {
+    pub fn new(cx: &'a mut TestAppContext) -> Self {
+        Self::with(|_| {}, cx)
+    }
+
+    /// `with` changes something about the pull request.
+    pub fn with(with: fn(&mut PullRequest), cx: &'a mut TestAppContext) -> Self {
         init(cx);
         let git = Arc::new(FakeGit::default());
-        let sample = cx.update(|cx| reading::everyday_on_forge(&git, |_| {}, cx));
+        let sample = cx.update(|cx| reading::everyday_on_forge(&git, with, cx));
         let (pull, forge, on_forge) = sample;
         let repository = on_forge.read_with(cx, |pull, _| pull.repository().clone());
         let projects = cx.new(|_| trusting(git.clone()));
@@ -55,7 +60,7 @@ impl<'a> Shown<'a> {
     }
 
     /// Another window on the same pull request.
-    fn beside(&mut self) -> Shown<'static> {
+    pub fn beside(&mut self) -> Shown<'static> {
         let window = self.cx.add_window(|_, _| gpui::Empty);
         let cx = VisualTestContext::from_window(window.into(), self.cx);
         cx.simulate_resize(size(px(1200.), px(900.)));
@@ -73,7 +78,7 @@ impl<'a> Shown<'a> {
         other
     }
 
-    fn open(&mut self) {
+    pub fn open(&mut self) {
         let (pull, on_forge) = (self.pull.clone(), self.on_forge.clone());
         let projects = self.projects.clone();
         let view = self.cx.update(|window, cx| {
@@ -88,24 +93,24 @@ impl<'a> Shown<'a> {
         self.view = Some(view);
     }
 
-    fn close(&mut self) {
+    pub fn close(&mut self) {
         self.view = None;
         self.cx
             .update(|window, cx| window.replace_root(cx, |_, _| gpui::Empty));
         settle(self.cx);
     }
 
-    fn view(&self) -> Entity<ReadingView> {
+    pub fn view(&self) -> Entity<ReadingView> {
         self.view.clone().unwrap()
     }
 
-    fn press(&mut self, keys: &str) {
+    pub fn press(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         settle(self.cx);
     }
 
     /// Goes to the next change and comments on its first line.
-    fn comment(&mut self, text: &str) {
+    pub fn comment(&mut self, text: &str) {
         self.press("space c");
         self.finish(text);
     }
@@ -150,14 +155,14 @@ impl<'a> Shown<'a> {
         })
     }
 
-    fn click(&mut self, button: &'static str) {
+    pub fn click(&mut self, button: &'static str) {
         let button = self.cx.debug_bounds(button).unwrap();
         click(self.cx, button.center());
         settle(self.cx);
     }
 
     /// What each of the comments that aren't sent says, and why it isn't saved.
-    fn here(&mut self) -> Vec<(String, Option<String>)> {
+    pub fn here(&mut self) -> Vec<(String, Option<String>)> {
         self.view().read_with(self.cx, |view, _| {
             let unsent = view.comments.unsent();
             let unsent = unsent.map(|comment| {
@@ -180,10 +185,14 @@ impl<'a> Shown<'a> {
         })
     }
 
-    /// What each comment in the person's review on the forge says, and the lines it's on.
-    fn there(&self) -> Vec<(String, ReviewPlace)> {
+    pub fn read_there(&self) -> PullRequest {
         let read = self.forge.pull_request(&self.repository, self.pull.number);
-        let threads = read.unwrap().threads.into_iter();
+        read.unwrap()
+    }
+
+    /// What each comment in the person's review on the forge says, and the lines it's on.
+    pub fn there(&self) -> Vec<(String, ReviewPlace)> {
+        let threads = self.read_there().threads.into_iter();
         let pending = threads.filter(|thread| {
             let on_forge = thread.comments[0].on_forge.as_ref();
             on_forge.unwrap().pending
@@ -192,14 +201,13 @@ impl<'a> Shown<'a> {
         pending.collect()
     }
 
-    fn texts_there(&self) -> Vec<String> {
+    pub fn texts_there(&self) -> Vec<String> {
         self.there().into_iter().map(|(text, _)| text).collect()
     }
 
     /// Deletes the comment that says `text`, as on the forge's own site.
     fn delete_there(&self, text: &str) {
-        let read = self.forge.pull_request(&self.repository, self.pull.number);
-        let threads = read.unwrap().threads;
+        let threads = self.read_there().threads;
         let mut comments = threads.iter().flat_map(|thread| &thread.comments);
         let comment = comments.find(|comment| comment.text == text).unwrap();
         let id = &comment.on_forge.as_ref().unwrap().id;
@@ -207,7 +215,7 @@ impl<'a> Shown<'a> {
     }
 
     /// Keeps the forge from answering until what this gives is dropped.
-    fn hold(&mut self) -> oneshot::Sender<()> {
+    pub fn hold(&mut self) -> oneshot::Sender<()> {
         self.on_forge.update(self.cx, |pull, cx| pull.hold(cx))
     }
 
@@ -219,7 +227,7 @@ impl<'a> Shown<'a> {
     }
 }
 
-fn saved(text: &str) -> (String, Option<String>) {
+pub(in crate::reading) fn saved(text: &str) -> (String, Option<String>) {
     (text.into(), None)
 }
 

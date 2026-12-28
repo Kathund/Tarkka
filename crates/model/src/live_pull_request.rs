@@ -1,5 +1,5 @@
-//! One pull request on its forge: reading it, and the comments in the person's review that they
-//! haven't sent, which it keeps saving there whether a page shows them or not.
+//! One pull request on its forge: reading it, and the person's review, which it keeps saving there
+//! whether a page shows it or not.
 
 use std::{collections::HashSet, mem, rc::Rc, time::Duration};
 
@@ -7,14 +7,18 @@ use anyhow::Result;
 use futures::channel::oneshot;
 use gpui::{App, Context, Task};
 
-pub use self::pending::{NotSaved, PendingComment, PendingId};
 use self::pending::{Step, There};
+pub use self::{
+    pending::{NotSaved, PendingComment, PendingId},
+    sending::{DraftReview, ReviewSent},
+};
 use crate::{
     Backend, CommentsOn, Failure, ForgeBackend, ForgeProblem, ForgeRepository, NewComment,
     PullRequest, PullRequestSummary, UnsentComment, UnsentPage, WriteProblem, clock, queue::Queue,
 };
 
 mod pending;
+mod sending;
 
 /// How long until a comment is tried again by itself once the forge couldn't be reached.
 pub const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(30);
@@ -55,6 +59,7 @@ pub struct LivePullRequest {
     /// In the order they were written or read.
     pending: Vec<PendingComment>,
     next: usize,
+    review: DraftReview,
 }
 
 enum Answer {
@@ -77,6 +82,7 @@ impl LivePullRequest {
             queue: Queue::default(),
             pending: Vec::new(),
             next: 0,
+            review: DraftReview::default(),
         }
     }
 
@@ -397,6 +403,7 @@ impl LivePullRequest {
     /// The comments that aren't sent go apart from the rest of `full`. The forge's word goes for
     /// each one that has nothing left to save.
     fn take(&mut self, mut full: PullRequest, cx: &mut Context<Self>) {
+        self.find_review(&full, cx);
         let is_pending = |thread: &_| There::of(thread).is_some_and(|there| there.pending);
         let (pending, threads): (Vec<_>, Vec<_>) = full.threads.into_iter().partition(is_pending);
         full.threads = threads;

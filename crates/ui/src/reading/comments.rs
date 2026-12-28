@@ -182,11 +182,6 @@ impl Comment {
         lines.row_of(file, last)
     }
 
-    pub fn sent(&mut self) {
-        self.status = Status::OnForge;
-        self.state.close();
-    }
-
     pub fn set_looks(&mut self, looks: Vec<(usize, Vec<CodeLook>)>) {
         for (index, look) in looks {
             self.written[index].look = Rc::from(look);

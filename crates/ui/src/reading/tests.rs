@@ -7,7 +7,10 @@ use model::{
     fixtures::{self, reading},
 };
 
-use super::{comments::Status, *};
+use super::{
+    comments::{CommentId, Status},
+    *,
+};
 use crate::test_support::{click, init, px, run_frames, secondary};
 
 type Page<'a> = (Entity<ReadingView>, &'a mut VisualTestContext);
@@ -181,23 +184,6 @@ fn a_comments_row_is_as_tall_as_its_card(cx: &mut TestAppContext) {
             "{width} wide: a row {row:?} tall for a card {card:?} tall, with {around:?} around it"
         );
     }
-}
-
-#[gpui::test]
-fn a_comments_row_closes_with_its_card_once_its_sent(cx: &mut TestAppContext) {
-    let (view, cx) = page_of(|cx| (reading::everyday(cx), Vec::new()), 1000., cx);
-    press(cx, "down c");
-    cx.simulate_input("Say which c this is");
-    press(cx, &secondary("enter"));
-    let (open_row, open_card) = row_and_card(&view, cx);
-    view.update(cx, |view, cx| {
-        let id = view.comments.unsent().next().unwrap().id;
-        view.comments_sent(&[id], cx);
-    });
-    settle(cx);
-    let (row, card) = row_and_card(&view, cx);
-    assert!(card < open_card, "it closed");
-    assert_eq!(row - card, open_row - open_card);
 }
 
 /// Checks that each of `buttons` is drawn, and all of it inside the element `around` them.

@@ -201,6 +201,8 @@ impl PullRequestSummary {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
     pub pull: PullRequestSummary,
+    /// The name the person looking goes by on the forge.
+    pub me: SharedString,
     /// Markdown, and empty when its author wrote none.
     pub description: String,
     pub checks: Vec<Check>,

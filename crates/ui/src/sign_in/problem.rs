@@ -8,26 +8,6 @@ use model::{Desktop, ForgeCli, ForgeProblem, ForgeRepository, Terminals, TokenSo
 
 use super::{Ask, SignIn, Step};
 
-/// The step that solves `problem`, if a command can.
-fn step(problem: &ForgeProblem) -> Option<Step> {
-    match problem {
-        ForgeProblem::NoToken {
-            cli: ForgeCli::Missing { install },
-        } => install.map(Step::Install),
-        ForgeProblem::NoToken {
-            cli: ForgeCli::Installed,
-        }
-        | ForgeProblem::Refused {
-            token: TokenSource::Cli,
-        }
-        | ForgeProblem::Hidden {
-            token: TokenSource::Cli,
-            ..
-        } => Some(Step::SignIn),
-        _ => None,
-    }
-}
-
 /// Such as "Can't reach GitHub", which what that leaves can follow.
 pub(crate) fn title(problem: &ForgeProblem, repository: Option<&ForgeRepository>) -> SharedString {
     match problem {
@@ -48,6 +28,26 @@ pub(crate) fn title(problem: &ForgeProblem, repository: Option<&ForgeRepository>
 }
 
 impl SignIn {
+    /// The step that solves `problem`, if a command can.
+    fn step(&self, problem: &ForgeProblem) -> Option<Step> {
+        match problem {
+            ForgeProblem::NoToken {
+                cli: ForgeCli::Missing { install },
+            } => install.map(Step::Install),
+            ForgeProblem::NoToken {
+                cli: ForgeCli::Installed,
+            }
+            | ForgeProblem::Refused {
+                token: TokenSource::Cli,
+            }
+            | ForgeProblem::Hidden {
+                token: TokenSource::Cli,
+                ..
+            } => Some(Step::SignIn(self.ways.command)),
+            _ => None,
+        }
+    }
+
     /// Says why `what`, such as "the list", isn't there. Only some problems can be over right
     /// away, and [`can_try_again`] says which.
     pub fn explain(
@@ -64,11 +64,11 @@ impl SignIn {
             _ => title(problem, repository),
         };
         let explained = Problem::new("forge-problem", title);
-        let step = step(problem);
+        let step = self.step(problem);
         if let Some(running) = step.and(self.running()) {
             let status = match running {
                 Step::Install(_) => "Installing, in a terminal",
-                Step::SignIn => "Signing in, in a terminal",
+                Step::SignIn(_) => "Signing in, in a terminal",
             };
             let show = button("show-terminal", "Show terminal", IconName::SquareTerminal)
                 .on_click(self.asks(Ask::ShowTerminal));
@@ -85,12 +85,12 @@ impl SignIn {
                 });
                 let cli = match step {
                     Some(step) => self.runs(step, cli, cx),
-                    None => cli.button(open_its_site(narrow)),
+                    None => cli.button(open_site(self.ways.site, narrow)),
                 };
                 explained
                     .way(app())
                     .way(cli)
-                    .note("Or set GH_TOKEN and reopen Tarkka.")
+                    .note(format!("Or set {} and reopen Tarkka.", self.ways.variable))
             }
             ForgeProblem::RateLimited { .. } => {
                 explained.mark(IconName::Clock, |colors| colors.diff_modified)
@@ -111,22 +111,23 @@ impl SignIn {
         }
         let label = match step {
             Step::Install(_) => "Install",
-            Step::SignIn => "Run in terminal",
+            Step::SignIn(_) => "Run in terminal",
         };
         way.on_run(label, self.asks(Ask::Run(step)))
     }
 }
 
-fn open_its_site(narrow: bool) -> Button {
+fn open_site(site: &str, narrow: bool) -> Button {
     let label = match narrow {
-        true => "Open its site",
-        false => "Open cli.github.com",
+        true => "Open its site".into(),
+        false => format!("Open {site}"),
     };
-    let open = button("get-gh", label, IconName::Globe);
-    open.on_click(|_, cx| cx.open_url("https://cli.github.com"))
+    let url = format!("https://{site}");
+    let open = button("get-cli", label, IconName::Globe);
+    open.on_click(move |_, cx| cx.open_url(&url))
 }
 
-fn button(id: &'static str, label: &'static str, icon: IconName) -> Button {
+fn button(id: &'static str, label: impl Into<SharedString>, icon: IconName) -> Button {
     let button = Button::new(id, label).icon(icon);
     button.style(ButtonStyle::Outline)
 }

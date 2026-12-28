@@ -27,7 +27,7 @@ pub(super) fn reviews(full: &PullRequest, issues: &str, remarks: &mut Vec<&Remar
             Some(remark) => Entry::new(remark, issues),
             None => Entry::without_words(known.by.clone(), Some(known.verdict), known.at),
         };
-        // GitHub counts replying to a comment as a review too.
+        // Any other has nothing to show here, such as one that only replies to someone's comment.
         if remark.is_some() || started_by(&known.by, full).next().is_some() {
             reviews.push(Review {
                 entry,

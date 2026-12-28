@@ -21,8 +21,8 @@ mod write;
 
 use anyhow::Result;
 use model::{
-    ForgeBackend, ForgeId, ForgeRepository, NewComment, NewReview, NextPart, PullRequest,
-    PullRequestPart, ReviewComment, ReviewThread,
+    ForgeBackend, ForgeId, ForgeRepository, ForgeSignIn, NewComment, NewReview, NextPart,
+    PullRequest, PullRequestPart, ReviewComment, ReviewThread,
 };
 
 #[derive(Debug)]
@@ -41,6 +41,10 @@ impl GitHub {
 }
 
 impl ForgeBackend for GitHub {
+    fn sign_in(&self) -> ForgeSignIn {
+        token::SIGN_IN
+    }
+
     /// Only asks GitHub when several of `remotes` are on it, so one is found without a token.
     fn find(&self, remotes: &[String]) -> Result<Option<ForgeRepository>> {
         find::find(&self.api, remotes)

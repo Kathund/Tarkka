@@ -34,8 +34,8 @@ fn on_github(remote: &str) -> Option<ForgeRepository> {
     let repository = !owner.is_empty() && !name.is_empty() && !name.contains('/');
     (HOSTS.contains(&host) && repository).then(|| ForgeRepository {
         remote: remote.into(),
-        host: HOSTS[0].into(),
         path: path.into(),
+        issues: format!("https://{}/{path}/issues/", HOSTS[0]),
     })
 }
 

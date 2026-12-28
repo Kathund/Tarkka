@@ -1,4 +1,4 @@
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, size};
 use model::{
@@ -44,7 +44,7 @@ impl Shown {
     fn page(&self, cx: &mut Context<ReadingView>) -> ReadingView {
         let (pull, on_forge) = (self.pull.clone(), self.on_forge.clone());
         let projects = self.projects.clone();
-        let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+        let sign_in = cx.new(|_| SignIn::unanswered());
         ReadingView::pull_request(pull, on_forge, TARKKA_ROOT.into(), projects, sign_in, cx)
     }
 

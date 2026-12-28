@@ -1,6 +1,6 @@
 //! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
 
-use std::{mem, rc::Rc, sync::Arc, time::Duration};
+use std::{mem, sync::Arc, time::Duration};
 
 use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
@@ -291,7 +291,7 @@ pub(crate) fn everyday_from(
     let (pull, forge, on_forge) = reading::everyday_on_forge(git, with, cx);
     set_up(&forge, &on_forge, cx);
     let worktree = fixtures::TARKKA_ROOT.into();
-    let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+    let sign_in = cx.new(|_| SignIn::unanswered());
     let mut view = ReadingView::pull_request(pull, on_forge, worktree, projects, sign_in, cx);
     view.came_from("All open".into(), cx);
     view

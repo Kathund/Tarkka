@@ -1,4 +1,4 @@
-use std::{rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 use futures::channel::oneshot;
 use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, size};
@@ -76,7 +76,7 @@ impl<'a> Shown<'a> {
         let projects = self.projects.clone();
         let view = self.cx.update(|window, cx| {
             window.replace_root(cx, |_, cx| {
-                let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+                let sign_in = cx.new(|_| SignIn::unanswered());
                 ReadingView::pull_request(pull, on_forge, TARKKA_ROOT.into(), projects, sign_in, cx)
             })
         });

@@ -220,8 +220,8 @@ fn quitting_with_comments(
         on: CommentsOn::PullRequest {
             repository: ForgeRepository {
                 remote: "github.com/harbor/ferry".into(),
-                host: "github.com".into(),
                 path: "harbor/ferry".into(),
+                issues: "https://github.com/harbor/ferry/issues/".into(),
             },
             number: 418,
         },

@@ -26,8 +26,8 @@ impl PullRequestList {
         Self {
             repository: Some(ForgeRepository {
                 remote: "github.com/ferry/ferry".into(),
-                host: "github.com".into(),
                 path: "ferry/ferry".into(),
+                issues: "https://github.com/ferry/ferry/issues/".into(),
             }),
             total: pulls.open.len(),
             pulls: Some(pulls),
@@ -64,13 +64,13 @@ impl PullRequestList {
 
     /// The list of the repository with that remote, none of it read because of `unread`.
     pub fn unread_of(remote: &str, unread: Unread) -> Self {
-        let (host, path) = remote.split_once('/').expect("it's host/path");
+        let (_, path) = remote.split_once('/').expect("it's host/path");
         Self {
             remotes: vec![remote.into()],
             repository: Some(ForgeRepository {
                 remote: remote.into(),
-                host: host.into(),
                 path: path.into(),
+                issues: format!("https://{remote}/issues/"),
             }),
             unread: Some(unread),
             ..Self::sample()

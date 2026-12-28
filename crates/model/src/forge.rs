@@ -15,10 +15,11 @@ use crate::{
 pub struct ForgeRepository {
     /// The remote it was found by, as [`crate::remote_key`] writes it, to fetch from.
     pub remote: String,
-    /// Such as `github.com`, which `remote` may have another name for.
-    pub host: String,
     /// Its path on the host, such as `zed-industries/zed`.
     pub path: String,
+    /// What the address of an issue's page starts with, which its number ends. A pull request's
+    /// number leads to its own page from there.
+    pub issues: String,
 }
 
 /// Reads a forge and writes to it. Its calls block, so a model makes them through
@@ -28,6 +29,8 @@ pub struct ForgeRepository {
 /// What the person writes on a pull request is kept in their one unsent review of it, which only
 /// they can see. The forge shares it with its own pages, so it can change without Tarkka.
 pub trait ForgeBackend: Send + Sync + fmt::Debug {
+    /// How to sign in to it. This is known without asking the forge.
+    fn sign_in(&self) -> ForgeSignIn;
     /// The repository that `remotes` lead to, each as [`crate::remote_key`] writes it, or `None`
     /// when no forge this backend knows has one. Of several, it's the one the others are forks
     /// of, or else the first.
@@ -145,6 +148,17 @@ pub enum TokenSource {
     Variable(&'static str),
     /// The forge's own command line tool, which is asked again for each read.
     Cli,
+}
+
+/// How to sign in to a forge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForgeSignIn {
+    /// The command of the forge's own command line tool for it.
+    pub command: &'static str,
+    /// Where to get that tool, such as `cli.github.com`.
+    pub site: &'static str,
+    /// The environment variable that can have a token instead.
+    pub variable: &'static str,
 }
 
 /// Whether the forge's own command line tool is here to sign in with.

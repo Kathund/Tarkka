@@ -63,12 +63,14 @@ pub struct ReviewForm {
     sending: bool,
     comments: usize,
     unsaved: usize,
+    editing: bool,
     pushed: Option<SharedString>,
     failed: Option<SharedString>,
     keys: [Option<SharedString>; 2],
     on_verdict: Option<Callback<ReviewMark>>,
     on_show_comments: Option<Callback<()>>,
     on_save: Option<Callback<()>>,
+    on_edit: Option<Callback<()>>,
     on_show_commits: Option<Callback<()>>,
     on_cancel: Option<Callback<()>>,
     on_send: Option<Callback<()>>,
@@ -99,12 +101,14 @@ impl ReviewForm {
             sending: false,
             comments: 0,
             unsaved: 0,
+            editing: false,
             pushed: None,
             failed: None,
             keys: [None, None],
             on_verdict: None,
             on_show_comments: None,
             on_save: None,
+            on_edit: None,
             on_show_commits: None,
             on_cancel: None,
             on_send: None,
@@ -145,6 +149,13 @@ impl ReviewForm {
         self
     }
 
+    /// Whether one of its comments is still being changed. It can't be sent until that's done, or
+    /// the old words would go out.
+    pub fn editing(mut self, editing: bool) -> Self {
+        self.editing = editing;
+        self
+    }
+
     /// Says which commits came that the person hasn't seen, such as "ragna pushed 2 commits".
     pub fn pushed(mut self, pushed: Option<impl Into<SharedString>>) -> Self {
         self.pushed = pushed.map(Into::into);
@@ -182,6 +193,12 @@ impl ReviewForm {
         self
     }
 
+    /// Goes back to the comment that's being changed.
+    pub fn on_edit(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_edit = Some(callback(handler));
+        self
+    }
+
     pub fn on_show_commits(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_show_commits = Some(callback(handler));
         self
@@ -198,7 +215,7 @@ impl ReviewForm {
     }
 
     fn is_ready(&self) -> bool {
-        !self.sending && self.unsaved == 0 && !self.needs_words
+        !self.sending && self.unsaved == 0 && !self.editing && !self.needs_words
     }
 
     fn verdicts(&self, width: Pixels, window: &Window) -> SegmentedControl {
@@ -241,6 +258,11 @@ impl ReviewForm {
         let unsaved = unsaved.map(|text| {
             Line::new(IconName::CircleX, failed, text).button("Try again", &self.on_save)
         });
+        let editing = self.editing.then(|| {
+            let text = "You're still changing a comment";
+            Line::new(IconName::Pencil, |colors| colors.diff_modified, text)
+                .button("Go to it", &self.on_edit)
+        });
         let pushed = self.pushed.as_ref().map(|pushed| {
             let text = format!("{pushed} you haven't seen");
             Line::new(
@@ -252,7 +274,7 @@ impl ReviewForm {
         });
         let why = self.failed.clone();
         let why = why.map(|why| Line::new(IconName::CircleX, failed, why));
-        let lines = [Some(comments), unsaved, pushed, why];
+        let lines = [Some(comments), unsaved, editing, pushed, why];
         lines.into_iter().flatten().collect()
     }
 }
@@ -327,7 +349,7 @@ impl RenderOnce for ReviewForm {
         let kept = window.use_keyed_state(child_id(&self.id, "kept"), cx, |_, _| Kept::default());
         let scroll = kept.update(cx, |kept, _| {
             // What stands in its way goes last, where a short window wouldn't show it.
-            let stuck = self.failed.is_some() || self.unsaved > 0;
+            let stuck = self.failed.is_some() || self.unsaved > 0 || self.editing;
             if stuck && !kept.stuck {
                 kept.scroll.scroll_to_bottom();
             }

@@ -11,8 +11,8 @@ use model::{DraftReview, ForgeRepository, NewReview, ReviewSent, Verdict};
 use theme::{Dp, dp};
 
 use super::{
-    Dismiss, ReadingView, SendReview, WriteReview, comments::Status, loading::Loading,
-    pull_request::Reader, saving::refusal,
+    Dismiss, ReadingView, SendReview, WriteComment, WriteReview, comments::Status,
+    loading::Loading, pull_request::Reader, saving::refusal,
 };
 use crate::{
     change_after, review_mark,
@@ -101,6 +101,9 @@ impl ReadingView {
     }
 
     pub(super) fn send_review(&mut self, _: &SendReview, _: &mut Window, cx: &mut Context<Self>) {
+        if self.reviewing.is_open() && self.is_editing() {
+            return;
+        }
         match self.reader.as_ref().filter(|_| self.reviewing.is_open()) {
             Some(Reader { forge, commits, .. }) => {
                 let commit = commits.head.clone();
@@ -108,6 +111,12 @@ impl ReadingView {
             }
             None => cx.propagate(),
         }
+    }
+
+    /// Whether a comment that would go with the review is still being changed. It would go out with
+    /// its old words, and the new ones would become a second comment.
+    fn is_editing(&self) -> bool {
+        (self.writing.as_ref()).is_some_and(|writing| writing.was().is_some())
     }
 
     /// Keeps the form open for what was written since.
@@ -186,6 +195,7 @@ impl ReadingView {
             .focused(focused)
             .sending(review.sending)
             .comments(forge.pending().count(), forge.failed_comments())
+            .editing(self.is_editing())
             .pushed(pushed.then_some("There are commits"))
             .failed(failed.map(|error| not_sent(error, review, forge.repository())))
             .keys(shortcut(&Dismiss, cx), shortcut(&SendReview, cx))
@@ -209,6 +219,9 @@ impl ReadingView {
                 if let Some(reader) = &this.reader {
                     (reader.forge).update(cx, |forge, cx| forge.try_failed_again(cx));
                 }
+            }))
+            .on_edit(view_callback(cx, |this: &mut Self, window, cx| {
+                this.write_comment(&WriteComment, window, cx)
             }))
             .on_cancel(view_callback(cx, |this: &mut Self, _, cx| {
                 this.close_review(cx)

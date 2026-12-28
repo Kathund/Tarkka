@@ -211,6 +211,26 @@ fn it_waits_for_a_comment_that_isnt_saved(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn it_waits_for_a_comment_thats_being_changed(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    page.comment("Which berth?");
+    page.click("button:Edit");
+    page.press(&secondary("a"));
+    page.cx.simulate_input("Which pier?");
+    page.click("button:Review 1");
+    page.cx.simulate_input("Nearly there.");
+    page.press(&secondary("enter"));
+    assert!(page.sent().is_empty() && page.form_is_open());
+    page.click("button:Go to it");
+    page.press(&secondary("enter"));
+    assert_eq!(page.texts_there(), ["Which pier?"]);
+    page.press("r");
+    page.press(&secondary("enter"));
+    assert_eq!(page.sent().len(), 1);
+    assert!(page.here().is_empty() && page.there().is_empty());
+}
+
+#[gpui::test]
 fn a_comment_added_while_it_goes_out_waits_for_the_next(cx: &mut TestAppContext) {
     let mut page = Shown::new(cx);
     page.comment("Which berth?");

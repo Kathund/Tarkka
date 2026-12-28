@@ -37,6 +37,7 @@ impl RenderOnce for Sample {
             .keys(cancel, send)
             .on_show_comments(|_, _| {})
             .on_save(|_, _| {})
+            .on_edit(|_, _| {})
             .on_show_commits(|_, _| {});
         (self.with)(form)
     }
@@ -119,6 +120,13 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             },
                         ),
                         (
+                            "A comment is being changed",
+                            Sample {
+                                with: |form| form.editing(true),
+                                ..COMMENT
+                            },
+                        ),
+                        (
                             "New commits",
                             Sample {
                                 with: |form| form.pushed(Some("ragna pushed 2 commits")),
@@ -143,7 +151,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(1000., 1950.),
+        .size(1000., 2310.),
         mock::Mock::component("review_form", "small", || {
             let small = |sample| Sample {
                 room: (dp(344.), dp(196.)),

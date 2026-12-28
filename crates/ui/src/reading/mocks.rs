@@ -446,6 +446,16 @@ pub(crate) fn mocks() -> Vec<Mock> {
             };
             reviewing(|_| {}, then, window, cx)
         }),
+        mock_window::mock("reading", "review_editing", |window, cx| {
+            let then: Then = |view, window, cx| {
+                let first = view.comments.unsent().next().map(|comment| comment.id);
+                if let Some(id) = first {
+                    view.edit_comment(id, window, cx);
+                }
+                view.write_review(&WriteReview, window, cx);
+            };
+            reviewing(|_| {}, then, window, cx)
+        }),
         mock_window::mock("reading", "review_sending", |window, cx| {
             reviewing(|_| {}, send_unanswered, window, cx)
         }),

@@ -6,6 +6,7 @@ mod conflicts;
 mod create;
 mod discard;
 mod documents;
+mod git_check;
 mod language_servers;
 mod operations;
 mod popped;
@@ -277,6 +278,7 @@ pub struct Projects {
     git_claims: Claims<(PathBuf, GitWork)>,
     /// The projects remembered for the next launch, once [`Self::launch`] gives a backend.
     recent: Option<recent::Recent>,
+    git_check: git_check::GitCheck,
     unsent: Vec<UnsentPage>,
 }
 
@@ -320,6 +322,7 @@ impl Projects {
             made_claims: Claims::default(),
             git_claims: Claims::default(),
             recent: None,
+            git_check: git_check::GitCheck::default(),
             unsent: Vec::new(),
         }
     }

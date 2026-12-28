@@ -5,7 +5,8 @@ use components::{Button, ButtonStyle, IconName, Problem, Way};
 use gpui::{Action, App, ElementId, SharedString};
 use model::{Desktop, Fix, FixStep, GitProblem, Platform, ReadError, Terminals};
 
-/// Runs a command in a terminal of the open project, then reads the project again.
+/// Runs a command in a terminal, then reads the open project again, or looks for Git again on the
+/// landing screen.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = project, no_json)]
 pub(crate) struct RunFix(pub SharedString);
@@ -18,24 +19,29 @@ pub(crate) fn problem(
     cx: &App,
 ) -> Problem {
     match why {
-        ReadError::Git(git) => {
-            let terminals = Terminals::try_global(cx);
-            let runs = terminals.is_some_and(|terminals| terminals.read(cx).available());
-            explain_git(id, git, runs, cx)
-        }
+        ReadError::Git(git) => git_problem(id, git, None, cx),
         ReadError::Other(why) => Problem::new(id, title).error(Desktop::global(cx).shown_in(why)),
     }
 }
 
-fn explain_git(id: impl Into<ElementId>, git: &GitProblem, runs: bool, cx: &App) -> Problem {
+/// Offers to run nothing else while `running` does.
+pub(crate) fn git_problem(
+    id: impl Into<ElementId>,
+    git: &GitProblem,
+    running: Option<&SharedString>,
+    cx: &App,
+) -> Problem {
+    let terminals = Terminals::try_global(cx);
+    let available = terminals.is_some_and(|terminals| terminals.read(cx).available());
+    let runs = available && running.is_none();
     let detail = git.detail(Platform::CURRENT);
     let explained =
         Problem::new(id, git.title()).detail(Desktop::global(cx).shown_in(&detail.text));
-    let ways = detail.fixes.into_iter().map(|fix| way(fix, runs));
+    let ways = detail.fixes.into_iter().map(|fix| way(fix, runs, running));
     ways.fold(explained, Problem::way)
 }
 
-fn way(fix: Fix, runs: bool) -> Way {
+fn way(fix: Fix, runs: bool, running: Option<&SharedString>) -> Way {
     let icon = match fix.step {
         Some(FixStep::Open(_)) => IconName::Globe,
         _ => IconName::SquareTerminal,
@@ -45,6 +51,10 @@ fn way(fix: Fix, runs: bool) -> Way {
         Some(FixStep::Run(commands)) => {
             let command = SharedString::from(commands.join(" && "));
             let way = way.command(command.clone());
+            let way = match running == Some(&command) {
+                true => way.busy(),
+                false => way,
+            };
             match runs {
                 true => way.on_run("Run in terminal", move |window, cx| {
                     window.dispatch_action(Box::new(RunFix(command.clone())), cx)

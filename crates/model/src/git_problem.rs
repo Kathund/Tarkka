@@ -2,7 +2,7 @@
 
 use std::{fmt, path::PathBuf};
 
-use crate::{Detail, Fix, FixStep, Notice, Origin, Severity};
+use crate::{Detail, Fix, FixStep};
 
 /// A Git release, compared by its numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -62,8 +62,8 @@ impl Platform {
 pub enum GitProblem {
     /// No `git` in any of the places Tarkka looks.
     Missing,
-    /// A `git` whose `git version` failed, such as macOS's stand-in before the command line tools
-    /// are installed.
+    /// A `git` whose `git version` failed, such as macOS's own once the command line tools it
+    /// runs are gone.
     Broken {
         path: PathBuf,
         reason: String,
@@ -75,16 +75,6 @@ pub enum GitProblem {
 }
 
 impl GitProblem {
-    /// An error from Git, with the instructions for `platform`.
-    pub fn notice(&self, platform: Platform) -> Notice {
-        Notice {
-            severity: Severity::Error,
-            origin: Origin::Git,
-            title: self.title().into(),
-            detail: Some(self.detail(platform)),
-        }
-    }
-
     pub fn title(&self) -> String {
         match self {
             GitProblem::Missing => "Couldn't find Git".into(),

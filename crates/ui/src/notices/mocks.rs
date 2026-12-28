@@ -70,8 +70,8 @@ fn samples(notices: &mut Notices, cx: &mut Context<Notices>) {
     notices.as_of = Some(start + Duration::from_secs(240));
 }
 
-/// What Tarkka shows when it starts with a Git older than it needs, on Linux, so the text
-/// doesn't change with the machine that renders it.
+/// A notice with the steps that fix it, those on Linux so the text doesn't change with the machine
+/// that renders it.
 fn git_too_old(window: &mut Window, cx: &mut App) -> AnyView {
     let problem = GitProblem::TooOld {
         path: "/usr/bin/git".into(),
@@ -79,7 +79,13 @@ fn git_too_old(window: &mut Window, cx: &mut App) -> AnyView {
     };
     Notices::global(cx).update(cx, |notices, cx| {
         notices.as_of = Some(fixtures::as_of());
-        notices.report(problem.notice(Platform::Linux), cx);
+        let notice = Notice {
+            severity: Severity::Error,
+            origin: Origin::Git,
+            title: problem.title().into(),
+            detail: Some(problem.detail(Platform::Linux)),
+        };
+        notices.report(notice, cx);
     });
     mock_window::tarkka(Some(TARKKA), window, cx).into()
 }

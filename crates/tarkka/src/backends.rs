@@ -6,10 +6,8 @@ use std::{path::PathBuf, sync::Arc};
 use gpui::App;
 
 use model::{
-    ConfigBackend, ForgeBackend, LanguageServerBackend, Notice, Projects, PtyBackend, RecentBackend,
+    ConfigBackend, ForgeBackend, LanguageServerBackend, Projects, PtyBackend, RecentBackend,
 };
-#[cfg(not(any(target_family = "wasm", feature = "demo")))]
-use model::{GitProblem, Platform};
 
 pub struct Startup {
     pub projects: Box<dyn FnOnce(&mut App) -> Projects>,
@@ -27,9 +25,6 @@ pub struct Startup {
     /// Declares the settings the backends read, and keeps the backends following them. The app
     /// calls it before loading the settings file.
     pub settings: Box<dyn FnOnce(&mut App)>,
-    /// Looks for problems with this machine, such as a missing Git, and describes each. It
-    /// blocks, so the app runs it off the UI thread.
-    pub check: Box<dyn FnOnce() -> Vec<Notice> + Send>,
 }
 
 /// The repositories named on the command line and those opened before, read with the `git`
@@ -48,10 +43,7 @@ pub fn startup() -> Startup {
     let git = Arc::new(git::GitCli::from_env());
     let language_servers = Arc::new(lsp::LanguageServers::default());
     Startup {
-        projects: Box::new({
-            let git = git.clone();
-            move |_| Projects::new(git)
-        }),
+        projects: Box::new(move |_| Projects::new(git)),
         paths,
         recent: recent.map(|file| Arc::new(file) as Arc<dyn RecentBackend>),
         config: config.map(|folder| Arc::new(folder) as Arc<dyn ConfigBackend>),
@@ -59,17 +51,7 @@ pub fn startup() -> Startup {
         pty: Some(Arc::new(pty::Shells::default())),
         forge: Some(Arc::new(github::GitHub::from_env())),
         settings: Box::new(move |cx| crate::cache_folder::init(language_servers, cx)),
-        check: Box::new(move || problems(git.installed())),
     }
-}
-
-#[cfg(not(any(target_family = "wasm", feature = "demo")))]
-fn problems(found: Result<git::Git, GitProblem>) -> Vec<Notice> {
-    let problem = found.err();
-    problem
-        .map(|problem| problem.notice(Platform::CURRENT))
-        .into_iter()
-        .collect()
 }
 
 /// The sample projects, with settings kept in memory until the app closes, remembering nothing
@@ -87,7 +69,6 @@ pub fn startup() -> Startup {
         pty: None,
         forge: Some(Arc::new(model::fixtures::FakeForge::default())),
         settings: Box::new(|_| {}),
-        check: Box::new(Vec::new),
     }
 }
 

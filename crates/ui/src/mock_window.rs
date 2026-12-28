@@ -72,7 +72,11 @@ fn opened_with(
 
 /// Terminals open with a sample shell.
 pub(crate) fn set_terminals(cx: &mut App) {
-    let shells = Arc::new(fixtures::FakePty::default());
+    set_terminals_on(fixtures::FakePty::default(), cx);
+}
+
+pub(crate) fn set_terminals_on(shells: fixtures::FakePty, cx: &mut App) {
+    let shells = Arc::new(shells);
     let terminals = cx.new(|_| Terminals::new(Some(shells)));
     Terminals::set_global(terminals, cx);
 }

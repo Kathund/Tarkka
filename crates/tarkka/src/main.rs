@@ -11,7 +11,7 @@ mod project_files;
 mod trust_sync;
 
 use gpui::{App, AppContext};
-use model::{Notices, Projects, PullRequestLists, Runs, Terminals};
+use model::{Projects, PullRequestLists, Runs, Terminals};
 
 #[cfg(all(target_family = "wasm", not(feature = "demo")))]
 compile_error!("the browser build is a demo build: build it with `--features demo`");
@@ -36,7 +36,6 @@ fn main() {
         pty,
         forge,
         settings,
-        check,
     } = backends::startup();
 
     gpui_platform::application()
@@ -70,13 +69,6 @@ fn main() {
             cx.spawn(async move |cx| {
                 let desktop = desktop.await;
                 cx.update(|cx| cx.set_global(desktop));
-            })
-            .detach();
-            let checking = cx.background_executor().spawn(async move { check() });
-            cx.spawn(async move |cx| {
-                for notice in checking.await {
-                    cx.update(|cx| Notices::post(notice, cx));
-                }
             })
             .detach();
 

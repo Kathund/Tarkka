@@ -67,7 +67,7 @@ impl Recent {
 }
 
 /// What launch opens: a path from the command line, or a project remembered.
-enum Reopen {
+pub(super) enum Reopen {
     Path(PathBuf),
     Remembered(RecentProject),
 }
@@ -76,7 +76,7 @@ impl Projects {
     /// Remembers each worktree shown from now on through `backend`, when there is one, and opens
     /// each of `paths` and then each project remembered, one at a time. Resolves to the worktree
     /// the first window shows as soon as one opens: the first path's, or else the one last shown.
-    /// `None` when nothing opens.
+    /// `None` when nothing opens. Without a Git to use they all wait until there is one.
     pub fn launch(
         &mut self,
         backend: Option<Arc<dyn RecentBackend>>,
@@ -97,25 +97,26 @@ impl Projects {
             });
             read
         });
+        let looking = self.check_git(cx);
         let (shown, first) = oneshot::channel();
         cx.spawn(async move |this, cx| {
             let remembered = match read {
                 Some(read) => read.await.unwrap_or_default(),
                 None => Vec::new(),
             };
-            let restored = this.update(cx, |this, _| {
+            looking.await;
+            let reopens = this.update(cx, |this, _| {
                 if let Some(recent) = &mut this.recent {
                     recent.restore(remembered.clone());
                 }
+                let paths = paths.into_iter().map(Reopen::Path);
+                let remembered = remembered.into_iter().map(Reopen::Remembered);
+                this.wait_for_git(paths.chain(remembered).collect())
             });
-            if restored.is_err() {
+            let Ok(reopens) = reopens else {
                 return;
-            }
+            };
             let mut shown = Some(shown);
-            let reopens = paths
-                .into_iter()
-                .map(Reopen::Path)
-                .chain(remembered.into_iter().map(Reopen::Remembered));
             for reopen in reopens {
                 let Ok(opening) = this.update(cx, |this, cx| this.reopen(reopen, cx)) else {
                     return;
@@ -162,7 +163,7 @@ impl Projects {
     }
 
     /// Opens `reopen`, resolving to its project and the worktree to show.
-    fn reopen(
+    pub(super) fn reopen(
         &mut self,
         reopen: Reopen,
         cx: &mut Context<Self>,

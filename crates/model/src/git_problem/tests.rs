@@ -1,4 +1,5 @@
 use super::*;
+use crate::{Notice, Origin};
 
 #[test]
 fn versions_compare_by_number_and_drop_a_zero_patch() {

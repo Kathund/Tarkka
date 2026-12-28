@@ -10,6 +10,7 @@ mod discarding;
 mod driver;
 mod files_panel;
 mod focus;
+mod git_wanted;
 mod halves;
 mod making;
 mod menus;

@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result};
 use jiff::Timestamp;
 use model::{
-    CommentOnForge, DiffLine, ForgeId, ForgeRepository, FullPullRequest, Remark, ReviewComment,
+    CommentOnForge, DiffLine, ForgeId, ForgeRepository, PullRequest, Remark, ReviewComment,
     ReviewPlace, ReviewThread, ThreadOnForge, Verdict,
 };
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::{
     api::{Api, MissingScope},
     pages::{PageAnswer, Paged},
-    pull::{self, AUTHOR, ActorAnswer, PullRequestAnswer, ReviewStateAnswer, login},
+    pull::{self, AUTHOR, ActorAnswer, PullRequestSummaryAnswer, ReviewStateAnswer, login},
 };
 
 /// How many lines of the old diff to show for an outdated thread that was on fewer, as GitHub does.
@@ -22,14 +22,14 @@ const OUTDATED_LINES: usize = 4;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FullAnswer {
-    pull_request: Option<FullPullRequestAnswer>,
+    pull_request: Option<PullRequestAnswer>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FullPullRequestAnswer {
+struct PullRequestAnswer {
     #[serde(flatten)]
-    pull: PullRequestAnswer,
+    pull: PullRequestSummaryAnswer,
     body: String,
     review_requests: Option<PageAnswer<ReviewRequestAnswer>>,
     review_threads: PageAnswer<ReviewThreadAnswer>,
@@ -139,11 +139,7 @@ pub(crate) fn thread_fields() -> String {
     )
 }
 
-pub(crate) fn read(
-    api: &Api,
-    repository: &ForgeRepository,
-    number: usize,
-) -> Result<FullPullRequest> {
+pub(crate) fn read(api: &Api, repository: &ForgeRepository, number: usize) -> Result<PullRequest> {
     match read_with(api, repository, number, " ... on Team { name }") {
         // A token made only to read code can't name teams, so it reads the rest.
         Err(error) if error.is::<MissingScope>() => read_with(api, repository, number, ""),
@@ -157,7 +153,7 @@ fn read_with(
     repository: &ForgeRepository,
     number: usize,
     team: &str,
-) -> Result<FullPullRequest> {
+) -> Result<PullRequest> {
     let requests = on_pull(
         "reviewRequests",
         format!(
@@ -197,7 +193,7 @@ fn read_with(
         .chain(reviews.filter_map(ReviewAnswer::remark))
         .collect();
     remarks.sort_by_key(|remark| remark.at);
-    Ok(FullPullRequest {
+    Ok(PullRequest {
         description: full.body,
         checks,
         waiting_on: waiting

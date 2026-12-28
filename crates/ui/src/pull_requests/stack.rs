@@ -2,7 +2,7 @@
 
 use components::{FadeText, Icon, IconName};
 use gpui::{Context, Div, FontWeight, Hsla, SharedString, Stateful, div, prelude::*};
-use model::{PullRequest, PullRequests};
+use model::{PullRequestSummary, PullRequests};
 use theme::{ActiveTheme, ColorRole, Dp, IconSize, ThemeColors, Typeset, dp};
 
 use super::{
@@ -61,7 +61,7 @@ impl Stacked<'_> {
     }
 }
 
-fn icon(pull: &PullRequest, stacked: bool, colors: &ThemeColors) -> Icon {
+fn icon(pull: &PullRequestSummary, stacked: bool, colors: &ThemeColors) -> Icon {
     let name = match (stacked, pull.draft) {
         (true, _) => IconName::Layers,
         (false, true) => IconName::GitPullRequestDraft,
@@ -70,7 +70,7 @@ fn icon(pull: &PullRequest, stacked: bool, colors: &ThemeColors) -> Icon {
     Icon::new(name).color(color(pull, colors))
 }
 
-fn color(pull: &PullRequest, colors: &ThemeColors) -> Hsla {
+fn color(pull: &PullRequestSummary, colors: &ThemeColors) -> Hsla {
     match pull.draft {
         true => colors.text_muted,
         false => colors.diff_added,
@@ -120,7 +120,7 @@ impl Page {
     pub(super) fn state(
         &self,
         id: RowId,
-        pull: &PullRequest,
+        pull: &PullRequestSummary,
         background: ColorRole,
         cx: &Context<Self>,
     ) -> Stateful<Div> {

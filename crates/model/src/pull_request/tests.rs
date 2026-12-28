@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::*;
 use crate::fixtures;
 
-fn reviewed(verdicts: &[Verdict]) -> PullRequest {
+fn reviewed(verdicts: &[Verdict]) -> PullRequestSummary {
     let mut pull = fixtures::pull_requests::busy().open.remove(0);
     pull.reviews = verdicts
         .iter()
@@ -38,7 +38,7 @@ fn only_commits_after_the_newest_review_count_as_new() {
     assert!(!reviewed(&[]).pushed_since_review());
 }
 
-fn part(me: &str, pulls: Vec<PullRequest>) -> PullRequestPart {
+fn part(me: &str, pulls: Vec<PullRequestSummary>) -> PullRequestPart {
     PullRequestPart {
         me: me.to_string().into(),
         total: pulls.len(),
@@ -47,7 +47,7 @@ fn part(me: &str, pulls: Vec<PullRequest>) -> PullRequestPart {
     }
 }
 
-fn numbers(pulls: &[PullRequest]) -> Vec<usize> {
+fn numbers(pulls: &[PullRequestSummary]) -> Vec<usize> {
     pulls.iter().map(|pull| pull.number).collect()
 }
 

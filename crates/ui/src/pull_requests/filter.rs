@@ -4,7 +4,7 @@ use std::{cmp::Reverse, collections::HashMap, ops::Range};
 
 use components::IconName;
 use gpui::SharedString;
-use model::{PullRequest, Verdict};
+use model::{PullRequestSummary, Verdict};
 use serde::{Deserialize, Serialize};
 use strum::VariantArray;
 
@@ -138,7 +138,7 @@ fn thousands(count: usize) -> String {
 }
 
 /// Counts the pull requests in each step between the sizes a range can end at.
-pub fn sizes(pulls: &[PullRequest]) -> Vec<usize> {
+pub fn sizes(pulls: &[PullRequestSummary]) -> Vec<usize> {
     let step = |from| Size { from, to: from + 1 };
     let within = |size: Size| pulls.iter().filter(|pull| size.holds(pull.lines())).count();
     (0..STOPS.len()).map(|from| within(step(from))).collect()
@@ -186,7 +186,7 @@ impl Value {
         }
     }
 
-    fn holds(&self, pull: &PullRequest) -> bool {
+    fn holds(&self, pull: &PullRequestSummary) -> bool {
         let failed = pull.checks.failed > 0;
         match self {
             Self::State(State::Ready) => !pull.draft && !pull.conflicts && !failed,
@@ -208,7 +208,7 @@ impl Value {
     }
 
     /// Puts the names most of `pulls` have first.
-    pub fn choices(by: By, pulls: &[PullRequest]) -> Vec<Self> {
+    pub fn choices(by: By, pulls: &[PullRequestSummary]) -> Vec<Self> {
         match by {
             By::State => State::VARIANTS.iter().copied().map(Self::State).collect(),
             By::Review => (Reviewed::VARIANTS.iter().copied())
@@ -219,7 +219,10 @@ impl Value {
                 let labels = pulls.iter().flat_map(|pull| &pull.labels);
                 by_use(labels.map(|label| &label.name), Self::Label)
             }
-            By::Folder => by_use(pulls.iter().flat_map(PullRequest::folders), Self::Folder),
+            By::Folder => by_use(
+                pulls.iter().flat_map(PullRequestSummary::folders),
+                Self::Folder,
+            ),
             By::Base => by_use(pulls.iter().map(|pull| &pull.base), Self::Base),
             By::Size => Size::PRESETS.map(Self::Size).into(),
         }
@@ -289,7 +292,7 @@ impl Filter {
         self.text.trim() == other.text.trim() && self.values == other.values
     }
 
-    pub fn matches(&self, pull: &PullRequest) -> bool {
+    pub fn matches(&self, pull: &PullRequestSummary) -> bool {
         let words = self.text.trim();
         let number = || words.trim_start_matches('#') == pull.number.to_string();
         let searched = [&pull.title, &pull.author];

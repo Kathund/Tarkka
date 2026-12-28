@@ -6,8 +6,8 @@ use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
-    CheckState, CommentsOn, DiffLine, ForgeCli, ForgeProblem, ForgePullRequest, FullPullRequest,
-    Projects, ReviewThread, TokenSource, Verdict, WriteProblem,
+    CheckState, CommentsOn, DiffLine, ForgeCli, ForgeProblem, LivePullRequest, Projects,
+    PullRequest, ReviewThread, TokenSource, Verdict, WriteProblem,
     fixtures::{
         self, FakeForge, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -185,7 +185,7 @@ fn everyday(then: Then, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// Two of its checks failed and one is still running.
-fn fail_checks(full: &mut FullPullRequest) {
+fn fail_checks(full: &mut PullRequest) {
     let ended = [
         ("test (windows)", CheckState::Failed, 252),
         ("mocks", CheckState::Failed, 110),
@@ -201,7 +201,7 @@ fn fail_checks(full: &mut FullPullRequest) {
 }
 
 /// Everyone went on until it was approved.
-fn talk_long(full: &mut FullPullRequest) {
+fn talk_long(full: &mut PullRequest) {
     let approved = Some(Verdict::Approved);
     let more = [
         (
@@ -253,7 +253,7 @@ fn talk_long(full: &mut FullPullRequest) {
 /// The everyday one, `with` something about it changed, read from `git`.
 fn from_git(
     git: FakeGit,
-    with: fn(&mut FullPullRequest),
+    with: fn(&mut PullRequest),
     then: Then,
     window: &mut Window,
     cx: &mut App,
@@ -264,8 +264,8 @@ fn from_git(
 /// The same, once `set_up` changed how its forge answers.
 fn on_forge(
     git: FakeGit,
-    with: fn(&mut FullPullRequest),
-    set_up: impl FnOnce(&FakeForge, &Entity<ForgePullRequest>, &mut App),
+    with: fn(&mut PullRequest),
+    set_up: impl FnOnce(&FakeForge, &Entity<LivePullRequest>, &mut App),
     then: Then,
     window: &mut Window,
     cx: &mut App,
@@ -283,8 +283,8 @@ fn on_forge(
 /// `git` has to be what `projects` reads through.
 pub(crate) fn everyday_from(
     git: &FakeGit,
-    with: fn(&mut FullPullRequest),
-    set_up: impl FnOnce(&FakeForge, &Entity<ForgePullRequest>, &mut App),
+    with: fn(&mut PullRequest),
+    set_up: impl FnOnce(&FakeForge, &Entity<LivePullRequest>, &mut App),
     projects: Entity<Projects>,
     cx: &mut Context<ReadingView>,
 ) -> ReadingView {
@@ -299,7 +299,7 @@ pub(crate) fn everyday_from(
 
 /// Its forge hasn't answered yet, and it's slow enough for a spinner.
 fn opening(window: &mut Window, cx: &mut App) -> Entity<ReadingView> {
-    let never = |_: &FakeForge, pull: &Entity<ForgePullRequest>, cx: &mut App| {
+    let never = |_: &FakeForge, pull: &Entity<LivePullRequest>, cx: &mut App| {
         mem::forget(pull.update(cx, |pull, cx| pull.hold(cx)));
     };
     let view = on_forge(FakeGit::default(), |_| {}, never, |_, _, _| {}, window, cx);
@@ -414,7 +414,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
         .size(1100., 1400.),
         // Comments and no review yet, too long for the page.
         mock_window::fixed("reading", "pull_request_unreviewed", |window, cx| {
-            let unreviewed = |full: &mut FullPullRequest| {
+            let unreviewed = |full: &mut PullRequest| {
                 talk_long(full);
                 full.pull.reviews.clear();
                 full.threads.clear();
@@ -559,7 +559,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         // Long names in the smallest window, and nothing written.
         mock_window::fixed("reading", "pull_request_bare", |window, cx| {
-            let bare = |full: &mut FullPullRequest| {
+            let bare = |full: &mut PullRequest| {
                 full.description.clear();
                 full.remarks.clear();
                 full.threads.clear();

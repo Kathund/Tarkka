@@ -5,15 +5,15 @@ use std::{path::PathBuf, time::SystemTime};
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use model::{
-    CommentsOn, Comparison, ForgePullRequest, FullPullRequest, Projects, PullRequest,
-    PullRequestCommits, ReviewThread, Unread,
+    CommentsOn, Comparison, LivePullRequest, Projects, PullRequest, PullRequestCommits,
+    PullRequestSummary, ReviewThread, Unread,
 };
 
 use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
 use crate::sign_in::{SignIn, StepEnded};
 
 pub(super) struct Reader {
-    pub forge: Entity<ForgePullRequest>,
+    pub forge: Entity<LivePullRequest>,
     /// A worktree of the repository it's open in.
     worktree: PathBuf,
     /// The ones its files are read from.
@@ -38,8 +38,8 @@ impl ReadingView {
     /// Shows what the list knows of it, `pull`, until `forge` has the rest. Reads the files in
     /// `worktree`, downloading them first when its repository lacks them.
     pub fn pull_request(
-        pull: PullRequest,
-        forge: Entity<ForgePullRequest>,
+        pull: PullRequestSummary,
+        forge: Entity<LivePullRequest>,
         worktree: PathBuf,
         projects: Entity<Projects>,
         sign_in: Entity<SignIn>,
@@ -185,7 +185,7 @@ impl ReadingView {
     /// those instead.
     pub(super) fn opened(
         &mut self,
-        full: FullPullRequest,
+        full: PullRequest,
         cx: &mut Context<Self>,
     ) -> Option<Task<Result<Comparison>>> {
         if let Subject::PullRequest { title, .. } = &mut self.subject {

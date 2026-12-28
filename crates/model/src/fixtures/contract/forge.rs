@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use crate::{
-    Checks, DiffLine, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, FullPullRequest,
-    NewComment, NewReview, PullRequest, ReviewPlace, ReviewThread, Verdict, WriteProblem,
+    Checks, DiffLine, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, NewComment, NewReview,
+    PullRequest, PullRequestSummary, ReviewPlace, ReviewThread, Verdict, WriteProblem,
 };
 
 /// What the backend under test has to read, which the checks compare its answers with.
@@ -12,11 +12,11 @@ pub struct Served {
     /// The repository's remote, as [`crate::remote_key`] writes it.
     pub remote: String,
     /// Every open pull request, the one updated last first. They have to take more than one part.
-    pub open: Vec<PullRequest>,
+    pub open: Vec<PullRequestSummary>,
     /// One of `open`, with a thread in each kind of [`ReviewPlace`], and one comment that waits in
     /// the person's unsent review. The forge should also have an older run of one of its checks that
     /// failed, which `full` leaves out.
-    pub full: FullPullRequest,
+    pub full: PullRequest,
 }
 
 /// A check of the forge contract, run on a backend that reads what's served.
@@ -116,7 +116,7 @@ fn a_number_no_pull_request_has_fails(backend: &dyn ForgeBackend, served: &Serve
     );
 }
 
-fn read(backend: &dyn ForgeBackend, served: &Served) -> FullPullRequest {
+fn read(backend: &dyn ForgeBackend, served: &Served) -> PullRequest {
     let repository = repository(backend, served);
     let read = backend.pull_request(&repository, served.full.pull.number);
     read.unwrap()
@@ -142,7 +142,7 @@ fn sent_thread(served: &Served) -> &ForgeId {
     &thread.unwrap().on_forge.as_ref().unwrap().id
 }
 
-fn send(backend: &dyn ForgeBackend, pull: &PullRequest, text: &str) {
+fn send(backend: &dyn ForgeBackend, pull: &PullRequestSummary, text: &str) {
     let review = NewReview {
         verdict: Verdict::Commented,
         text: text.into(),

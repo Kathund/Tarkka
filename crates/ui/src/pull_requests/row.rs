@@ -10,7 +10,7 @@ use gpui::{
     Context, Div, ElementId, FontWeight, HighlightStyle, SharedString, Stateful, StyledText, div,
     prelude::*,
 };
-use model::PullRequest;
+use model::PullRequestSummary;
 use theme::{
     ActiveTheme, ColorRole, Density, DensityPreset, Dp, IconSize, ThemeColors, Typeset, dp,
     program_color,
@@ -126,7 +126,7 @@ impl Page {
         &self,
         id: RowId,
         striped: bool,
-        pull: &PullRequest,
+        pull: &PullRequestSummary,
         file: Option<SharedString>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
@@ -196,7 +196,7 @@ impl Page {
     }
 
     /// Says the author's name under the pointer.
-    fn picture(&self, id: RowId, pull: &PullRequest, cx: &Context<Self>) -> Stateful<Div> {
+    fn picture(&self, id: RowId, pull: &PullRequestSummary, cx: &Context<Self>) -> Stateful<Div> {
         let picture = div()
             .id("author")
             .relative()
@@ -234,7 +234,7 @@ impl Page {
     /// Dims the title on a draft, and its area more.
     fn shown_title(
         &self,
-        pull: &PullRequest,
+        pull: &PullRequestSummary,
         background: ColorRole,
         cx: &Context<Self>,
     ) -> FadeText {
@@ -251,7 +251,12 @@ impl Page {
             .highlights(marked(muted, self.found(&pull.title, cx).collect()))
     }
 
-    fn two_lines(&self, pull: &PullRequest, background: ColorRole, cx: &Context<Self>) -> Div {
+    fn two_lines(
+        &self,
+        pull: &PullRequestSummary,
+        background: ColorRole,
+        cx: &Context<Self>,
+    ) -> Div {
         let colors = &cx.theme().colors;
         let density = cx.density();
         let line = || div().flex().items_center().min_w_0();
@@ -293,7 +298,7 @@ impl Page {
     fn one_line(
         &self,
         id: RowId,
-        pull: &PullRequest,
+        pull: &PullRequestSummary,
         background: ColorRole,
         cx: &Context<Self>,
     ) -> Div {
@@ -346,7 +351,7 @@ impl Page {
             .children(labels)
     }
 
-    fn checks(&self, pull: &PullRequest, cx: &Context<Self>) -> Div {
+    fn checks(&self, pull: &PullRequestSummary, cx: &Context<Self>) -> Div {
         let colors = &cx.theme().colors;
         let checks = pull.checks;
         let mark = |icon, color| {
@@ -386,7 +391,7 @@ impl Page {
             })
     }
 
-    fn reviews(&self, id: RowId, pull: &PullRequest, cx: &Context<Self>) -> Stateful<Div> {
+    fn reviews(&self, id: RowId, pull: &PullRequestSummary, cx: &Context<Self>) -> Stateful<Div> {
         let colors = &cx.theme().colors;
         let spot = Spot::Reviews(id);
         let cell = self
@@ -437,7 +442,7 @@ impl Page {
     }
 
     /// Warns at the end when the pull request conflicts.
-    fn lines(&self, id: RowId, pull: &PullRequest, cx: &Context<Self>) -> Div {
+    fn lines(&self, id: RowId, pull: &PullRequestSummary, cx: &Context<Self>) -> Div {
         let colors = &cx.theme().colors;
         let files = match pull.files {
             1 => "1 file".to_string(),
@@ -483,7 +488,7 @@ pub(super) fn draft_icon(colors: &ThemeColors) -> Icon {
         .color(colors.text_muted)
 }
 
-fn pills(pull: &PullRequest) -> impl Iterator<Item = LabelPill> {
+fn pills(pull: &PullRequestSummary) -> impl Iterator<Item = LabelPill> {
     pull.labels.iter().map(|label| {
         let [red, green, blue] = label.color;
         LabelPill::new(label.name.clone(), program_color(red, green, blue))

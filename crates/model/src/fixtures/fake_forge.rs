@@ -10,9 +10,9 @@ use super::{
     pull_requests::{ME, busy, discussed, unsaid},
 };
 use crate::{
-    CommentOnForge, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, FullPullRequest,
-    NewComment, NewReview, NextPart, PullRequestPart, PullRequests, Remark, ReviewComment,
-    ReviewPlace, ReviewThread, ThreadOnForge, Verdict, WriteProblem,
+    CommentOnForge, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, NewComment, NewReview,
+    NextPart, PullRequest, PullRequestPart, PullRequests, Remark, ReviewComment, ReviewPlace,
+    ReviewThread, ThreadOnForge, Verdict, WriteProblem,
 };
 
 /// The only host it knows. Every repository there has the same pull requests.
@@ -31,7 +31,7 @@ pub struct FakeForge {
 
 #[derive(Debug)]
 struct Said {
-    full: FullPullRequest,
+    full: PullRequest,
     /// Whether the person has an unsent review of it.
     in_review: bool,
     /// How many things were written.
@@ -55,7 +55,7 @@ impl FakeForge {
     }
 
     /// Has only the pull request that `full` is everything about.
-    pub fn of(full: FullPullRequest) -> Self {
+    pub fn of(full: PullRequest) -> Self {
         let forge = Self::new(PullRequests {
             me: ME.into(),
             open: vec![full.pull.clone()],
@@ -95,7 +95,7 @@ impl FakeForge {
     /// Changes the pull request that `is_it` picks out of the ones that were read.
     fn write<T>(
         &self,
-        is_it: impl Fn(&FullPullRequest) -> bool,
+        is_it: impl Fn(&PullRequest) -> bool,
         write: impl FnOnce(&mut Said) -> Result<T>,
     ) -> Result<T> {
         self.refuse()?;
@@ -115,7 +115,7 @@ impl FakeForge {
 }
 
 impl Said {
-    fn new(full: FullPullRequest) -> Self {
+    fn new(full: PullRequest) -> Self {
         let mut said = Self {
             full,
             in_review: false,
@@ -196,7 +196,7 @@ impl ForgeBackend for FakeForge {
         })
     }
 
-    fn pull_request(&self, _: &ForgeRepository, number: usize) -> Result<FullPullRequest> {
+    fn pull_request(&self, _: &ForgeRepository, number: usize) -> Result<PullRequest> {
         self.refuse()?;
         let pulls = self.pulls.lock().expect("not poisoned");
         let pull = pulls.get(number);
@@ -204,7 +204,7 @@ impl ForgeBackend for FakeForge {
         let mut all = self.said.lock().expect("not poisoned");
         if let Some(said) = all.iter_mut().find(|said| said.full.pull.id == pull.id) {
             if said.full.pull != *pull {
-                said.full = FullPullRequest {
+                said.full = PullRequest {
                     description: std::mem::take(&mut said.full.description),
                     threads: std::mem::take(&mut said.full.threads),
                     remarks: std::mem::take(&mut said.full.remarks),

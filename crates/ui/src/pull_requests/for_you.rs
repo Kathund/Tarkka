@@ -2,7 +2,7 @@
 
 use components::IconName;
 use gpui::{Context, Div, FontWeight, Pixels, SharedString, Window, div, prelude::*};
-use model::PullRequest;
+use model::PullRequestSummary;
 use theme::{ActiveTheme, Density, Dp, HAIRLINE, IconSize, Typeset, dp};
 
 use super::{
@@ -20,11 +20,11 @@ struct Group<'a> {
     name: &'static str,
     look: Look,
     /// Each pull request, with the name of the file the person's branch changes too.
-    pulls: Vec<(&'a PullRequest, Option<SharedString>)>,
+    pulls: Vec<(&'a PullRequestSummary, Option<SharedString>)>,
 }
 
 impl Group<'_> {
-    fn row(&self, pull: &PullRequest) -> RowId {
+    fn row(&self, pull: &PullRequestSummary) -> RowId {
         RowId {
             group: self.index,
             number: pull.number,

@@ -11,7 +11,7 @@ fn conversation(
     cx: &mut TestAppContext,
     reviews: &[(&str, Verdict)],
     remarks: Vec<Remark>,
-    with: impl FnOnce(&mut FullPullRequest),
+    with: impl FnOnce(&mut PullRequest),
 ) -> Conversation {
     let mut full = cx.update(|cx| reading::everyday_pull_request(&FakeGit::default(), cx).0);
     let at = full.pull.updated;

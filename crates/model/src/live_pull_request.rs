@@ -10,8 +10,8 @@ use gpui::{App, Context, Task};
 pub use self::pending::{NotSaved, PendingComment, PendingId};
 use self::pending::{Step, There};
 use crate::{
-    Backend, CommentsOn, Failure, ForgeBackend, ForgeProblem, ForgeRepository, FullPullRequest,
-    NewComment, PullRequest, UnsentComment, UnsentPage, WriteProblem, clock, queue::Queue,
+    Backend, CommentsOn, Failure, ForgeBackend, ForgeProblem, ForgeRepository, NewComment,
+    PullRequest, PullRequestSummary, UnsentComment, UnsentPage, WriteProblem, clock, queue::Queue,
 };
 
 mod pending;
@@ -20,11 +20,11 @@ mod pending;
 pub const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(30);
 
 /// Every failure is held for the badge without a toast, so show it.
-pub struct ForgePullRequest {
+pub struct LivePullRequest {
     backend: Backend<dyn ForgeBackend>,
     repository: ForgeRepository,
     /// As it was read last.
-    pull: PullRequest,
+    pull: PullRequestSummary,
     /// The calls take turns, so a read has everything that was written before it.
     queue: Queue,
     /// In the order they were written or read.
@@ -35,15 +35,15 @@ pub struct ForgePullRequest {
 enum Answer {
     /// What the forge has of the comment now.
     Has(Option<There>),
-    Read(Box<FullPullRequest>),
+    Read(Box<PullRequest>),
 }
 
-impl ForgePullRequest {
+impl LivePullRequest {
     /// `pull` is what's known of it until it's read.
     pub(crate) fn new(
         backend: Backend<dyn ForgeBackend>,
         repository: ForgeRepository,
-        pull: PullRequest,
+        pull: PullRequestSummary,
     ) -> Self {
         Self {
             backend,
@@ -98,7 +98,7 @@ impl ForgePullRequest {
 
     /// Reads everything about it. The comments that aren't sent are in [`Self::pending`] from then
     /// on instead of its threads.
-    pub fn read(&mut self, cx: &mut Context<Self>) -> Task<Result<FullPullRequest>> {
+    pub fn read(&mut self, cx: &mut Context<Self>) -> Task<Result<PullRequest>> {
         let (answer, answered) = oneshot::channel();
         self.queue.push(
             async move |this, cx| {
@@ -371,7 +371,7 @@ impl ForgePullRequest {
 
     /// Takes the comments that aren't sent out of `full`. The forge's word goes for each one that
     /// has nothing left to save.
-    fn take_pending(&mut self, mut full: FullPullRequest) -> FullPullRequest {
+    fn take_pending(&mut self, mut full: PullRequest) -> PullRequest {
         self.pull = full.pull.clone();
         let is_pending = |thread: &_| There::of(thread).is_some_and(|there| there.pending);
         let (pending, threads): (Vec<_>, Vec<_>) = full.threads.into_iter().partition(is_pending);
@@ -415,7 +415,7 @@ impl ForgePullRequest {
         full
     }
 
-    fn call_read(&self, cx: &mut App) -> Task<Result<FullPullRequest>> {
+    fn call_read(&self, cx: &mut App) -> Task<Result<PullRequest>> {
         let (repository, number) = (self.repository.clone(), self.pull.number);
         self.call(
             "Couldn't read the pull request",

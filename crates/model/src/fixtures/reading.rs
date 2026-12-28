@@ -19,8 +19,8 @@ use super::{
 };
 use crate::{
     Backend, Document, FileChange, FileKey, FileOrigin, FileSource, FileStatus, FileVersions,
-    ForgeId, ForgePullRequest, ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequest,
-    PullRequestCommits, PullRequestLists, PullRequests, Remark, Review, Source, Verdict, Version,
+    ForgeId, ForgeRepository, GitBackend, LivePullRequest, Origin, PullRequest, PullRequestCommits,
+    PullRequestLists, PullRequestSummary, PullRequests, Remark, Review, Source, Verdict, Version,
     document::Contents,
 };
 
@@ -82,7 +82,7 @@ pub fn everyday(cx: &mut App) -> Vec<ChangedFile> {
 
 /// A pull request that changes what [`everyday`] does, with its threads, and the repository it's
 /// open in, whose remote in `git` has it.
-pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, ForgeRepository) {
+pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (PullRequest, ForgeRepository) {
     let mut full = unsaid(everyday_pull());
     full.pull.head = "late-trains".into();
     full.pull.files = everyday_edits().len();
@@ -119,9 +119,9 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
 /// that keeps what's written on it.
 pub fn everyday_on_forge(
     git: &FakeGit,
-    with: impl FnOnce(&mut FullPullRequest),
+    with: impl FnOnce(&mut PullRequest),
     cx: &mut App,
-) -> (PullRequest, Arc<FakeForge>, Entity<ForgePullRequest>) {
+) -> (PullRequestSummary, Arc<FakeForge>, Entity<LivePullRequest>) {
     let (mut full, repository) = everyday_pull_request(git, cx);
     with(&mut full);
     let pull = full.pull.clone();
@@ -140,8 +140,8 @@ pub fn push_everyday(
     git: &FakeGit,
     forge: &FakeForge,
     repository: &ForgeRepository,
-    pull: &PullRequest,
-) -> PullRequest {
+    pull: &PullRequestSummary,
+) -> PullRequestSummary {
     let mut pushed = pull.clone();
     pushed.head_commit = "f".repeat(40);
     let (base, mut head) = everyday_trees();

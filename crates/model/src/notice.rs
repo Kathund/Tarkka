@@ -1,6 +1,6 @@
 //! What Tarkka tells the user about how something went, and whose fault a failure was.
 
-use std::fmt;
+use std::{fmt, slice};
 
 use gpui::SharedString;
 
@@ -66,10 +66,33 @@ pub struct Detail {
 /// One way to fix a problem.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fix {
+    /// What it goes through, such as "Homebrew".
+    pub name: SharedString,
+    /// What helps someone pick it over another.
+    pub about: SharedString,
     /// What to do, such as "On Ubuntu, run:".
     pub how: SharedString,
-    /// The commands or addresses `how` leads to. Empty when it says everything.
-    pub lines: Vec<SharedString>,
+    /// What `how` leads to. `None` when it says everything.
+    pub step: Option<FixStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FixStep {
+    /// Commands to run, each after the last one worked.
+    Run(Vec<SharedString>),
+    /// An address to open, without its scheme.
+    Open(SharedString),
+}
+
+impl Fix {
+    /// The commands or the address, each for a line of its own.
+    pub fn lines(&self) -> &[SharedString] {
+        match &self.step {
+            Some(FixStep::Run(commands)) => commands,
+            Some(FixStep::Open(address)) => slice::from_ref(address),
+            None => &[],
+        }
+    }
 }
 
 impl From<SharedString> for Detail {
@@ -110,7 +133,7 @@ impl fmt::Display for Detail {
         f.write_str(&self.text)?;
         for fix in &self.fixes {
             write!(f, "\n{}", fix.how)?;
-            for line in &fix.lines {
+            for line in fix.lines() {
                 write!(f, "\n{line}")?;
             }
         }

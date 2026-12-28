@@ -22,12 +22,12 @@ mod unsaved;
 
 use std::{collections::HashMap, path::PathBuf};
 
-use components::{PanelMessage, Problem, after_layout};
+use components::{PanelMessage, after_layout};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, Subscription, Window,
     div, prelude::*,
 };
-use model::{Desktop, FileKey, Load, Source, Stopped};
+use model::{FileKey, Load, Source, Stopped};
 use settings::Settings;
 use theme::ActiveTheme;
 
@@ -46,6 +46,7 @@ use crate::{
     changed_files::{FileLayout, Toggled, outline},
     control_notice::ControlNotice,
     popover::Popover,
+    read_error,
     text_input::TextInput,
     view_callback,
 };
@@ -213,8 +214,9 @@ impl ChangesPanel {
         match self.worktree.state.read(cx).changes_load() {
             Some(Load::Ready(_)) => None,
             Some(Load::Failed(why)) => {
-                let problem = Problem::new("changes-problem", "Couldn't read changes")
-                    .error(Desktop::global(cx).shown_in(why))
+                let title = "Couldn't read changes";
+                let problem = read_error::problem("changes-problem", title, why, cx)
+                    .in_panel()
                     .on_retry(view_callback(cx, |this: &mut Self, _, cx| {
                         this.read_changes(cx)
                     }));

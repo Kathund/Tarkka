@@ -1,13 +1,49 @@
 //! Something a model reads off the UI thread: still being read, read, or failed with why.
 
+use std::fmt;
+
 use gpui::SharedString;
+
+use crate::GitProblem;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Load<T> {
     Loading,
     Ready(T),
-    /// Why the read failed, as the notice it posted says.
-    Failed(SharedString),
+    Failed(ReadError),
+}
+
+/// Why something couldn't be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// The Git on this machine can't be used, so nothing it's asked for can be read.
+    Git(GitProblem),
+    /// Any other reason, worded as its notice is.
+    Other(SharedString),
+}
+
+impl From<&anyhow::Error> for ReadError {
+    fn from(error: &anyhow::Error) -> Self {
+        match error.downcast_ref::<GitProblem>() {
+            Some(problem) => Self::Git(problem.clone()),
+            None => Self::Other(format!("{error:#}").into()),
+        }
+    }
+}
+
+impl From<&'static str> for ReadError {
+    fn from(why: &'static str) -> Self {
+        Self::Other(why.into())
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::Git(problem) => problem.fmt(f),
+            Self::Other(why) => f.write_str(why),
+        }
+    }
 }
 
 impl<T> Load<T> {
@@ -26,8 +62,7 @@ impl<T> Load<T> {
         }
     }
 
-    /// `error` as a failure, worded as its notice is.
     pub(crate) fn failed(error: &anyhow::Error) -> Self {
-        Load::Failed(format!("{error:#}").into())
+        Load::Failed(error.into())
     }
 }

@@ -46,7 +46,10 @@ use self::{
     selected_file::SelectedFile,
     shown_worktree::ShownWorktree,
 };
-use crate::{control_notice::ControlNotice, editor::Editor, key_binding, rail_gear::GearClicked};
+use crate::{
+    control_notice::ControlNotice, editor::Editor, key_binding, rail_gear::GearClicked,
+    read_error::RunFix,
+};
 
 #[cfg(feature = "mocks")]
 pub(crate) use mocks::mocks;
@@ -146,6 +149,8 @@ pub struct ProjectView {
     /// In place of the main view while Pull requests shows, once it has.
     pull_requests: Option<PullRequestPage>,
     resolving: Option<Resolving>,
+    /// Watches the terminal a fix for Git runs in.
+    fixing: Option<Subscription>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 10],
 }
@@ -228,12 +233,8 @@ impl ProjectView {
         // away.
         let refocused = cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if window.is_window_active() {
-                let worktree = this.worktree.path.clone();
-                this.worktree.projects.update(cx, |projects, cx| {
-                    projects.refresh(this.worktree.project, worktree.clone(), cx)
-                });
-                background_fetch::fetch(&this.worktree.projects, &worktree, cx);
-                this.catch_up_pull_requests(cx);
+                this.read_again(cx);
+                background_fetch::fetch(&this.worktree.projects, &this.worktree.path, cx);
             }
         });
         let mut view = Self {
@@ -244,6 +245,7 @@ impl ProjectView {
             rail,
             pull_requests: None,
             resolving: None,
+            fixing: None,
             focus_handle,
             _subscriptions: [
                 refocused,
@@ -306,6 +308,34 @@ impl ProjectView {
 
     pub(crate) fn undo_last_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.changes_panel).update(cx, |panel, cx| panel.undo_last_commit(window, cx));
+    }
+
+    /// The terminal is in the main view, so this leaves a page of pull requests or conflicts.
+    fn run_fix(&mut self, RunFix(command): &RunFix, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel(cx) == Panel::PullRequests {
+            self.show_panel(Panel::Files, cx);
+        }
+        self.leave_conflicts(cx);
+        let terminal = (self.main_view).update(cx, |main_view, cx| {
+            main_view.run_command(command.clone(), window, cx)
+        });
+        self.fixing = terminal.map(|terminal| {
+            cx.observe(&terminal, |this, terminal, cx| {
+                if !terminal.read(cx).is_running() {
+                    this.fixing = None;
+                    this.read_again(cx);
+                }
+            })
+        });
+    }
+
+    /// Reads what Git may have changed outside Tarkka, and what couldn't be read before.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
+        let (project, worktree) = (self.worktree.project, self.worktree.path.clone());
+        self.worktree
+            .projects
+            .update(cx, |projects, cx| projects.refresh(project, worktree, cx));
+        self.catch_up_pull_requests(cx);
     }
 
     fn commit_staged(&mut self, _: &CommitStaged, window: &mut Window, cx: &mut Context<Self>) {
@@ -553,6 +583,7 @@ impl Render for ProjectView {
                 .flex()
                 .flex_1()
                 .min_h_0()
+                .on_action(cx.listener(Self::run_fix))
                 .child(screen)
                 .into_any_element();
         }
@@ -566,6 +597,7 @@ impl Render for ProjectView {
             .on_action(cx.listener(Self::filter_files))
             .on_action(cx.listener(Self::on_new_file))
             .on_action(cx.listener(Self::disarm))
+            .on_action(cx.listener(Self::run_fix))
             .flex()
             .flex_1()
             .min_h_0()

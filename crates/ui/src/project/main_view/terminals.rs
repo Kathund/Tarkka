@@ -1,6 +1,6 @@
 //! The worktree's terminals in the main view: showing one in its tab, starting one and ending one.
 
-use gpui::{App, AppContext, Context, Entity, Focusable, Window};
+use gpui::{App, AppContext, Context, Entity, Focusable, SharedString, Window};
 use model::{GridSize, Terminal, Terminals};
 
 use super::{MainView, tabs::Tab};
@@ -45,6 +45,21 @@ impl MainView {
         if let Some(terminal) = terminal {
             self.show_terminal(terminal, window, cx);
         }
+    }
+
+    /// Runs `command` in a terminal of its own.
+    pub(crate) fn run_command(
+        &mut self,
+        command: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Terminal>> {
+        let worktree = self.worktree.path.clone();
+        let terminal = Terminals::global(cx).update(cx, |terminals, cx| {
+            terminals.open_running(&worktree, command.into(), STARTING_SIZE, cx)
+        })?;
+        self.show_terminal(terminal.clone(), window, cx);
+        Some(terminal)
     }
 
     /// Runs `step` in a terminal of its own, in place of the last step's once that has ended.

@@ -56,7 +56,7 @@ impl ReadingView {
         let theme = cx.theme();
         let density = cx.density();
         let detail = read.failed.as_ref().map(|why| {
-            let why = Desktop::global(cx).shown_in(why);
+            let why = Desktop::global(cx).shown_in(&why.to_string());
             div()
                 .min_w_0()
                 .text_color(theme.colors.text_faint)

@@ -122,6 +122,10 @@ fn window_mocks() -> Vec<Mock> {
         mock_window::mock("project", "read_failed", |window, cx| {
             reading(fixtures::failing_projects(FailingRead::Changes), window, cx)
         }),
+        mock_window::mock("project", "git_missing", |window, cx| {
+            mock_window::set_terminals(cx);
+            reading(fixtures::failing_projects(FailingRead::NoGit), window, cx)
+        }),
         mock_window::mock("project", "file_failed", |window, cx| {
             reading(
                 fixtures::failing_projects(FailingRead::Versions),

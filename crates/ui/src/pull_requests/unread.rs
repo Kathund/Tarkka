@@ -7,7 +7,7 @@ use model::{PullRequestList, Unread};
 
 use super::page::{Page, centered};
 use crate::{
-    is_narrow,
+    is_narrow, read_error,
     sign_in::{self, can_try_again},
     view_callback,
 };
@@ -40,10 +40,7 @@ impl Page {
         cx: &Context<Self>,
     ) -> Problem {
         let (problem, again) = match unread {
-            Unread::Failed(why) => {
-                let problem = Problem::new(ID, title(unread, list)).error(why.clone());
-                (problem, true)
-            }
+            Unread::Failed(why) => (read_error::problem(ID, title(unread, list), why, cx), true),
             Unread::NotOnForge => {
                 let problem = Problem::new(ID, title(unread, list))
                     .detail(where_it_is(list))

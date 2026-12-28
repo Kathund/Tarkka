@@ -1,16 +1,13 @@
 //! The page before its files are read, and in place of them when none could be.
 
 use components::{LoadingLine, PanelMessage, Problem};
-use gpui::{
-    AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Styled, Window, div,
-    prelude::*,
-};
-use model::{Desktop, FileChange, Load, Opened, Projects, Unread};
+use gpui::{AnyElement, App, Context, Div, Entity, IntoElement, Styled, Window, div, prelude::*};
+use model::{FileChange, Load, Opened, Projects, Unread};
 use theme::{ActiveTheme, Typeset};
 
 use super::{ReadFile, ReadingEvent, ReadingView, Subject, noted_bounds};
 use crate::{
-    change_after,
+    change_after, read_error,
     sign_in::can_try_again,
     slow_load::{SLOW, fade_in, spinner},
     view_callback,
@@ -130,9 +127,7 @@ impl ReadingView {
             Loading::Waiting => instead,
             Loading::Slow => instead.child(spinner("reading-spinner")),
             Loading::Failed(why) => {
-                let problem = Problem::new("reading-problem", "Couldn't read these changes")
-                    .error(said(why, cx))
-                    .on_retry(read_again(cx));
+                let problem = failed("Couldn't read these changes", why, cx);
                 instead.child(PanelMessage::problem("reading-failed", problem))
             }
             Loading::Done { .. } if self.files.is_empty() => instead
@@ -165,9 +160,7 @@ impl ReadingView {
     /// Says why a pull request couldn't be opened, as the list says it for itself.
     fn unopened(&self, why: &Unread, narrow: bool, cx: &Context<Self>) -> Problem {
         let (Unread::Problem(problem), Some(reader)) = (why, &self.reader) else {
-            return Problem::new("reading-problem", "Couldn't read the pull request")
-                .error(said(why, cx))
-                .on_retry(read_again(cx));
+            return failed("Couldn't read the pull request", why, cx);
         };
         let sign_in = reader.sign_in.read(cx);
         let now = self.projects.read(cx).now();
@@ -200,12 +193,14 @@ impl ReadingView {
     }
 }
 
-fn said(why: &Unread, cx: &App) -> SharedString {
-    match why {
-        Unread::Failed(why) => Desktop::global(cx).shown_in(why),
-        Unread::Problem(problem) => problem.to_string().into(),
-        Unread::NotOnForge => "It isn't on GitHub".into(),
-    }
+fn failed(title: &'static str, why: &Unread, cx: &Context<ReadingView>) -> Problem {
+    let id = "reading-problem";
+    let problem = match why {
+        Unread::Failed(why) => read_error::problem(id, title, why, cx),
+        Unread::Problem(problem) => Problem::new(id, title).detail(problem.to_string()),
+        Unread::NotOnForge => Problem::new(id, title).detail("It isn't on GitHub"),
+    };
+    problem.on_retry(read_again(cx))
 }
 
 fn read_again(cx: &Context<ReadingView>) -> impl Fn(&mut Window, &mut App) + 'static {

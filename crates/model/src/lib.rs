@@ -78,8 +78,8 @@ pub use language_server::{
     LanguageGroup, LanguageServerBackend, LanguageSession, Reply, ServerOption, ServerOptions,
     ServerProvider, SessionFile, Stamped, Started, Starting,
 };
-pub use load::Load;
-pub use notice::{Detail, Fix, FixtureGap, Notice, Origin, Severity};
+pub use load::{Load, ReadError};
+pub use notice::{Detail, Fix, FixStep, FixtureGap, Notice, Origin, Severity};
 pub use notices::{Held, Notices};
 pub use package_file::{PACKAGE_FILE, PackageFile, PackageManager};
 pub use project_file::{PROJECT_FILE, ProjectFile, Rename, RunConfig, RunKind};

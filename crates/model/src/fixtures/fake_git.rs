@@ -24,10 +24,10 @@ use super::states::State;
 use super::{BranchCommit, changes};
 use crate::{
     Base, Branch, ChangedFile, Changes, Checkout, Comparison, ConflictSide, ConflictSides, Earlier,
-    FileSource, FileVersions, FixtureGap, GitBackend, Head, InProgress, LeftBy, Loss, Merged,
-    Popped, Prompts, PullRequestCommits, Rebasing, Reconcile, RemoteBranch, Repository, Restore,
-    Restored, Source, Stash, TomlFile, Tracking, Trust, Unmerged, Upstream, Version, Worktree,
-    WorktreeFiles, clock, git_order,
+    FileSource, FileVersions, FixtureGap, GitBackend, GitProblem, Head, InProgress, LeftBy, Loss,
+    Merged, Popped, Prompts, PullRequestCommits, Rebasing, Reconcile, RemoteBranch, Repository,
+    Restore, Restored, Source, Stash, TomlFile, Tracking, Trust, Unmerged, Upstream, Version,
+    Worktree, WorktreeFiles, clock, git_order,
 };
 pub(super) use rebase::BeforeRebase;
 pub(super) use worktree::{ConflictStages, Described, FakeWorktree, Recorded, SetAside, Tree, set};
@@ -133,6 +133,8 @@ pub enum FailingRead {
     Changes,
     /// Both versions of every file.
     Versions,
+    /// Either, since there's no Git to ask.
+    NoGit,
 }
 
 impl Default for FakeGit {
@@ -416,7 +418,11 @@ impl FakeGit {
 
     /// Fails as Git does when `read` is the one failing.
     fn refuse(&self, read: FailingRead, worktree: &Path, command: &str) -> Result<()> {
-        if *self.failing.lock().expect("not poisoned") == Some(read) {
+        let failing = *self.failing.lock().expect("not poisoned");
+        if failing == Some(FailingRead::NoGit) {
+            return Err(GitProblem::Missing.into());
+        }
+        if failing == Some(read) {
             bail!(
                 "`git {command}` failed in {}: fatal: unable to read tree \
                  4b825dc642cb6eb9a060e54bf8d69288fbee4904",

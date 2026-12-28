@@ -2,9 +2,10 @@
 
 use std::ops::Range;
 
-use gpui::{App, Context, Entity, SharedString, Subscription};
+use gpui::{App, Context, Entity, Subscription};
 use model::{
-    DiffLine, Document, FileChange, FileStatus, LinesStamp, Load, Opened, ReviewPlace, conflicts,
+    DiffLine, Document, FileChange, FileStatus, LinesStamp, Load, Opened, ReadError, ReviewPlace,
+    conflicts,
 };
 
 use super::{
@@ -23,7 +24,7 @@ pub(crate) struct ReadFile {
     /// Both of its versions, or `None` for a file with no lines, such as an image.
     pub document: Option<Entity<Document>>,
     /// Why its versions couldn't be read.
-    pub failed: Option<SharedString>,
+    pub failed: Option<ReadError>,
 }
 
 impl ReadFile {

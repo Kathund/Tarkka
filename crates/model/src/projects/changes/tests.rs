@@ -68,7 +68,7 @@ async fn a_failed_read_says_why_and_reading_again_loads(cx: &mut TestAppContext)
     let Some(Load::Failed(why)) = load(cx) else {
         panic!("the failed read isn't kept");
     };
-    assert!(why.contains("unable to read tree"), "{why}");
+    assert!(why.to_string().contains("unable to read tree"), "{why}");
 
     git.fail(None);
     let again = read(cx);

@@ -18,7 +18,7 @@ use theme::{ActiveTheme, Typeset};
 
 use super::{PACKAGE_SCRIPTS, run_configs, saved_configs, set_local};
 use crate::{
-    key_binding,
+    change_after, key_binding,
     text_input::{Changed, TextInput},
     view_callback, view_callback_with,
 };
@@ -191,18 +191,13 @@ impl RunConfigsView {
             return;
         }
         self.arrivals += 1;
-        let done = cx.spawn(async move |view, cx| {
-            // Room for the write that brings its row, and the frame that measures where it lands.
-            let landing = std::time::Duration::from_millis(250);
-            cx.background_executor()
-                .timer(RunTable::SLIDE + landing)
-                .await;
-            view.update(cx, |view, cx| {
-                view.arriving = None;
-                cx.notify();
-            })
-            .ok();
-        });
+        // Room for the write that brings its row, and the frame that measures where it lands.
+        let landing = std::time::Duration::from_millis(250);
+        let done = change_after(
+            RunTable::SLIDE + landing,
+            |view: &mut Self| view.arriving = None,
+            cx,
+        );
         self.arriving = Some(Arriving {
             name: moved.name.clone(),
             from: moved.from,

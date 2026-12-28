@@ -10,6 +10,7 @@ use theme::{ActiveTheme, Typeset};
 
 use super::{ReadFile, ReadingEvent, ReadingView, Subject, noted_bounds};
 use crate::{
+    change_after,
     sign_in::can_try_again,
     slow_load::{SLOW, fade_in, spinner},
     view_callback,
@@ -44,17 +45,12 @@ impl ReadingView {
     /// Shows a spinner once it's been blank for a while.
     fn wait(&mut self, cx: &mut Context<Self>) {
         self.loading = Loading::Waiting;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SLOW).await;
-            this.update(cx, |this, cx| {
-                if this.loading == Loading::Waiting {
-                    this.loading = Loading::Slow;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
+        let slow = |this: &mut Self| {
+            if this.loading == Loading::Waiting {
+                this.loading = Loading::Slow;
+            }
+        };
+        self.slow = change_after(SLOW, slow, cx);
         cx.notify();
     }
 

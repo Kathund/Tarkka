@@ -39,6 +39,7 @@ pub use window::open_window;
 #[cfg(feature = "mocks")]
 use crate::mock_browser::MockMode;
 use crate::{
+    change_after,
     control_notice::ControlNotice,
     focus_back::FocusBack,
     folder_dialog::ask_for_folder,
@@ -180,19 +181,10 @@ impl Tarkka {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut tarkka = Self::blank(projects, window, cx);
-        tarkka.screen = Screen::Launching(Launch::Waiting);
+        let spinner = |this: &mut Self| this.screen = Screen::Launching(Launch::Slow);
+        let slow = change_after(SLOW, spinner, cx);
+        tarkka.screen = Screen::Launching(Launch::Waiting { _slow: slow });
         window.focus(&tarkka.focus_handle, cx);
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SLOW).await;
-            this.update(cx, |this, cx| {
-                if let Screen::Launching(launch @ Launch::Waiting) = &mut this.screen {
-                    *launch = Launch::Slow;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
         cx.spawn_in(window, async move |this, cx| {
             let opened = opening.await;
             this.update_in(cx, |this, window, cx| {
@@ -1073,7 +1065,7 @@ impl Render for Tarkka {
                 let title_bar = self.title_bar(window, cx);
                 let content = match (&self.settings, &self.screen) {
                     (Some(settings), _) => settings.view.clone().into_any_element(),
-                    (None, Screen::Launching(Launch::Waiting)) => div().into_any_element(),
+                    (None, Screen::Launching(Launch::Waiting { .. })) => div().into_any_element(),
                     (None, Screen::Launching(Launch::Slow)) => {
                         spinner("launch-spinner").into_any_element()
                     }

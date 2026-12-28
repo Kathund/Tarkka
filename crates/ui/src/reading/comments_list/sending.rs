@@ -13,7 +13,7 @@ use super::{
     },
     Copying,
 };
-use crate::clear_after;
+use crate::change_after;
 
 impl ReadingView {
     /// Not from a pull request that's on a forge, since nothing takes them there yet.
@@ -92,7 +92,7 @@ impl ReadingView {
             }
         }
         self.mark_pending(cx);
-        let done = clear_after(
+        let done = change_after(
             COPIED_FOR,
             |view: &mut Self| view.comment_list.copied = None,
             cx,

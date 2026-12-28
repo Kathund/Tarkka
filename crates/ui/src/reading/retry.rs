@@ -1,12 +1,10 @@
 //! How trying to read files again goes, for the button on each one that couldn't be read.
 
-use std::time::Duration;
-
 use components::{Button, Tone};
 use gpui::{Context, Task};
 
 use super::{ReadingEvent, ReadingView};
-use crate::{control_notice::NOTICE_FOR, slow_load::SLOW};
+use crate::{change_after, control_notice::NOTICE_FOR, slow_load::SLOW};
 
 #[derive(Default)]
 pub(super) enum Retry {
@@ -41,7 +39,7 @@ impl Retry {
 
 impl ReadingView {
     pub(super) fn try_again(&mut self, cx: &mut Context<Self>) {
-        let slow = self.retry_after(SLOW, Retry::Slow, cx);
+        let slow = change_after(SLOW, |this: &mut Self| this.retry = Retry::Slow, cx);
         self.retry = Retry::Asked { _slow: slow };
         cx.emit(ReadingEvent::ReadAgain);
         cx.notify();
@@ -55,20 +53,8 @@ impl ReadingView {
         self.retry = match failed {
             false => Retry::Idle,
             true => Retry::Failed {
-                _clear: self.retry_after(NOTICE_FOR, Retry::Idle, cx),
+                _clear: change_after(NOTICE_FOR, |this: &mut Self| this.retry = Retry::Idle, cx),
             },
         };
-    }
-
-    /// Goes on to `next` after a while, unless something else happens before then.
-    fn retry_after(&self, wait: Duration, next: Retry, cx: &mut Context<Self>) -> Task<()> {
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(wait).await;
-            this.update(cx, |this, cx| {
-                this.retry = next;
-                cx.notify();
-            })
-            .ok();
-        })
     }
 }

@@ -6,8 +6,8 @@ use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
-    CheckState, CommentsOn, ForgeCli, ForgeProblem, ForgePullRequest, FullPullRequest, Projects,
-    ReviewThread, TokenSource, Verdict, WriteProblem,
+    CheckState, CommentsOn, DiffLine, ForgeCli, ForgeProblem, ForgePullRequest, FullPullRequest,
+    Projects, ReviewThread, TokenSource, Verdict, WriteProblem,
     fixtures::{
         self, FakeForge, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -22,6 +22,7 @@ use super::{
     comments::{CommentId, Status},
     lines::RowKind,
     loading::Loading,
+    picking::Pick,
     retry::Retry,
     saving::Saving,
 };
@@ -329,6 +330,26 @@ fn comment(
     view.type_comment(text, cx);
 }
 
+/// Writes one a few lines past the last change in its file.
+fn far_comment(view: &mut ReadingView, window: &mut Window, cx: &mut Context<ReadingView>) {
+    const FILE: usize = 2;
+    let line = DiffLine::New(26);
+    view.reveal(FILE, 0..400, cx);
+    view.go_to_file(FILE, window, cx);
+    view.pick = Some(Pick {
+        file: FILE,
+        from: line,
+        to: line,
+    });
+    comment(
+        view,
+        0,
+        "This is always false. Is a boat boarding until it leaves?",
+        window,
+        cx,
+    );
+}
+
 /// Writes one on the first change that its forge gives no answer to.
 fn unanswered_comment(view: &mut ReadingView, window: &mut Window, cx: &mut Context<ReadingView>) {
     if let Some(reader) = &view.reader {
@@ -489,6 +510,25 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let then: Then = |view, window, cx| {
                 step(view, 1, window, cx);
                 comment(view, 1, "Say which berth this is.", window, cx);
+            };
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
+        }),
+        // On a line that GitHub takes no comments on.
+        mock_window::mock("reading", "pull_request_far", |window, cx| {
+            from_git(FakeGit::default(), |_| {}, far_comment, window, cx)
+        }),
+        mock_window::mock("reading", "pull_request_on_file", |window, cx| {
+            let then: Then = |view, window, cx| {
+                far_comment(view, window, cx);
+                view.add_comment(&AddComment, window, cx);
+                let id = view.comments.unsent().next().unwrap().id;
+                view.go_to_comment(id, window, cx);
+            };
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "pull_request_no_place", |window, cx| {
+            let then: Then = |view, window, cx| {
+                refused_comment(WriteProblem::NoPlace.into(), view, window, cx);
             };
             from_git(FakeGit::default(), |_| {}, then, window, cx)
         }),

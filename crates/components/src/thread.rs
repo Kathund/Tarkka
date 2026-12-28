@@ -139,8 +139,17 @@ impl Thread {
     }
 
     fn fits_beside_name(&self, actions: AnyElement, window: &mut Window, cx: &mut App) -> bool {
-        let name = self.said.first().map(|said| said.titled(cx));
-        let line = div().flex().gap_2().children(name).child(actions);
+        let first = self.said.first();
+        let mark = self.mark.clone();
+        let line = div()
+            .flex()
+            .gap_2()
+            .children(first.map(|said| said.titled(cx)))
+            .children(mark.map(|(icon, words)| after_name(icon, words, cx)))
+            // The space that keeps what's after it at the right.
+            .child(div())
+            .children(first.and_then(|said| said.aged(cx)))
+            .child(actions);
         let padding = (self.spacing.left + self.spacing.right).to_pixels(window.rem_size());
         natural_width(line, window, cx) <= self.width - padding
     }

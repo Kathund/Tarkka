@@ -35,7 +35,7 @@ pub(super) fn snippet(lines: &Lines, rows: RangeInclusive<usize>) -> Vec<Snippet
     };
     let mut above: Vec<_> = (0..*rows.start())
         .rev()
-        .filter(|&row| !matches!(lines.rows[row].kind, RowKind::Comment(_) | RowKind::Writing))
+        .filter(|&row| !lines.rows[row].kind.is_under_line())
         .map_while(|row| code(row).filter(|row| diff_line(row).is_some()))
         .take(ABOVE)
         .map(SnippetRow::Above)

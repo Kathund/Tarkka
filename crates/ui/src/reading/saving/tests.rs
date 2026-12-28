@@ -10,7 +10,7 @@ use model::{
 
 use super::*;
 use crate::{
-    reading::{tests::settle, uncopied},
+    reading::{picking::Pick, tests::settle, uncopied},
     sign_in::SignIn,
     test_support::{click, init, px, secondary},
 };
@@ -113,6 +113,31 @@ impl<'a> Shown<'a> {
         self.press(&secondary("a"));
         self.cx.simulate_input(text);
         self.press(&secondary("enter"));
+    }
+
+    /// Picks `line` of a file whose changes end on line 18, with every line of it shown.
+    fn pick(&mut self, line: usize) {
+        const FILE: usize = 2;
+        self.view().update_in(self.cx, |view, window, cx| {
+            view.reveal(FILE, 0..400, cx);
+            view.go_to_file(FILE, window, cx);
+            let line = DiffLine::New(line - 1);
+            view.pick = Some(Pick {
+                file: FILE,
+                from: line,
+                to: line,
+            });
+        });
+        settle(self.cx);
+    }
+
+    /// Scrolls to the first comment that isn't sent.
+    fn go_to_comment(&mut self) {
+        self.view().update_in(self.cx, |view, window, cx| {
+            let id = view.comments.unsent().next().unwrap().id;
+            view.go_to_comment(id, window, cx);
+        });
+        settle(self.cx);
     }
 
     fn click(&mut self, button: &'static str) {
@@ -651,4 +676,125 @@ fn a_half_written_comment_whose_line_was_replaced_stays_here(cx: &mut TestAppCon
     assert_eq!(page.here(), [("Which be".into(), Some(why.into()))]);
     assert!(page.there().is_empty());
     assert_eq!(page.asked_about(), 1);
+}
+
+#[gpui::test]
+fn a_comment_too_far_from_a_change_goes_on_the_whole_file(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    page.pick(21);
+    page.press("c");
+    assert!(page.cx.debug_bounds("to-file").is_none());
+    page.press("alt-down");
+    assert!(page.cx.debug_bounds("to-file").is_some());
+    page.press("escape");
+    page.pick(23);
+    page.press("c");
+    page.finish("Copy it?");
+    let says = "Line 23 `self.leaves`\n\nCopy it?";
+    assert_eq!(page.here(), [saved(says)]);
+    assert_eq!(page.there(), [(says.to_string(), ReviewPlace::File)]);
+
+    // From here on it's one on the file like any other.
+    page.go_to_comment();
+    page.click("button:Edit");
+    page.press("down down down down");
+    page.cx.simulate_input(" Or not.");
+    page.press(&secondary("enter"));
+    let says = format!("{says} Or not.");
+    assert_eq!(page.here(), [saved(&says)]);
+    assert_eq!(page.there(), [(says.clone(), ReviewPlace::File)]);
+    page.click("button:Edit");
+    page.cx.simulate_input("Gone");
+    page.press("escape");
+    page.click("button:Undo");
+    page.press("escape");
+    page.click("button:Delete");
+    assert!(page.there().is_empty());
+    page.click("button:Undo");
+    assert_eq!(page.there(), [(says, ReviewPlace::File)]);
+}
+
+#[gpui::test]
+fn a_comment_moved_too_far_from_a_change_moves_to_the_file(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    page.pick(21);
+    page.press("c");
+    page.finish("Copy it?");
+    assert_eq!(page.there(), [("Copy it?".into(), on_line(20))]);
+    page.click("button:Edit");
+    page.press("alt-down");
+    page.finish("Copy it?");
+    let says = "Lines 21-22\n\n```rs\nimpl Arrival {\n    pub fn leaves(&self) -> Minutes {\n\
+                ```\n\nCopy it?";
+    assert_eq!(page.here(), [saved(says)]);
+    assert_eq!(page.there(), [(says.into(), ReviewPlace::File)]);
+}
+
+#[gpui::test]
+fn a_half_written_comment_too_far_from_a_change_comes_back_on_its_line(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    page.pick(23);
+    page.press("c");
+    page.cx.simulate_input("Copy i");
+    page.close();
+    page.open();
+    let line = DiffLine::New(22);
+    let written = page.view().read_with(page.cx, |view, cx| view.written(cx));
+    assert_eq!(written, Some(("Copy i".into(), (line, line))));
+    page.press("c");
+    page.cx.simulate_input("t?");
+    page.press(&secondary("enter"));
+    assert_eq!(page.texts_there(), ["Line 23 `self.leaves`\n\nCopy it?"]);
+
+    page.click("button:Edit");
+    page.finish("All of it");
+    page.click("button:Edit");
+    page.finish("All of i");
+    page.click("button:Edit");
+    page.cx.simulate_input("t");
+    page.close();
+    page.open();
+    page.press("c");
+    page.press(&secondary("enter"));
+    assert_eq!(page.there().len(), 1);
+    assert_eq!(page.there()[0].1, ReviewPlace::File);
+}
+
+#[gpui::test]
+fn a_comment_the_forge_has_no_place_for_can_go_on_the_file(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    page.forge.fail_writes(Some(WriteProblem::NoPlace));
+    page.pick(21);
+    page.press("c");
+    page.finish("Copy it?");
+    assert!(page.here()[0].1.is_some() && page.there().is_empty());
+    page.forge.fail_writes(None);
+    page.click("button:Add to the file");
+    let says = "Line 21 `impl Arrival {`\n\nCopy it?";
+    assert_eq!(page.here(), [saved(says)]);
+    assert_eq!(page.there(), [(says.into(), ReviewPlace::File)]);
+}
+
+#[gpui::test]
+fn windows_on_different_commits_share_what_s_on_a_file(cx: &mut TestAppContext) {
+    let mut older = Shown::new(cx);
+    older.pull = reading::push_everyday(&older.git, &older.forge, &older.repository, &older.pull);
+    (older.on_forge)
+        .update(older.cx, |pull, cx| pull.read(cx))
+        .detach();
+    settle(older.cx);
+    older.pick(23);
+    older.press("c");
+    older.finish("Copy it?");
+    let says = "Line 23 `self.leaves`\n\nCopy it?";
+    assert_eq!(older.here(), [saved(says)]);
+    assert_eq!(older.there(), [(says.into(), ReviewPlace::File)]);
+
+    let mut newer = older.beside();
+    assert_eq!(newer.here(), [saved(says)]);
+    newer.go_to_comment();
+    newer.click("button:Edit");
+    newer.finish("Copy it.");
+    settle(older.cx);
+    assert_eq!(older.here(), [saved("Copy it.")]);
 }

@@ -9,15 +9,15 @@ use super::{
     ReadingView, UndoDrop,
     comments::{Comment, CommentId, Status},
     lines::RowKind,
-    picking::Pick,
     snippet::numbers,
     step_bar,
+    writing::Target,
 };
 use crate::{view_callback, view_callback_with};
 
 pub(super) enum What {
     Draft {
-        pick: Pick,
+        target: Target,
         text: String,
         /// The comment that the one being written was going to change.
         edits: Option<CommentId>,
@@ -74,14 +74,19 @@ impl Dropped {
 }
 
 impl ReadingView {
-    /// `pick` is where it was. The offer lasts until its time runs out.
-    pub(super) fn offer_back(&mut self, what: What, pick: Pick, cx: &mut Context<Self>) {
-        let name = self.files[pick.file].file.change.name();
-        let rows = self.pick_rows(pick);
-        let place = match rows.and_then(|rows| numbers(&self.lines, rows)) {
-            Some(lines) if lines.contains('-') => format!("On lines {lines} of {name}"),
-            Some(line) => format!("On line {line} of {name}"),
-            None => format!("On removed code in {name}"),
+    /// `target` is where it was. The offer lasts until its time runs out.
+    pub(super) fn offer_back(&mut self, what: What, target: Target, cx: &mut Context<Self>) {
+        let name = self.files[target.file()].file.change.name();
+        let place = match target {
+            Target::File(_) => format!("On all of {name}"),
+            Target::Lines(pick) => {
+                let rows = self.pick_rows(pick);
+                match rows.and_then(|rows| numbers(&self.lines, rows)) {
+                    Some(lines) if lines.contains('-') => format!("On lines {lines} of {name}"),
+                    Some(line) => format!("On line {line} of {name}"),
+                    None => format!("On removed code in {name}"),
+                }
+            }
         };
         self.offer_back_from(what, place, cx);
     }
@@ -129,14 +134,18 @@ impl ReadingView {
             return;
         };
         match drop.what {
-            What::Draft { pick, text, edits } => {
+            What::Draft {
+                target,
+                text,
+                edits,
+            } => {
                 self.close_comments(false, window, cx);
                 // One that's being written makes way, and is offered back in turn.
                 self.cancel_writing(window, cx);
                 let unsent = |was: &Comment| was.status == Status::Unsent;
                 let was = edits.filter(|&id| self.comments.get(id).is_some_and(unsent));
                 let was = was.and_then(|id| self.comments.remove(id));
-                self.start_writing(pick, text, was, window, cx);
+                self.start_writing(target, text, was, window, cx);
             }
             What::Comment(comment) => {
                 let (id, kind) = (comment.id, RowKind::Comment(comment.id));

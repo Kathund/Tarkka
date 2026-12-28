@@ -7,7 +7,6 @@ use model::{CommentedCode, CommentsOn, PendingId, UnsentComment, UnsentPage};
 use super::{
     ReadingView, Subject,
     comments::{Code, Comment, CommentId, your_thread},
-    picking::Pick,
     texts::{Moves, Texts},
     uncopied,
 };
@@ -67,7 +66,7 @@ impl ReadingView {
         let was = writing.was();
         let new = self.draft(cx).filter(|draft| {
             let same =
-                was.is_some_and(|was| was.text() == draft.text && was.lines() == Some(draft.lines));
+                was.is_some_and(|was| was.text() == draft.text && was.thread.place == draft.place);
             !draft.text.is_empty() && !same
         });
         let Some(draft) = new else {
@@ -75,8 +74,8 @@ impl ReadingView {
             return was.map(|was| self.kept(was));
         };
         Some(UnsentComment {
-            code: self.commented_code(Some(writing.pick().file), draft.code.as_ref()),
-            thread: your_thread(draft.path, draft.lines, draft.text),
+            code: self.commented_code(Some(writing.target().file()), draft.code.as_ref()),
+            thread: your_thread(draft.path, draft.place, draft.text),
             included: true,
             copied: false,
             changes: was.and_then(|was| was.pending),
@@ -159,14 +158,14 @@ impl ReadingView {
         let Some(comment) = self.comments.get(id) else {
             return;
         };
-        let Some((file, (from, to))) = comment.file.zip(comment.lines()) else {
+        let Some(target) = comment.target() else {
             return self.save(id, true, cx);
         };
         let text = comment.text();
         self.comments.remove(id);
         let was = changes.and_then(|changes| Some(self.comments.pending(changes)?.id));
         let was = was.and_then(|was| self.comments.remove(was));
-        self.open_box(Pick { file, from, to }, text, was, cx);
+        self.open_box(target, text, was, cx);
         self.lay_out();
     }
 

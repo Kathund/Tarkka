@@ -14,6 +14,7 @@ use super::{
     picking::{Pick, PickedBy},
     snippet::{diff_text, snippet},
     texts::Moves,
+    writing::Target,
 };
 
 /// Where each file that was on the page went, and its lines.
@@ -48,6 +49,14 @@ impl Followed {
             from: near(pick.from)?,
             to: near(pick.to)?,
         })
+    }
+
+    /// The same for where a comment is being written.
+    pub fn target(&self, target: Target, files: &[PageFile], cx: &App) -> Option<Target> {
+        match target {
+            Target::Lines(pick) => self.pick(pick, files, cx).map(Target::Lines),
+            Target::File(file) => self.place(file).map(Target::File),
+        }
     }
 }
 
@@ -249,9 +258,9 @@ impl ReadingView {
         }
         self.dropped.keep(|what| match what {
             What::Comment(_) => true,
-            What::Draft { pick, .. } => match followed.pick(*pick, &self.files, cx) {
+            What::Draft { target, .. } => match followed.target(*target, &self.files, cx) {
                 Some(now) => {
-                    *pick = now;
+                    *target = now;
                     true
                 }
                 None => false,

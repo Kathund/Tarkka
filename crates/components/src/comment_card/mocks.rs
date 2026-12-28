@@ -55,7 +55,7 @@ fn sample(
 
 fn unsaved(card: CommentCard) -> CommentCard {
     let card = card.problem("Can't reach GitHub, so this isn't saved");
-    changeable(card.on_retry(|_, _| {}))
+    changeable(card.on_fix("Try again", |_, _| {}))
 }
 
 fn changeable(card: CommentCard) -> CommentCard {
@@ -129,11 +129,21 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             }
                             .into_any_element(),
                         ),
+                        (
+                            "On the whole file, on a page 420 wide",
+                            Sample {
+                                id: "narrow-on-file",
+                                said: own(),
+                                width: dp(420.),
+                                with: |card| changeable(card).on_file(true).not_sent(),
+                            }
+                            .into_any_element(),
+                        ),
                     ],
                 )
                 .into_any_element()
         })
-        .size(930., 1840.),
+        .size(930., 2000.),
         mock::Mock::component("comment_card", "long", || {
             let long = || said(&[("kaito", LONG), ("jonas", "Both fixed.")]);
             crate::Gallery::new("CommentCard")

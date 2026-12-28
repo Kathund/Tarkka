@@ -4,7 +4,7 @@ use std::{ops::RangeInclusive, path::PathBuf};
 
 use components::{CommentBox, height_at};
 use gpui::{AnyElement, App, Context, Entity, Focusable, Pixels, Window, div, prelude::*};
-use model::{DiffLine, ReviewPlace};
+use model::ReviewPlace;
 
 use super::{
     AddComment, Dismiss, ReadingView, TakeLineAbove, TakeLineBelow, WRITING, WriteComment,
@@ -17,16 +17,43 @@ use super::{
 };
 use crate::{shortcut::shortcut, text_input::TextInput, view_callback};
 
+/// What a comment is being written on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    Lines(Pick),
+    /// All of this file.
+    File(usize),
+}
+
+impl Target {
+    pub fn file(self) -> usize {
+        match self {
+            Self::Lines(pick) => pick.file,
+            Self::File(file) => file,
+        }
+    }
+
+    /// `None` on a whole file.
+    pub fn pick(self) -> Option<Pick> {
+        match self {
+            Self::Lines(pick) => Some(pick),
+            Self::File(_) => None,
+        }
+    }
+}
+
 pub(super) struct Writing {
     input: Entity<TextInput>,
-    /// The lines it's on, which stay when others are picked.
-    pick: Pick,
+    /// Its lines stay when others are picked.
+    target: Target,
     /// The comment being changed, which comes back if this is canceled.
     was: Option<Comment>,
     /// Whether the next frame scrolls to show all of it.
     follow: bool,
     /// How tall the box is, once it's been measured.
     height: Pixels,
+    /// How far under the top of the box its text starts.
+    field: Pixels,
     /// Whether it had the keyboard since the page opened.
     visited: bool,
 }
@@ -36,13 +63,16 @@ pub(super) struct Draft {
     /// Without the space around it.
     pub text: String,
     pub path: PathBuf,
-    pub lines: (DiffLine, DiffLine),
+    pub place: ReviewPlace,
+    /// The lines it's on. `None` on a whole file.
     pub code: Option<Code>,
+    /// Whether the forge only takes it on the whole file.
+    pub is_far: bool,
 }
 
 impl Writing {
-    pub fn pick(&self) -> Pick {
-        self.pick
+    pub fn target(&self) -> Target {
+        self.target
     }
 
     pub fn height(&self) -> Pixels {
@@ -76,29 +106,29 @@ impl ReadingView {
         }
         if let Some(writing) = &self.writing {
             // Back to the one that's started.
-            return self.move_writing(writing.pick, window, cx);
+            return self.move_writing(writing.target, window, cx);
         }
         if let Some(pick) = self.pick.filter(|pick| self.pick_rows(*pick).is_some()) {
-            self.start_writing(pick, String::new(), None, window, cx);
+            self.start_writing(Target::Lines(pick), String::new(), None, window, cx);
         }
     }
 
     pub(super) fn start_writing(
         &mut self,
-        pick: Pick,
+        target: Target,
         text: String,
         was: Option<Comment>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_box(pick, text, was, cx);
-        self.move_writing(pick, window, cx);
+        self.open_box(target, text, was, cx);
+        self.move_writing(target, window, cx);
     }
 
     /// Leaves the page and the keyboard where they are.
     pub(super) fn open_box(
         &mut self,
-        pick: Pick,
+        target: Target,
         text: String,
         was: Option<Comment>,
         cx: &mut Context<Self>,
@@ -110,10 +140,11 @@ impl ReadingView {
         });
         self.writing = Some(Writing {
             input,
-            pick,
+            target,
             was,
             follow: false,
             height: Pixels::ZERO,
+            field: Pixels::ZERO,
             visited: false,
         });
     }
@@ -135,27 +166,32 @@ impl ReadingView {
 
     /// What's typed in the box, and the lines it's on.
     #[cfg(test)]
-    pub(super) fn written(&self, cx: &App) -> Option<(String, (DiffLine, DiffLine))> {
+    pub(super) fn written(&self, cx: &App) -> Option<(String, (model::DiffLine, model::DiffLine))> {
         let writing = self.writing.as_ref()?;
         let text = writing.input.read(cx).text().to_string();
-        Some((text, self.pick_lines(writing.pick)?))
+        Some((text, self.pick_lines(writing.target.pick()?)?))
     }
 
-    /// Puts the box under the lines of `pick`, ready to type in.
-    pub(super) fn move_writing(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+    /// Puts the box under what it's on, ready to type in.
+    pub(super) fn move_writing(
+        &mut self,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_list_over_page(window, cx);
         let Some(writing) = &mut self.writing else {
             return;
         };
-        self.pick = Some(pick);
-        writing.pick = pick;
+        self.pick = target.pick().or(self.pick);
+        writing.target = target;
         writing.follow = true;
         writing.visited = true;
-        let one = pick.from == pick.to;
         writing.input.update(cx, |input, cx| {
-            let placeholder = match one {
-                true => "Comment on this line",
-                false => "Comment on these lines",
+            let placeholder = match target {
+                Target::Lines(pick) if pick.from == pick.to => "Comment on this line",
+                Target::Lines(_) => "Comment on these lines",
+                Target::File(_) => "Comment on this file",
             };
             input.set_placeholder(placeholder, cx);
         });
@@ -165,17 +201,23 @@ impl ReadingView {
         cx.notify();
     }
 
-    /// Scrolls to show the whole box once it's been laid out.
+    /// Scrolls to show the whole box once it's been laid out, or from its text on where there's no
+    /// room for all of it.
     pub(super) fn follow_writing(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let writing = self.writing.as_mut().filter(|_| self.measured.is_some());
-        if !writing.is_some_and(|writing| std::mem::take(&mut writing.follow)) {
+        let mut writing = self.writing.as_mut().filter(|_| self.measured.is_some());
+        let Some(writing) = writing.take_if(|writing| std::mem::take(&mut writing.follow)) else {
             return;
-        }
+        };
+        let field = writing.field;
         let row = |kind| self.lines.rows.iter().position(|row| row.kind == kind);
         let (Some(row), Some(band)) = (row(RowKind::Writing), self.band(window, cx)) else {
             return;
         };
-        if self.geometry.bottom(row) > band.bottom || self.geometry.top(row) < band.top {
+        let (top, bottom) = (self.geometry.top(row), self.geometry.bottom(row));
+        let (above, room) = (band.top - band.scroll, band.bottom - band.top);
+        if bottom - top > room {
+            self.glide((bottom - room).min(top + field) - above, window, cx);
+        } else if bottom > band.bottom || top < band.top {
             self.scroll_to_row(row, window, cx);
         }
     }
@@ -186,13 +228,13 @@ impl ReadingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(pick) = self.writing.as_ref().map(Writing::pick) else {
+        let Some(target) = self.writing.as_ref().map(Writing::target) else {
             return;
         };
         let draft = self.draft(cx).filter(|draft| !draft.text.is_empty());
         if draft.is_some() {
             self.end_writing(draft, cx);
-            self.leave_writing(pick, window, cx);
+            self.leave_writing(target, window, cx);
         }
     }
 
@@ -200,37 +242,52 @@ impl ReadingView {
         let Some(writing) = self.writing.take() else {
             return;
         };
-        let pick = writing.pick;
+        let target = writing.target;
         let text = writing.input.read(cx).text().to_string();
         let edits = writing.was.as_ref().map(|was| was.id);
-        let lines = self.pick_lines(pick);
-        let was = writing.was.as_ref();
-        let same = was.is_some_and(|was| was.text() == text.trim() && was.lines() == lines);
+        let place = self.place_of(target);
+        let same = writing.was.as_ref().is_some_and(|was| {
+            was.text() == text.trim() && Some(&was.thread.place) == place.as_ref()
+        });
         if !text.trim().is_empty() && !same {
-            self.offer_back(What::Draft { pick, text, edits }, pick, cx);
+            let draft = What::Draft {
+                target,
+                text,
+                edits,
+            };
+            self.offer_back(draft, target, cx);
         }
         if let Some(was) = writing.was {
             self.comments.restore(was);
             self.show_pending(cx);
         }
-        self.leave_writing(pick, window, cx);
+        self.leave_writing(target, window, cx);
     }
 
-    /// What's been typed, with the lines it's on.
+    fn place_of(&self, target: Target) -> Option<ReviewPlace> {
+        let Target::Lines(pick) = target else {
+            return Some(ReviewPlace::File);
+        };
+        let (first, last) = self.pick_lines(pick)?;
+        Some(ReviewPlace::Lines { first, last })
+    }
+
+    /// What's been typed, with what it's on.
     pub(super) fn draft(&self, cx: &App) -> Option<Draft> {
         let writing = self.writing.as_ref()?;
-        let pick = writing.pick;
-        let lines = self.pick_lines(pick)?;
+        let target = writing.target;
+        let lines = target.pick().and_then(|pick| self.pick_lines(pick));
         Some(Draft {
             text: writing.input.read(cx).text().trim().to_string(),
-            path: self.files[pick.file].file.change.path.clone(),
-            lines,
-            code: self.code(pick.file, lines),
+            path: self.files[target.file()].file.change.path.clone(),
+            place: self.place_of(target)?,
+            code: lines.and_then(|lines| self.code(target.file(), lines)),
+            is_far: target.pick().is_some_and(|pick| self.is_far(pick)),
         })
     }
 
-    /// Moves the box with its lines. When its file went or has none to show, `draft` becomes a
-    /// comment instead, so nothing typed is lost.
+    /// Moves the box with what it's on. When its file went or has no lines to show, `draft` becomes
+    /// a comment instead, so nothing typed is lost.
     pub(super) fn keep_draft(
         &mut self,
         draft: Option<Draft>,
@@ -240,10 +297,10 @@ impl ReadingView {
         let Some(writing) = &mut self.writing else {
             return;
         };
-        let file = writing.pick.file;
-        if let Some(now) = followed.place(file)
+        if let Target::Lines(pick) = writing.target
+            && let Some(now) = followed.place(pick.file)
             && let Some(moves) = followed.moves(now)
-            && let Ok(line) = moves.follow(writing.pick.to)
+            && let Ok(line) = moves.follow(pick.to)
             && let line = self.files[now].now(line, cx)
             && let Some(near) = self.files[now].nearest(line, cx)
             && near != line
@@ -254,8 +311,8 @@ impl ReadingView {
             };
             self.files[now].reveal_place(&place, cx);
         }
-        if let Some(pick) = followed.pick(writing.pick, &self.files, cx) {
-            writing.pick = pick;
+        if let Some(target) = followed.target(writing.target, &self.files, cx) {
+            writing.target = target;
             return;
         }
         self.put_away = Some(writing.input.focus_handle(cx));
@@ -264,20 +321,24 @@ impl ReadingView {
 
     /// Makes `draft` a comment, or puts back the one that was being changed when nothing is typed.
     fn end_writing(&mut self, draft: Option<Draft>, cx: &mut Context<Self>) {
-        let Some(Writing { pick, was, .. }) = self.writing.take() else {
+        let Some(Writing { target, was, .. }) = self.writing.take() else {
             return;
         };
-        let draft = draft.filter(|draft| !draft.text.is_empty());
+        let (file, draft) = (target.file(), draft.filter(|draft| !draft.text.is_empty()));
+        let draft = draft.map(|draft| match draft.is_far {
+            true => draft.on_file(),
+            false => draft,
+        });
         match (draft, was) {
             (Some(it), None) => {
                 let comments = &mut self.comments;
-                let id = comments.write(pick.file, it.path, it.lines, it.code, it.text);
+                let id = comments.write(file, it.path, it.place, it.code, it.text);
                 self.save(id, true, cx);
             }
             (Some(it), Some(was)) => {
-                let (id, moved) = (was.id, was.lines() != Some(it.lines));
+                let (id, moved) = (was.id, was.thread.place != it.place);
                 let changed = moved || was.text() != it.text;
-                (self.comments).rewrite(was, pick.file, it.lines, it.code, it.text);
+                (self.comments).rewrite(was, Some(file), it.place, it.code, it.text);
                 if changed {
                     self.save(id, moved, cx);
                 }
@@ -291,8 +352,10 @@ impl ReadingView {
     }
 
     /// Goes back to the page, on the last of the lines that were written on.
-    fn leave_writing(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, last)) = self.pick_lines(pick) {
+    fn leave_writing(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pick) = target.pick()
+            && let Some((_, last)) = self.pick_lines(pick)
+        {
             self.pick = Some(Pick {
                 file: pick.file,
                 from: last,
@@ -314,19 +377,14 @@ impl ReadingView {
         if self.writing.is_some() {
             return;
         }
-        let place = self
-            .comments
-            .get(id)
-            .and_then(|comment| comment.file.zip(comment.lines()));
-        let Some((file, (from, to))) = place else {
+        let Some(target) = self.comments.get(id).and_then(Comment::target) else {
             return;
         };
         let Some(comment) = self.comments.remove(id) else {
             return;
         };
         let text = comment.text();
-        let pick = Pick { file, from, to };
-        self.start_writing(pick, text, Some(comment), window, cx);
+        self.start_writing(target, text, Some(comment), window, cx);
     }
 
     pub(super) fn take_line_above(
@@ -349,7 +407,7 @@ impl ReadingView {
 
     /// Takes the next line of the file above or below into the comment too.
     fn take_line(&mut self, below: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pick) = self.writing.as_ref().map(|writing| writing.pick) else {
+        let Some(pick) = self.writing.as_ref().and_then(|it| it.target.pick()) else {
             return;
         };
         let Some((rows, (first, last))) = self.pick_rows(pick).zip(self.pick_lines(pick)) else {
@@ -363,21 +421,24 @@ impl ReadingView {
             false => ((all.start..*rows.start()).rev().find_map(line), Some(last)),
         };
         if let (Some(from), Some(to)) = (from, to) {
-            self.move_writing(Pick { file, from, to }, window, cx);
+            self.move_writing(Target::Lines(Pick { file, from, to }), window, cx);
         }
     }
 
     pub(super) fn written_rows(&self) -> Option<RangeInclusive<usize>> {
-        self.pick_rows(self.writing.as_ref()?.pick)
+        self.pick_rows(self.writing.as_ref()?.target.pick()?)
     }
 
-    /// The row the box goes in, under the last of its lines.
+    /// The row the box goes in, under the last of its lines or its file's name.
     pub(super) fn writing_row(&self) -> Option<Under> {
-        let pick = self.writing.as_ref()?.pick;
-        let (_, line) = self.pick_lines(pick)?;
+        let target = self.writing.as_ref()?.target;
+        let line = match target {
+            Target::Lines(pick) => Some(self.pick_lines(pick)?.1),
+            Target::File(_) => None,
+        };
         Some(Under {
-            file: pick.file,
-            line: Some(line),
+            file: target.file(),
+            line,
             kind: RowKind::Writing,
         })
     }
@@ -385,56 +446,82 @@ impl ReadingView {
     /// Works out how tall the box is, which its lines and the page's width change, and has the page
     /// measured with it. Only for while the page draws.
     pub(super) fn measure_writing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.writing_box(window, cx) else {
+        let Some(form) = self.comment_box(window, cx) else {
             return;
         };
+        let field = form.field_top(window, cx);
         let width = self.bounds.get().unwrap_or_default().size.width;
         let height = height_at(width, form, window, cx);
-        if let Some(writing) = &mut self.writing
-            && writing.height != height
-        {
-            writing.height = height;
-            self.measured = None;
+        if let Some(writing) = &mut self.writing {
+            writing.field = field;
+            if writing.height != height {
+                writing.height = height;
+                self.measured = None;
+            }
         }
     }
 
     pub(super) fn writing_box(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
-        let writing = self.writing.as_ref()?;
-        let width = self.bounds.get()?.size.width;
-        let rows = self.written_rows()?;
-        let picked = rows
-            .clone()
-            .filter(|&row| self.lines.rows[row].line().is_some());
-        let lines = match (picked.count(), numbers(&self.lines, rows)) {
-            (1, Some(number)) => format!("Line {number}"),
-            (1, None) => "Removed line".into(),
-            (count, Some(numbers)) => format!("{count} lines, {numbers}"),
-            (count, None) => format!("{count} removed lines"),
-        };
-        let input = writing.input.clone();
-        let focused = input.focus_handle(cx).is_focused(window);
-        let form = CommentBox::new(lines, input, width)
-            .focused(focused)
-            .private(self.saves_comments())
-            .keys(shortcut(&Dismiss, cx), shortcut(&AddComment, cx))
-            .on_grow(
-                view_callback(cx, |this: &mut Self, window, cx| {
-                    this.take_line(false, window, cx)
-                }),
-                view_callback(cx, |this: &mut Self, window, cx| {
-                    this.take_line(true, window, cx)
-                }),
-            )
-            .on_cancel(view_callback(cx, Self::cancel_writing))
-            .on_add(view_callback(cx, |this: &mut Self, window, cx| {
-                this.add_comment(&AddComment, window, cx)
-            }));
         let form = div()
             .key_context(WRITING)
             .on_action(cx.listener(Self::add_comment))
             .on_action(cx.listener(Self::take_line_above))
             .on_action(cx.listener(Self::take_line_below))
-            .child(form);
+            .child(self.comment_box(window, cx)?);
         Some(form.into_any_element())
+    }
+
+    fn comment_box(&self, window: &Window, cx: &Context<Self>) -> Option<CommentBox> {
+        let writing = self.writing.as_ref()?;
+        let width = self.bounds.get()?.size.width;
+        let input = writing.input.clone();
+        let focused = input.focus_handle(cx).is_focused(window);
+        let form = match writing.target {
+            Target::File(_) => CommentBox::new("The whole file", input, width),
+            Target::Lines(pick) => {
+                let (lines, quoted) = self.names_of(pick)?;
+                let far = self.is_far(pick).then(|| {
+                    format!(
+                        "GitHub only takes comments within 3 lines of a change. This one goes on \
+                         the whole file, with {quoted} quoted in it."
+                    )
+                });
+                CommentBox::new(lines, input, width)
+                    .when_some(far, CommentBox::to_file)
+                    .on_grow(
+                        view_callback(cx, |this: &mut Self, window, cx| {
+                            this.take_line(false, window, cx)
+                        }),
+                        view_callback(cx, |this: &mut Self, window, cx| {
+                            this.take_line(true, window, cx)
+                        }),
+                    )
+            }
+        };
+        let form = form
+            .focused(focused)
+            .private(self.saves_comments())
+            .keys(shortcut(&Dismiss, cx), shortcut(&AddComment, cx))
+            .on_cancel(view_callback(cx, Self::cancel_writing))
+            .on_add(view_callback(cx, |this: &mut Self, window, cx| {
+                this.add_comment(&AddComment, window, cx)
+            }));
+        Some(form)
+    }
+
+    /// What the lines of `pick` are called at the top of the box, and in a sentence.
+    fn names_of(&self, pick: Pick) -> Option<(String, String)> {
+        let rows = self.pick_rows(pick)?;
+        let picked = rows.clone();
+        let picked = picked.filter(|&row| self.lines.rows[row].line().is_some());
+        Some(match (picked.count(), numbers(&self.lines, rows)) {
+            (1, Some(number)) => (format!("Line {number}"), format!("line {number}")),
+            (1, None) => ("Removed line".into(), "the removed line".into()),
+            (count, Some(numbers)) => (
+                format!("{count} lines, {numbers}"),
+                format!("lines {numbers}"),
+            ),
+            (count, None) => (format!("{count} removed lines"), "the removed lines".into()),
+        })
     }
 }

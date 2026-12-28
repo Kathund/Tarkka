@@ -51,6 +51,13 @@ fn is_changed(row: &editor::Row) -> bool {
     )
 }
 
+impl RowKind {
+    /// Whether it's something put under a line, which doesn't come between it and the next.
+    pub fn is_under_line(&self) -> bool {
+        matches!(self, Self::Comment(_) | Self::Writing)
+    }
+}
+
 impl PageRow {
     pub fn line(&self) -> Option<DiffLine> {
         match &self.kind {
@@ -192,12 +199,8 @@ impl Lines {
 
     fn push(&mut self, file: usize, kind: RowKind, changed: bool) {
         let row = self.rows.len();
-        // What's under a line doesn't come between it and the next.
-        let before = self
-            .rows
-            .iter()
-            .rev()
-            .find(|row| !matches!(row.kind, RowKind::Comment(_) | RowKind::Writing));
+        let mut before = self.rows.iter().rev();
+        let before = before.find(|row| !row.kind.is_under_line());
         let follows = before.is_some_and(|row| row.changed);
         self.rows.push(PageRow {
             file,

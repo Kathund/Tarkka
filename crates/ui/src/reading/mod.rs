@@ -7,6 +7,7 @@ mod comments;
 mod comments_list;
 mod conversation;
 mod dropped;
+mod far;
 mod file_title;
 mod files_list;
 mod folded_list;

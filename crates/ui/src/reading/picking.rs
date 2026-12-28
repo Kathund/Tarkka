@@ -9,7 +9,10 @@ use gpui::{
 use model::DiffLine;
 use theme::{ActiveTheme, Typeset, dp};
 
-use super::{PickDown, PickMoreDown, PickMoreUp, PickUp, ReadingView, WriteComment, lines::Change};
+use super::{
+    PickDown, PickMoreDown, PickMoreUp, PickUp, ReadingView, WriteComment, lines::Change,
+    writing::Target,
+};
 use crate::{shortcut::shortcut, view_callback};
 
 /// Lines of `file`, from one to the other, whichever comes first.
@@ -231,8 +234,8 @@ impl ReadingView {
         if event.modifiers.shift {
             let more = match &self.writing {
                 // A comment takes more lines, but doesn't move to another file.
-                Some(writing) if writing.pick().file != file => return,
-                Some(writing) => Some(writing.pick()),
+                Some(writing) if writing.target().file() != file => return,
+                Some(writing) => writing.target().pick(),
                 None => self.pick.filter(|_| self.picked_by != PickedBy::Page),
             };
             self.drag = Some(Drag::Pick);
@@ -273,7 +276,7 @@ impl ReadingView {
             return;
         };
         if let Some(pick) = self.pick.filter(|_| self.writing.is_some()) {
-            self.move_writing(pick, window, cx);
+            self.move_writing(Target::Lines(pick), window, cx);
         } else if drag == Drag::Comment {
             self.write_comment(&WriteComment, window, cx);
         }

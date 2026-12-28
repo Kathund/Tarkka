@@ -79,8 +79,13 @@ impl CommentCard {
         self.action("Delete", handler)
     }
 
-    pub fn on_retry(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.action("Try again", handler)
+    /// Offers what can help with its [`Self::problem`].
+    pub fn on_fix(
+        self,
+        label: &'static str,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action(label, handler)
     }
 
     /// They show in the order they're added.

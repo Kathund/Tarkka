@@ -30,10 +30,25 @@ pub(super) enum Saving {
 
 pub(super) struct Failed {
     pub why: SharedString,
-    /// Whether trying again can help.
-    pub can_retry: bool,
+    /// What can help.
+    pub fix: Option<Fix>,
     /// Whether it was being deleted, so it's still on the forge.
     pub deleting: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Fix {
+    Again,
+    OnFile,
+}
+
+impl Fix {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Again => "Try again",
+            Self::OnFile => "Add to the file",
+        }
+    }
 }
 
 impl ReadingView {
@@ -58,7 +73,14 @@ impl ReadingView {
         }
     }
 
-    pub(super) fn save_again(&mut self, id: CommentId, cx: &mut Context<Self>) {
+    pub(super) fn fix(&mut self, id: CommentId, fix: Fix, cx: &mut Context<Self>) {
+        match fix {
+            Fix::Again => self.save_again(id, cx),
+            Fix::OnFile => self.add_to_file(id, cx),
+        }
+    }
+
+    fn save_again(&mut self, id: CommentId, cx: &mut Context<Self>) {
         let Some(comment) = self.comments.get(id) else {
             return;
         };
@@ -149,6 +171,7 @@ impl ReadingView {
                 let ends = lines.and_then(|lines| Some((*lines.first()?, *lines.last()?)));
                 ends == comment.lines()
             }
+            _ if unsent.thread.place == ReviewPlace::File => comment.is_on_file(),
             _ => return true,
         };
         in_place && comment.text() == text_of(&unsent.thread)
@@ -164,7 +187,10 @@ impl ReadingView {
         }
         let file = self.file_of(&pending.unsent);
         let unreadable = file.is_some_and(|file| self.files[file].file.failed.is_some());
-        if unreadable || (!on_page && pending.unsent.code.is_none()) {
+        let placeable = on_page
+            || pending.unsent.code.is_some()
+            || pending.unsent.thread.place == ReviewPlace::File;
+        if unreadable || !placeable {
             return None;
         }
         let id = self.place_unsent(file, pending.unsent.clone(), cx);
@@ -208,14 +234,17 @@ impl Failed {
             false => "isn't",
         };
         let isn_t = |why: &str| format!("{why}, so this {is_it} {done}");
-        let (error, mut can_retry) = (&failed.error, true);
+        let (error, mut fix) = (&failed.error, Some(Fix::Again));
         let why = if let Some(problem) = error.downcast_ref::<ForgeProblem>() {
             isn_t(&sign_in::title(problem, Some(forge.repository())))
         } else if let Some(problem) = error.downcast_ref::<WriteProblem>() {
-            can_retry = matches!(
-                problem,
-                WriteProblem::Unanswered | WriteProblem::ReadOnly { .. }
-            );
+            fix = match (problem, &pending.unsent.thread.place) {
+                (WriteProblem::Unanswered | WriteProblem::ReadOnly { .. }, _) => fix,
+                (WriteProblem::NoPlace, ReviewPlace::Lines { .. } | ReviewPlace::Outdated(_)) => {
+                    Some(Fix::OnFile)
+                }
+                _ => None,
+            };
             match problem {
                 WriteProblem::Unanswered => isn_t("GitHub didn't answer"),
                 WriteProblem::ReadOnly { token } => match token {
@@ -232,7 +261,10 @@ impl Failed {
                     ReviewPlace::Outdated(_) => {
                         "The code it's on changed, so GitHub can't take it".into()
                     }
-                    _ => isn_t("GitHub only takes comments within 3 lines of a change"),
+                    ReviewPlace::File => isn_t("The pull request no longer changes this file"),
+                    ReviewPlace::Lines { .. } => {
+                        isn_t("GitHub only takes comments within 3 lines of a change")
+                    }
                 },
                 WriteProblem::NewerCommits => {
                     let why = isn_t("There are newer commits");
@@ -245,7 +277,7 @@ impl Failed {
         };
         Self {
             why: why.into(),
-            can_retry,
+            fix,
             deleting: failed.deleting,
         }
     }

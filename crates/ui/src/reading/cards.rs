@@ -9,7 +9,6 @@ use super::{
     comments::{Coloring, Comment, CommentId, Status},
     dropped::What,
     lines::RowKind,
-    picking::Pick,
     saving::Saving,
 };
 use crate::{view_callback, view_callback_with, written::Replaced};
@@ -124,10 +123,8 @@ impl ReadingView {
             return;
         };
         let pending = comment.pending;
-        match comment.file.zip(comment.lines()) {
-            Some((file, (from, to))) => {
-                self.offer_back(What::Comment(comment), Pick { file, from, to }, cx)
-            }
+        match comment.target() {
+            Some(target) => self.offer_back(What::Comment(comment), target, cx),
             None => {
                 let path = &comment.thread.path;
                 let name = path.file_name().unwrap_or(path.as_os_str());
@@ -184,13 +181,17 @@ impl ReadingView {
             Saving::Slow => return card.saving(),
             Saving::Saved => card.when(self.subject.number().is_some(), CommentCard::not_sent),
             Saving::Failed(failed) => {
-                let retry =
-                    view_callback(cx, move |this: &mut Self, _, cx| this.save_again(id, cx));
-                card.problem(failed.why.clone())
-                    .when(failed.can_retry, |card| card.on_retry(retry))
+                let card = card.problem(failed.why.clone());
+                match failed.fix {
+                    Some(fix) => card.on_fix(
+                        fix.label(),
+                        view_callback(cx, move |this: &mut Self, _, cx| this.fix(id, fix, cx)),
+                    ),
+                    None => card,
+                }
             }
         };
-        card.when(comment.is_one() && comment.lines().is_some(), |card| {
+        card.when(comment.is_one() && comment.target().is_some(), |card| {
             card.on_edit(view_callback(cx, move |this: &mut Self, window, cx| {
                 this.edit_comment(id, window, cx)
             }))

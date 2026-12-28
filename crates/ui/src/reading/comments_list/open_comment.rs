@@ -40,16 +40,19 @@ impl ReadingView {
                     this.go_to_lines(&GoToLines, window, cx)
                 }))
         });
-        let retry = matches!(&comment.saving, Saving::Failed(failed) if failed.can_retry);
-        let retry = retry.then(|| {
-            Button::new("save-comment", "Try again")
+        let fix = match &comment.saving {
+            Saving::Failed(failed) => failed.fix,
+            _ => None,
+        };
+        let fix = fix.map(|fix| {
+            Button::new("fix-comment", fix.label())
                 .on_click(view_callback(cx, move |this: &mut Self, _, cx| {
-                    this.save_again(id, cx)
+                    this.fix(id, fix, cx)
                 }))
         });
         let still = matches!(comment.saving, Saving::Saved | Saving::Failed(_));
         let changes = (comment.is_one() && still).then(|| {
-            let edit = comment.lines().map(|_| {
+            let edit = comment.target().map(|_| {
                 Button::new("edit-comment", "Edit").on_click(view_callback(
                     cx,
                     move |this: &mut Self, window, cx| {
@@ -65,7 +68,7 @@ impl ReadingView {
                     this.delete_comment(id, cx);
                 },
             ));
-            retry.into_iter().chain(edit).chain([delete])
+            fix.into_iter().chain(edit).chain([delete])
         });
         let buttons = ButtonRow::new(
             width,

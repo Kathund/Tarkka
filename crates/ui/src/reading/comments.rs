@@ -11,9 +11,11 @@ use super::{
     follow::Followed,
     lines::{Lines, RowKind, Under},
     page_file::PageFile,
+    picking::Pick,
     saving::Saving,
     texts::Moves,
     thread_state::ThreadState,
+    writing::Target,
 };
 use crate::{
     age::age_or_now,
@@ -24,12 +26,7 @@ use crate::{
 const YOU: &str = "You";
 
 /// Starts a thread with what you wrote.
-pub(super) fn your_thread(
-    path: PathBuf,
-    (first, last): (DiffLine, DiffLine),
-    text: String,
-) -> ReviewThread {
-    let place = ReviewPlace::Lines { first, last };
+pub(super) fn your_thread(path: PathBuf, place: ReviewPlace, text: String) -> ReviewThread {
     ReviewThread::local(path, place, vec![ReviewComment::local(YOU, text)])
 }
 
@@ -162,6 +159,15 @@ impl Comment {
         self.status == Status::Unsent && self.thread.comments.len() == 1
     }
 
+    /// Where the box to change it goes. `None` on old code.
+    pub fn target(&self) -> Option<Target> {
+        let file = self.file?;
+        match self.lines() {
+            Some((from, to)) => Some(Target::Lines(Pick { file, from, to })),
+            None => self.is_on_file().then_some(Target::File(file)),
+        }
+    }
+
     pub fn is_on_file(&self) -> bool {
         self.thread.place == ReviewPlace::File
     }
@@ -258,26 +264,26 @@ impl Comments {
         &mut self,
         file: usize,
         path: PathBuf,
-        lines: (DiffLine, DiffLine),
+        place: ReviewPlace,
         code: Option<Code>,
         text: String,
     ) -> CommentId {
-        let comment = self.add_unsent(Some(file), your_thread(path, lines, text), true);
+        let comment = self.add_unsent(Some(file), your_thread(path, place, text), true);
         comment.code = code;
         comment.id
     }
 
-    /// Puts `was` back with other words or on other lines.
+    /// Puts `was` back with other words or in another place.
     pub fn rewrite(
         &mut self,
         mut was: Comment,
-        file: usize,
-        (first, last): (DiffLine, DiffLine),
+        file: Option<usize>,
+        place: ReviewPlace,
         code: Option<Code>,
         text: String,
     ) {
-        was.file = Some(file);
-        was.thread.place = ReviewPlace::Lines { first, last };
+        was.file = file;
+        was.thread.place = place;
         was.code = code;
         was.copied = false;
         if let Some(comment) = was.thread.comments.first_mut() {

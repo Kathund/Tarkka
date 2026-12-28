@@ -252,7 +252,9 @@ impl ForgePullRequest {
         const FAILED: &str = "Couldn't save your comment";
         let call = match step {
             Step::Impossible => Task::ready(Err(WriteProblem::NoPlace.into())),
-            Step::Save | Step::Move(_) if commit != self.pull.head_commit => {
+            Step::Save | Step::Move(_)
+                if sent.lines.is_some() && commit != self.pull.head_commit =>
+            {
                 Task::ready(Err(WriteProblem::NewerCommits.into()))
             }
             Step::Save => {

@@ -238,6 +238,23 @@ fn a_narrow_page_makes_room_for_the_buttons_that_wrap_where_a_comment_is_written
 }
 
 #[gpui::test]
+fn a_comment_box_too_tall_for_the_window_shows_its_text_field(cx: &mut TestAppContext) {
+    let (view, cx) = page(280., cx);
+    cx.simulate_resize(size(px(280.), px(240.)));
+    settle(cx);
+    press(cx, "space c");
+    let form = cx.debug_bounds("comment-box").unwrap();
+    let field = cx.debug_bounds("comment-field").unwrap();
+    let (top, bottom) = view.update_in(cx, |view, window, cx| {
+        let (band, page) = (view.band(window, cx).unwrap(), view.bounds.get().unwrap());
+        let on_screen = |at| page.top() + at - band.scroll;
+        (on_screen(band.top), on_screen(band.bottom))
+    });
+    assert!(form.size.height > bottom - top, "there's no room for it");
+    assert!(field.top() >= top && field.bottom() <= bottom);
+}
+
+#[gpui::test]
 fn the_rest_of_a_long_comment_shows_and_hides_without_closing_it(cx: &mut TestAppContext) {
     let (view, cx) = page(1000., cx);
     view.update(cx, |view, cx| {

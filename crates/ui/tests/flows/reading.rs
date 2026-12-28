@@ -252,7 +252,7 @@ fn try_again_reads_files_that_all_failed(cx: &mut TestAppContext) {
     let mut window = app.open_changes(TARKKA);
     assert!(!window.shows("reading-file:palette.rs"));
     app.outside_tarkka(|git| git.fail(None));
-    window.click("button:Try again");
+    window.click("icon-button:Try again");
     assert!(window.shows("reading-file:palette.rs"));
 }
 

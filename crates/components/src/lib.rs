@@ -49,6 +49,7 @@ mod kbd;
 mod key_list;
 mod label_pill;
 mod list_row;
+mod loading_line;
 mod markdown_text;
 mod menu;
 mod more_line;
@@ -57,7 +58,7 @@ mod next_card;
 mod notice_list;
 mod outcome;
 mod panel_message;
-mod problem_card;
+mod problem;
 mod prose;
 mod rail;
 mod range_slider;
@@ -150,6 +151,7 @@ pub use kbd::Kbd;
 pub use key_list::KeyList;
 pub use label_pill::{LabelPill, label_color};
 pub use list_row::{ListRow, ListRowHighlight, RowPlace};
+pub use loading_line::LoadingLine;
 pub use markdown_text::{CodeLook, Colored, MarkdownText, SuggestedLine};
 pub use menu::{MENU_CONTEXT, MenuAction, Opened, OpensMenu};
 pub use nav_list::{NavItem, NavList};
@@ -157,7 +159,7 @@ pub use next_card::NextCard;
 pub use notice_list::{NoticeList, NoticeRow};
 pub use outcome::COPIED_FOR;
 pub use panel_message::PanelMessage;
-pub use problem_card::{ProblemCard, Way};
+pub use problem::{Problem, Way};
 pub use rail::{Rail, RailButton, RailItem};
 pub use range_slider::RangeSlider;
 pub use resize_handle::ResizeHandle;
@@ -292,7 +294,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         confirm_button::mocks(),
         spinner::mocks(),
         panel_message::mocks(),
-        problem_card::mocks(),
+        problem::mocks(),
         breadcrumb::mocks(),
         status_ring::mocks(),
         diff_stat::mocks(),

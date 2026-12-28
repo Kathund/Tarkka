@@ -131,7 +131,7 @@ fn try_again_reads_the_changes_a_failed_read_left_out(cx: &mut TestAppContext) {
     assert!(!window.shows("ring:stage-all"));
 
     app.outside_tarkka(|git| git.fail(None));
-    window.click("button:Try again");
+    window.click("icon-button:Try again");
     assert!(window.shows("ring:stage-all"));
     assert!(window.shows_page_at("palette.rs"), "the changes don't show");
 }

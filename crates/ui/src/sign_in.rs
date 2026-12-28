@@ -1,14 +1,14 @@
-//! Getting signed in to the forge: the card that says why it couldn't be read, and the command
+//! Getting signed in to the forge: why it couldn't be read, and the command
 //! that solves it, which runs in a terminal with a way back.
 
 mod bar;
-mod card;
+mod problem;
 
 use components::Callback;
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Window};
 use model::Terminal;
 
-pub(crate) use card::{can_try_again, title};
+pub(crate) use problem::{can_try_again, title};
 
 /// What a command gets the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

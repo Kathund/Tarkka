@@ -1,8 +1,8 @@
-//! Why the forge couldn't be read and each way to solve it, on a card.
+//! Why the forge couldn't be read, with each way to solve it.
 
 use std::time::SystemTime;
 
-use components::{Button, ButtonStyle, IconName, ProblemCard, Way};
+use components::{Button, ButtonStyle, IconName, Problem, Way};
 use gpui::{App, SharedString};
 use model::{Desktop, ForgeCli, ForgeProblem, ForgeRepository, Terminals, TokenSource};
 
@@ -50,7 +50,7 @@ pub(crate) fn title(problem: &ForgeProblem, repository: Option<&ForgeRepository>
 impl SignIn {
     /// Says why `what`, such as "the list", isn't there. Only some problems can be over right
     /// away, and [`can_try_again`] says which.
-    pub fn card(
+    pub fn explain(
         &self,
         what: &str,
         problem: &ForgeProblem,
@@ -58,12 +58,12 @@ impl SignIn {
         now: SystemTime,
         narrow: bool,
         cx: &App,
-    ) -> ProblemCard {
+    ) -> Problem {
         let title = match problem {
             ForgeProblem::NoToken { .. } => "Sign in to GitHub".into(),
             _ => title(problem, repository),
         };
-        let card = ProblemCard::new("forge-problem", title);
+        let explained = Problem::new("forge-problem", title);
         let step = step(problem);
         if let Some(running) = step.and(self.running()) {
             let status = match running {
@@ -72,43 +72,33 @@ impl SignIn {
             };
             let show = button("show-terminal", "Show terminal", IconName::SquareTerminal)
                 .on_click(self.asks(Ask::ShowTerminal));
-            return card
+            return explained
                 .detail(format!("Finish in the terminal and {what} loads here."))
-                .way(cli(status).busy().button(show));
+                .way(cli().about(status).busy().button(show));
         }
-        let card = card.detail(detail(what, problem, repository, now, cx));
-        let status = match problem {
-            ForgeProblem::NoToken { cli } => match cli {
-                ForgeCli::Installed => "Installed, signed out".into(),
-                ForgeCli::Missing { .. } => "Not installed".into(),
-            },
-            ForgeProblem::Refused {
-                token: TokenSource::Cli,
-            } => "Its sign-in was refused".into(),
-            ForgeProblem::Hidden {
-                me,
-                token: TokenSource::Cli,
-            } => format!("Signed in as {me}"),
-            _ => return card,
-        };
-        let cli = cli(status);
-        let cli = match step {
-            Some(step) => self.runs(step, cli, cx),
-            None => {
-                let label = match narrow {
-                    true => "Open its site",
-                    false => "Open cli.github.com",
-                };
-                let open = button("get-gh", label, IconName::Globe);
-                cli.button(open.on_click(|_, cx| cx.open_url("https://cli.github.com")))
-            }
-        };
+        let explained = explained.detail(detail(what, problem, repository, now, cx));
         match problem {
-            ForgeProblem::NoToken { .. } => card
-                .way(app())
-                .way(cli)
-                .note("Or set GH_TOKEN and reopen Tarkka."),
-            _ => card.way(cli),
+            ForgeProblem::NoToken { cli: found } => {
+                let cli = cli().about(match found {
+                    ForgeCli::Installed => "Already installed",
+                    ForgeCli::Missing { .. } => "Not installed",
+                });
+                let cli = match step {
+                    Some(step) => self.runs(step, cli, cx),
+                    None => cli.button(open_its_site(narrow)),
+                };
+                explained
+                    .way(app())
+                    .way(cli)
+                    .note("Or set GH_TOKEN and reopen Tarkka.")
+            }
+            ForgeProblem::RateLimited { .. } => {
+                explained.mark(IconName::Clock, |colors| colors.diff_modified)
+            }
+            _ => match step {
+                Some(step) => explained.way(self.runs(step, cli(), cx)),
+                None => explained,
+            },
         }
     }
 
@@ -123,9 +113,17 @@ impl SignIn {
             Step::Install(_) => "Install",
             Step::SignIn => "Run in terminal",
         };
-        let run = button("run-in-terminal", label, IconName::SquareTerminal);
-        way.button(run.on_click(self.asks(Ask::Run(step))))
+        way.on_run(label, self.asks(Ask::Run(step)))
     }
+}
+
+fn open_its_site(narrow: bool) -> Button {
+    let label = match narrow {
+        true => "Open its site",
+        false => "Open cli.github.com",
+    };
+    let open = button("get-gh", label, IconName::Globe);
+    open.on_click(|_, cx| cx.open_url("https://cli.github.com"))
 }
 
 fn button(id: &'static str, label: &'static str, icon: IconName) -> Button {
@@ -133,14 +131,14 @@ fn button(id: &'static str, label: &'static str, icon: IconName) -> Button {
     button.style(ButtonStyle::Outline)
 }
 
-fn cli(status: impl Into<SharedString>) -> Way {
-    Way::new(IconName::SquareTerminal, "GitHub CLI", status)
+fn cli() -> Way {
+    Way::new(IconName::SquareTerminal, "GitHub CLI")
 }
 
 /// Signing in without the command line tool, which Tarkka can't do yet.
 fn app() -> Way {
-    let status = "Opens your browser. Works with single sign-on.";
-    Way::new(IconName::GitPullRequest, "GitHub app", status)
+    Way::new(IconName::GitPullRequest, "GitHub app")
+        .about("Opens your browser. Works with single sign-on.")
         .button(Button::new("connect-app", "Coming soon").disabled(true))
 }
 

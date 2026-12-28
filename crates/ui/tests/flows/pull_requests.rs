@@ -164,7 +164,7 @@ fn each_problem_offers_only_what_can_solve_it(cx: &mut TestAppContext) {
         if let Some(command) = command {
             assert!(window.shows(&format!("command:{command}")), "{problem:?}");
         }
-        assert_eq!(window.shows("button:Try again"), again, "{problem:?}");
+        assert_eq!(window.shows("icon-button:Try again"), again, "{problem:?}");
     }
 }
 
@@ -180,7 +180,7 @@ fn the_list_is_read_by_itself_once_a_limit_ends(cx: &mut TestAppContext) {
     let mut window = App::new(cx).with_forge(forge.clone()).open(TARKKA);
     window.activate();
     window.click("rail:Pull requests");
-    assert!(!window.shows("button:Try again"));
+    assert!(!window.shows("icon-button:Try again"));
     forge.fail(None);
     window.wait(Duration::from_secs(59));
     assert!(!shows_the_list(&mut window), "it asked again too soon");

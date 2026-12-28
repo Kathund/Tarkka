@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use futures::channel::oneshot;
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext, size};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, size,
+};
 use model::{
     DiffLine, ForgeBackend as _, ForgeRepository, LivePullRequest, Projects, PullRequestSummary,
     SAVE_AGAIN_AFTER,
@@ -10,9 +12,9 @@ use model::{
 
 use super::*;
 use crate::{
-    reading::{picking::Pick, tests::settle, uncopied},
+    reading::{lines::PageRow, moving::GLIDE, picking::Pick, tests::settle, uncopied},
     sign_in::SignIn,
-    test_support::{click, init, px, secondary},
+    test_support::{click, init, px, run_frames, secondary},
 };
 
 /// A window that shows a pull request's page, which can close and open again.
@@ -138,6 +140,14 @@ impl<'a> Shown<'a> {
             view.go_to_comment(id, window, cx);
         });
         settle(self.cx);
+    }
+
+    /// The row at the top of the page, what it shows and how far past it the page is.
+    fn at_top(&self) -> (usize, PageRow, Pixels) {
+        self.view().read_with(self.cx, |view, _| {
+            let (row, past) = view.row_at_top().unwrap();
+            (row, view.lines.rows[row].clone(), past)
+        })
     }
 
     fn click(&mut self, button: &'static str) {
@@ -797,4 +807,48 @@ fn windows_on_different_commits_share_what_s_on_a_file(cx: &mut TestAppContext) 
     newer.finish("Copy it.");
     settle(older.cx);
     assert_eq!(older.here(), [saved("Copy it.")]);
+}
+
+#[gpui::test]
+fn a_comment_added_above_in_another_window_leaves_the_page_where_it_was(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    let mut other = page.beside();
+    (page.view()).update_in(page.cx, |view, window, cx| view.go_to_file(5, window, cx));
+    settle(page.cx);
+    let (row, top, past) = page.at_top();
+    other.comment("Which berth?");
+    settle(page.cx);
+    assert_eq!(page.at_top(), (row + 1, top, past));
+}
+
+#[gpui::test]
+fn a_comment_added_above_mid_glide_leaves_where_it_lands(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    let mut other = page.beside();
+    let go_to_file = |page: &mut Shown, file| {
+        (page.view()).update_in(page.cx, |view, window, cx| {
+            view.go_to_file(file, window, cx)
+        });
+    };
+    go_to_file(&mut page, 6);
+    settle(page.cx);
+    let (row, landing, past) = page.at_top();
+    go_to_file(&mut page, 5);
+    settle(page.cx);
+
+    other.press("space c");
+    other.cx.simulate_input("Which berth?");
+    go_to_file(&mut page, 6);
+    run_frames(page.cx, GLIDE / 3);
+    page.view().update_in(page.cx, |view, window, cx| {
+        view.lay_out_in_place();
+        // The glide moves the page once more before the page is measured.
+        cx.background_executor().advance_clock(GLIDE / 10);
+        window.simulate_next_frame(cx);
+    });
+    other.cx.simulate_keystrokes(&secondary("enter"));
+    let gliding = |view: &ReadingView, _: &_| view.scroll.is_gliding();
+    assert!(page.view().read_with(page.cx, gliding));
+    settle(page.cx);
+    assert_eq!(page.at_top(), (row + 1, landing, past));
 }

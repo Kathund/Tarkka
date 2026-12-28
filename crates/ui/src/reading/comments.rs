@@ -226,7 +226,7 @@ impl Comments {
     pub fn on_forge(&self, id: &ForgeId) -> Option<&Comment> {
         let known = |comment: &&Comment| {
             let on_forge = comment.thread.on_forge.as_ref();
-            on_forge.is_some_and(|on_forge| on_forge.id == *id)
+            comment.status == Status::OnForge && on_forge.is_some_and(|it| it.id == *id)
         };
         self.all.iter().find(known)
     }
@@ -251,6 +251,30 @@ impl Comments {
         self.all
             .retain(|comment| !comment.pending.is_some_and(&gone));
         self.all.len() < before
+    }
+
+    /// Removes the threads that are `gone` from the forge. Returns whether any was.
+    pub fn remove_threads(&mut self, gone: impl Fn(&ForgeId) -> bool) -> bool {
+        let before = self.all.len();
+        self.all.retain(|comment| {
+            let on_forge = comment.thread.on_forge.as_ref();
+            comment.status == Status::Unsent || !on_forge.is_some_and(|it| gone(&it.id))
+        });
+        self.all.len() < before
+    }
+
+    /// Has the comment `id` say what `thread` does. It stays as it was otherwise, such as open.
+    pub fn update_thread(&mut self, id: CommentId, thread: ReviewThread) {
+        let Some(mut comment) = self.remove(id) else {
+            return;
+        };
+        if comment.thread.resolved != thread.resolved {
+            comment.included = !thread.resolved;
+        }
+        comment.written = self.read(&thread);
+        comment.thread = thread;
+        comment.state.rewritten();
+        self.restore(comment);
     }
 
     /// A copy includes the thread unless it's resolved.

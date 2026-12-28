@@ -15,7 +15,7 @@ impl ReadingView {
     /// Only the number while the overview is read, which has the rest.
     fn title(&self) -> String {
         match &self.overview {
-            Some(overview) if overview.being_read => format!("#{}", overview.pull.number),
+            Some(overview) if overview.being_read => format!("#{}", overview.known.pull().number),
             _ => self.subject.title(),
         }
     }

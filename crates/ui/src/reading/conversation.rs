@@ -5,6 +5,8 @@ mod entry;
 mod line_comment;
 mod review;
 
+use std::collections::HashMap;
+
 use components::{Button, ButtonStyle, IconName, ThreadCard, ThreadFold, height_at};
 use gpui::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
 use model::{PullRequest, Remark};
@@ -17,6 +19,7 @@ use crate::{view_callback, view_callback_with, written::Written};
 /// The space over each card and over the line that folds some of them.
 const ABOVE: Dp = dp(8.);
 
+#[derive(Default)]
 pub(super) struct Conversation {
     reviews: Vec<Review>,
     /// What isn't in one of those, oldest first.
@@ -61,14 +64,34 @@ impl Conversation {
         }
     }
 
+    /// Leaves what's in both as open or folded as it `was`.
+    pub fn following(mut self, was: Self) -> Self {
+        let others_showed = was.reviews.is_empty() && !was.others.is_empty();
+        self.others_open = was.others_open || others_showed;
+        let reviews = was.reviews.into_iter().map(|review| review.entry);
+        let entries = reviews.chain(was.others);
+        let mut known: HashMap<_, _> = entries
+            .filter_map(|entry| Some((entry.id.clone()?, entry)))
+            .collect();
+        for entry in self.entries_mut() {
+            if let Some(was) = entry.id.as_ref().and_then(|id| known.remove(id)) {
+                entry.follow(was);
+            }
+        }
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.reviews.is_empty() && self.others.is_empty()
     }
 
-    pub fn written(&mut self) -> impl Iterator<Item = &mut Written> {
+    fn entries_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
         let reviews = self.reviews.iter_mut().map(|review| &mut review.entry);
-        let entries = reviews.chain(&mut self.others);
-        entries.map(|entry| &mut entry.written)
+        reviews.chain(&mut self.others)
+    }
+
+    pub fn written(&mut self) -> impl Iterator<Item = &mut Written> {
+        self.entries_mut().map(|entry| &mut entry.written)
     }
 
     fn shown(&self) -> Vec<Piece> {

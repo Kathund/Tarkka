@@ -386,7 +386,7 @@ fn open_threads(view: &mut ReadingView, ids: &[CommentId], cx: &mut Context<Read
     }
     let first = RowKind::Comment(ids[0]);
     let row = view.lines.rows.iter().position(|row| row.kind == first);
-    view.held = row.map(|row| (row - 3, Pixels::ZERO));
+    view.hold(row.map(|row| (row - 3, Pixels::ZERO)));
     view.pinned = false;
 }
 
@@ -428,8 +428,7 @@ pub(crate) fn mocks() -> Vec<Mock> {
             let view = opening(window, cx);
             let (full, _) = reading::everyday_pull_request(&FakeGit::default(), cx);
             view.update(cx, |view, cx| {
-                view.reader = None;
-                view.opened(full, cx);
+                view.show_overview(full.into(), cx);
             });
             view.into()
         }),

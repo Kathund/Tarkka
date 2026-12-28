@@ -1,18 +1,22 @@
 //! The top of a pull request's page: what it's called, where it merges and what was said about it.
 //! The files follow it in the same scroll.
 
-use std::{collections::BTreeSet, iter, rc::Rc};
+use std::{collections::BTreeSet, iter, mem, rc::Rc};
 
 use components::{Avatar, DiffStat, FadeText, Icon, IconName, MarkdownText, height_at};
 use gpui::{
     App, Context, Div, IntoElement, Pixels, SharedString, Size, Task, Window, div, prelude::*,
 };
 use markdown::Document;
-use model::{PullRequest, PullRequestSummary};
+use model::{KnownPullRequest, PullRequest, PullRequestSummary};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, WindowTheme, dp};
 
 use super::{
-    ReadingView, conversation::Conversation, loading::Loading, measure::Measured, status::Status,
+    ReadingView,
+    conversation::Conversation,
+    loading::Loading,
+    measure::Measured,
+    status::{self, Status},
     step_bar,
 };
 use crate::{age::age, is_narrow, view_callback_with, written::Written};
@@ -23,9 +27,8 @@ const PADDING_X: Dp = dp(24.);
 const PADDING_BOTTOM: Dp = dp(28.);
 
 pub(super) struct Overview {
-    pub pull: PullRequestSummary,
-    /// Whether `pull` is all that's known of it so far.
-    opening: bool,
+    /// What it shows, which goes on being what the list has while it opens.
+    pub known: KnownPullRequest,
     pub status: Status,
     description: Written,
     /// The sections of the description that were opened or closed.
@@ -53,37 +56,42 @@ struct TopFrom {
 
 impl Overview {
     /// With only what the list knows of it.
-    pub fn opening(pull: PullRequestSummary, cx: &mut Context<ReadingView>) -> Self {
-        let unsaid = PullRequest {
-            pull,
-            description: String::new(),
-            checks: Vec::new(),
-            waiting_on: Vec::new(),
-            threads: Vec::new(),
-            remarks: Vec::new(),
-        };
+    pub fn new(pull: PullRequestSummary) -> Self {
         Self {
-            opening: true,
-            ..Self::new(&unsaid, "", cx)
-        }
-    }
-
-    /// `issues` is what the address of a number such as `#12` starts with.
-    pub fn new(full: &PullRequest, issues: &str, cx: &mut Context<ReadingView>) -> Self {
-        let mut overview = Self {
-            pull: full.pull.clone(),
-            opening: false,
-            status: Status::new(full),
-            description: Written::new(Document::comment_in(&full.description, issues)),
+            known: KnownPullRequest::Listed(pull.into()),
+            status: Status::default(),
+            description: Written::default(),
             turned: BTreeSet::new(),
-            conversation: Conversation::new(full, issues),
+            conversation: Conversation::default(),
             top: None,
             height: None,
             being_read: true,
             _coloring: Task::ready(()),
-        };
-        overview._coloring = overview.color(cx);
-        overview
+        }
+    }
+
+    /// Shows everything about it, and leaves what was opened or folded that way. `issues` is what
+    /// the address of a number such as `#12` starts with.
+    pub fn show(&mut self, full: Rc<PullRequest>, issues: &str, cx: &mut Context<ReadingView>) {
+        if self.is_opening() {
+            self.status = Status::new(&full);
+        }
+        let description = Written::new(Document::comment_in(&full.description, issues));
+        self.description = description.or_same(mem::take(&mut self.description));
+        let was = mem::take(&mut self.conversation);
+        self.conversation = Conversation::new(&full, issues).following(was);
+        self.known = KnownPullRequest::Read(full);
+        self.measure_again();
+        self._coloring = self.color(cx);
+    }
+
+    fn is_opening(&self) -> bool {
+        self.known.full().is_none()
+    }
+
+    /// Whether a check failed, as far as it's known.
+    pub fn failed(&self) -> bool {
+        self.known.full().is_some_and(|full| status::failed(full))
     }
 
     fn written(&mut self) -> impl Iterator<Item = &mut Written> {
@@ -129,7 +137,7 @@ impl ReadingView {
 
     /// Whether only what the list knows of a pull request is here so far.
     pub(super) fn is_opening(&self) -> bool {
-        (self.overview.as_ref()).is_some_and(|overview| overview.opening)
+        (self.overview.as_ref()).is_some_and(Overview::is_opening)
     }
 
     /// `None` when it has none.
@@ -148,8 +156,8 @@ impl ReadingView {
         let inside = width_inside(measured.width, window);
         let from = TopFrom {
             page: measured,
-            updated: self.updated(&overview.pull, cx),
-            opening: overview.opening.then(|| self.loading.clone()),
+            updated: self.updated(overview.known.pull(), cx),
+            opening: overview.is_opening().then(|| self.loading.clone()),
         };
         let known = overview.top.as_ref().filter(|(known, _)| *known == from);
         let known = known.map(|(_, height)| *height);
@@ -228,6 +236,7 @@ impl ReadingView {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
+        let pull = overview.known.pull();
         let heading = div()
             .flex()
             .flex_col()
@@ -236,18 +245,21 @@ impl ReadingView {
                 div()
                     .typeset(cx.density().heading)
                     .text_color(theme.colors.text_strong)
-                    .child(overview.pull.title.clone()),
+                    .child(pull.title.clone()),
             )
-            .child(self.about(&overview.pull, cx));
+            .child(self.about(pull, cx));
         let top = div().flex().flex_col().gap_4().w(inside).child(heading);
-        let top = match overview.opening {
-            true => top.children(self.instead_of_opened(narrow, cx)),
-            false => self.draw_said(top, overview, inside, cx),
+        let top = match overview.known.full() {
+            None => top.children(self.instead_of_opened(narrow, cx)),
+            Some(full) => {
+                let top = top.child(self.draw_status(&overview.status, full, cx));
+                self.draw_said(top, overview, inside, cx)
+            }
         };
         as_text(div().w_full().px(PADDING_X).pt(dp(22.)).child(top), cx)
     }
 
-    /// Adds what the forge says about it to `top`, down to the title of the conversation.
+    /// Adds its description to `top`, and the title of the conversation.
     fn draw_said(&self, top: Div, overview: &Overview, inside: Pixels, cx: &Context<Self>) -> Div {
         let conversation = &overview.conversation;
         let conversation =
@@ -268,9 +280,7 @@ impl ReadingView {
                     .into_any_element()
             }
         };
-        top.child(self.draw_status(&overview.status, &overview.pull, cx))
-            .child(description)
-            .children(conversation)
+        top.child(description).children(conversation)
     }
 
     /// Who wrote it, where it merges, its size and age, and the way to its page.

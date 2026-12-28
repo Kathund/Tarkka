@@ -113,8 +113,10 @@ impl ReadingView {
         // The row at the top stays there when lines wrap differently, unless rows were added.
         let rows = self.geometry.rows();
         let same_rows = rows == self.lines.rows.len();
-        let at_top = self.held.take();
-        let at_top = at_top.or_else(|| self.row_at_top().filter(|_| same_rows));
+        let held = self.held.take().or_else(|| {
+            let (row, _) = self.row_at_top().filter(|_| same_rows)?;
+            Some((row, self.geometry.top(row)))
+        });
         let style = code_style(window, cx);
         let text_system = window.text_system();
         let size = density.code.size.to_pixels(rem);
@@ -157,13 +159,8 @@ impl ReadingView {
         });
         self.geometry = Geometry::under(self.overview_height().unwrap_or_default(), heights);
         self.measured = Some(measured);
-        if let Some((row, past)) = at_top {
-            let scroll = self.geometry.top(row) + past;
-            if scroll != self.scroll_top() {
-                self.scroll.stop();
-                let handle = self.scroll.handle();
-                handle.set_offset(gpui::point(Pixels::ZERO, -scroll));
-            }
+        if let Some((row, was)) = held {
+            self.scroll.shift(was - self.geometry.top(row));
         }
     }
 

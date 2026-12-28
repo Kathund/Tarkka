@@ -8,7 +8,7 @@ use model::{ChangedLines, LanguageHint, LineDiff, changed_words, highlight};
 
 use crate::{editor::local_range, syntax_role::syntax_role};
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(crate) struct Written {
     pub document: Rc<Document>,
     pub look: Rc<[CodeLook]>,
@@ -28,6 +28,14 @@ impl Written {
         Self {
             document: document.into(),
             look: Rc::default(),
+        }
+    }
+
+    /// Keeps the colors of `was` when it says the same.
+    pub fn or_same(self, was: Self) -> Self {
+        match was.document == self.document {
+            true => was,
+            false => self,
         }
     }
 

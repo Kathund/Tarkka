@@ -1,11 +1,11 @@
 //! One thing someone said about a pull request as a whole, and how it shows.
 
-use std::time::SystemTime;
+use std::{mem, time::SystemTime};
 
 use components::{Said, Thread};
 use gpui::{App, ElementId, Pixels, SharedString, prelude::*};
 use markdown::Document;
-use model::{Remark, Verdict};
+use model::{ForgeId, Remark, Verdict};
 use theme::ActiveTheme;
 
 use crate::{
@@ -13,6 +13,8 @@ use crate::{
 };
 
 pub(in crate::reading) struct Entry {
+    /// `None` without words.
+    pub id: Option<ForgeId>,
     pub author: SharedString,
     pub at: SystemTime,
     pub written: Written,
@@ -27,6 +29,7 @@ impl Entry {
     pub fn new(remark: &Remark, issues: &str) -> Self {
         let folds = remark.by_bot && !remark.text.trim().is_empty();
         Self {
+            id: Some(remark.id.clone()),
             author: remark.author.clone().into(),
             at: remark.at,
             written: Written::new(Document::comment_in(&remark.text, issues)),
@@ -39,6 +42,7 @@ impl Entry {
     /// For a review with nothing but its line comments.
     pub fn without_words(author: SharedString, verdict: Option<Verdict>, at: SystemTime) -> Self {
         Self {
+            id: None,
             author,
             at,
             written: Written::new(Document::default()),
@@ -53,6 +57,15 @@ impl Entry {
         self.folds = !self.written.document.blocks.is_empty();
         self.state = ThreadState::new(!self.folds);
         self
+    }
+
+    /// Stays open or folded as it `was`.
+    pub fn follow(&mut self, was: Self) {
+        if self.folds || was.state.is_open() {
+            self.state = was.state;
+            self.state.rewritten();
+        }
+        self.written = mem::take(&mut self.written).or_same(was.written);
     }
 
     pub fn said(&self, now: SystemTime) -> Said {

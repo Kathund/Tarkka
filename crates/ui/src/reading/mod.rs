@@ -1,6 +1,7 @@
 //! Reads a set of changed files from top to bottom, such as a pull request's or a commit's, in one
 //! scroll that Space steps through.
 
+mod all_unsent;
 mod blocked;
 mod cards;
 mod comments;
@@ -38,7 +39,6 @@ mod tab;
 mod texts;
 mod thread_state;
 mod title_row;
-mod uncopied;
 mod unsent;
 mod writing;
 
@@ -57,6 +57,11 @@ use gpui::{
 use model::{Document, Projects, ReviewThread, Source, SyntaxViewport, list_order};
 use theme::ActiveTheme;
 
+pub(crate) use self::{
+    all_unsent::{all_unsent, commented_place, prompt_for},
+    page_file::ReadFile,
+    subject::Subject,
+};
 use self::{
     comments::Comments,
     comments_list::CommentsList,
@@ -75,11 +80,6 @@ use self::{
     review::Reviewing,
     unsent::Keeping,
     writing::Writing,
-};
-pub(crate) use self::{
-    page_file::ReadFile,
-    subject::Subject,
-    uncopied::{commented_place, copy_uncopied, uncopied},
 };
 use crate::{
     key_binding,

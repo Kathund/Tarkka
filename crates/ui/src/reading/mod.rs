@@ -257,6 +257,7 @@ impl ReadingView {
             this.list.find_again();
             cx.notify();
         });
+        let list = FilesList::new(paths, files_list::layout(&subject, cx));
         let mut view = Self {
             subject,
             reader: None,
@@ -271,7 +272,7 @@ impl ReadingView {
             retry: Retry::default(),
             listed_beside: false,
             came_from: None,
-            list: FilesList::new(paths, cx),
+            list,
             files,
             lines: Lines::default(),
             geometry: Geometry::default(),

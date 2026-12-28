@@ -56,7 +56,9 @@ fn opening(
         changed(&mut pull);
         let ask = move |cx: &mut App| answer(full.clone(), cx);
         let projects = cx.new(|_| trusting(git));
-        ReadingView::pull_request(pull, ask, repository, TARKKA_ROOT.into(), projects, cx)
+        let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+        let worktree = TARKKA_ROOT.into();
+        ReadingView::pull_request(pull, ask, repository, worktree, projects, sign_in, cx)
     });
     cx.simulate_resize(size(px(1200.), px(900.)));
     (view, cx)
@@ -159,6 +161,57 @@ fn a_forge_that_couldn_t_be_reached_is_asked_again(cx: &mut TestAppContext) {
         assert_eq!(view.files.len(), 18);
         assert!(placed(view) > 0);
     });
+}
+
+/// One whose forge couldn't be reached, and takes a while to answer after that. Counts how often
+/// it's asked.
+fn out_of_reach(
+    cx: &mut TestAppContext,
+) -> (Entity<ReadingView>, Rc<Cell<usize>>, &mut VisualTestContext) {
+    let asked = Rc::new(Cell::new(0));
+    let count = asked.clone();
+    let answer = move |full, cx: &mut App| {
+        count.set(count.get() + 1);
+        if count.get() == 1 {
+            return Task::ready(Err(ForgeProblem::Offline.into()));
+        }
+        let wait = cx.background_executor().timer(SLOW * 4);
+        cx.background_spawn(async move {
+            wait.await;
+            Ok(full)
+        })
+    };
+    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, answer, cx);
+    settle(cx);
+    (view, asked, cx)
+}
+
+#[gpui::test]
+fn coming_back_leaves_why_it_failed_until_the_forge_answers(cx: &mut TestAppContext) {
+    let (view, asked, cx) = out_of_reach(cx);
+    for _ in 0..2 {
+        view.update(cx, |view, cx| {
+            view.read_if_unread(SystemTime::UNIX_EPOCH, cx)
+        });
+        run_frames(cx, SLOW * 3 / 2);
+        assert!(cx.debug_bounds("icon-button:Try again").is_some());
+    }
+    assert_eq!(asked.get(), 2, "coming back again started over");
+    run_frames(cx, SLOW * 4);
+    assert!(cx.debug_bounds("icon-button:Try again").is_none());
+    assert_eq!(view.read_with(cx, |view, _| view.files.len()), 18);
+}
+
+#[gpui::test]
+fn a_sign_in_that_ends_takes_why_it_failed_away(cx: &mut TestAppContext) {
+    let (view, _, cx) = out_of_reach(cx);
+    view.update(cx, |view, cx| {
+        let sign_in = view.reader.as_ref().unwrap().sign_in.clone();
+        sign_in.update(cx, |_, cx| cx.emit(StepEnded));
+    });
+    run_frames(cx, SLOW * 3 / 2);
+    assert!(cx.debug_bounds("icon-button:Try again").is_none());
+    assert!(cx.debug_bounds("opening").is_some());
 }
 
 /// The fake has nothing for the commit the list knew.

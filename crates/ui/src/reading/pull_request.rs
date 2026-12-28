@@ -1,27 +1,31 @@
 //! A pull request that reads itself: its files from Git, and what was said about it from its forge.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::SystemTime};
 
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use model::{
     CommentsOn, Comparison, ForgeRepository, FullPullRequest, Projects, PullRequest,
-    PullRequestCommits, ReviewThread,
+    PullRequestCommits, ReviewThread, Unread,
 };
 
 use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
+use crate::sign_in::{SignIn, StepEnded};
 
 /// Asks the forge for everything about it.
 type Ask = Box<dyn Fn(&mut App) -> Task<Result<FullPullRequest>>>;
 
 pub(super) struct Reader {
     ask: Ask,
-    repository: ForgeRepository,
+    pub repository: ForgeRepository,
     /// A worktree of the repository it's open in.
     worktree: PathBuf,
     commits: PullRequestCommits,
+    pub sign_in: Entity<SignIn>,
     /// These go on the page once its files are there.
     awaited: Vec<ReviewThread>,
+    /// Whether the forge hasn't answered yet.
+    asking: bool,
     _reading: Task<()>,
 }
 
@@ -42,6 +46,7 @@ impl ReadingView {
         repository: ForgeRepository,
         worktree: PathBuf,
         projects: Entity<Projects>,
+        sign_in: Entity<SignIn>,
         cx: &mut Context<Self>,
     ) -> Self {
         let subject = Subject::PullRequest {
@@ -57,12 +62,22 @@ impl ReadingView {
         // One that's a pull request goes on to its page.
         let issues = format!("https://{}/{}/issues/", repository.host, repository.path);
         view.comments.issues = Some(issues);
+        cx.observe(&sign_in, |this, _, cx| this.explain_again(cx))
+            .detach();
+        cx.subscribe(&sign_in, |this, _, _: &StepEnded, cx| {
+            if let Some(Unread::Problem(_)) = this.unread() {
+                this.read_itself(cx);
+            }
+        })
+        .detach();
         view.reader = Some(Reader {
             ask: Box::new(ask),
             commits: PullRequestCommits::new(&repository, &pull),
             repository,
             worktree,
+            sign_in,
             awaited: Vec::new(),
+            asking: false,
             _reading: Task::ready(()),
         });
         view.overview = Some(Overview::opening(pull, cx));
@@ -82,28 +97,40 @@ impl ReadingView {
         view
     }
 
-    /// Asks the forge and Git at once, or only Git when the forge has answered.
     fn read_itself(&mut self, cx: &mut Context<Self>) {
         self.wait_again(cx);
+        self.start_reading(cx);
+    }
+
+    /// Asks the forge and Git at once, or only Git when the forge has answered. Does nothing while
+    /// the forge is being asked.
+    fn start_reading(&mut self, cx: &mut Context<Self>) {
         let opening = self.is_opening();
-        let Some(reader) = &mut self.reader else {
+        let Some(reader) = self.reader.as_mut().filter(|reader| !reader.asking) else {
             return;
         };
+        reader.asking = opening;
         let asking = opening.then(|| (reader.ask)(cx));
         let mut comparing = reader.compare(&self.projects, cx);
         reader._reading = cx.spawn(async move |this, cx| {
             if let Some(asking) = asking {
                 let answer = asking.await;
-                let opened = this.update(cx, |this, cx| match answer {
-                    Ok(full) => {
-                        if let Some(newer) = this.opened(full, cx) {
-                            comparing = newer;
-                        }
-                        true
+                let opened = this.update(cx, |this, cx| {
+                    if let Some(reader) = &mut this.reader {
+                        reader.asking = false;
                     }
-                    Err(error) => {
-                        this.failed(&error, cx);
-                        false
+                    match answer {
+                        Ok(full) => {
+                            this.wait_again(cx);
+                            if let Some(newer) = this.opened(full, cx) {
+                                comparing = newer;
+                            }
+                            true
+                        }
+                        Err(error) => {
+                            this.failed(error, cx);
+                            false
+                        }
                     }
                 });
                 if !opened.unwrap_or(false) {
@@ -113,19 +140,47 @@ impl ReadingView {
             let compared = comparing.await;
             this.update(cx, |this, cx| match compared {
                 Ok(comparison) => this.read_compared(comparison, cx),
-                Err(error) => this.failed(&error, cx),
+                Err(error) => this.failed(error, cx),
             })
             .ok();
         });
     }
 
-    fn failed(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
+    fn failed(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
         self.tried_again(true, cx);
         // Files that are on the page stay.
         if !matches!(self.loading, Loading::Done { .. }) {
-            self.loading = Loading::Failed(format!("{error:#}").into());
+            self.loading = Loading::Failed(error.into());
         }
         cx.notify();
+    }
+
+    /// Why it couldn't be read, while nothing but what the list knows of it is here.
+    pub fn unread(&self) -> Option<&Unread> {
+        match &self.loading {
+            Loading::Failed(why) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Reads it again if the forge refused and may not anymore, for when someone comes back to it.
+    /// Why it refused stays until it answers, since nobody asked for this.
+    pub fn read_if_unread(&mut self, now: SystemTime, cx: &mut Context<Self>) {
+        if let Some(Unread::Problem(problem)) = self.unread()
+            && problem.may_be_over(now)
+        {
+            self.start_reading(cx);
+        }
+    }
+
+    /// Draws why it couldn't be read again, since what that depends on changed.
+    pub fn explain_again(&mut self, cx: &mut Context<Self>) {
+        if self.unread().is_some()
+            && let Some(overview) = &mut self.overview
+        {
+            overview.measure_again();
+            cx.notify();
+        }
     }
 
     /// Shows everything about it. When commits were pushed since the list was read, this compares

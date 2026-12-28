@@ -16,8 +16,7 @@ use model::{
     ReviewComment, ReviewPlace, ReviewThread, Rope, Runs, Source, Terminals, UnsentComment,
     UnsentPage,
     fixtures::{
-        self, CONFLICTED_SAMPLE, FakeGit, FakePty, HARBOR, HARBOR_ROOT, TARKKA, TARKKA_DETACHED,
-        TARKKA_ROOT,
+        self, CONFLICTED_SAMPLE, FakeGit, HARBOR, HARBOR_ROOT, TARKKA, TARKKA_DETACHED, TARKKA_ROOT,
     },
 };
 use theme::Theme;
@@ -90,8 +89,7 @@ fn terminal(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let terminals = cx.new(|_| Terminals::new(Some(Arc::new(FakePty::default()))));
-    Terminals::set_global(terminals, cx);
+    mock_window::set_terminals(cx);
     let view = mock_window::tarkka(Some(TARKKA), window, cx);
     view.update(cx, |tarkka, cx| {
         main_view(tarkka, cx).update(cx, |main_view, cx| {

@@ -1,13 +1,14 @@
 //! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
 
-use std::{future, sync::Arc, time::Duration};
+use std::{future, rc::Rc, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use components::after_layout;
 use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Task, Window};
 use mock::Mock;
 use model::{
-    CheckState, CommentsOn, ForgeProblem, FullPullRequest, Projects, ReviewThread, Verdict,
+    CheckState, CommentsOn, ForgeCli, ForgeProblem, FullPullRequest, Projects, ReviewThread,
+    Verdict,
     fixtures::{
         self, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
@@ -24,7 +25,7 @@ use super::{
     loading::Loading,
     retry::Retry,
 };
-use crate::{changed_files::FileLayout, mock_window};
+use crate::{changed_files::FileLayout, mock_window, sign_in::SignIn};
 
 fn files(files: Vec<ChangedFile>) -> Vec<ReadFile> {
     files
@@ -292,7 +293,9 @@ pub(crate) fn everyday_from(
     let worktree = fixtures::TARKKA_ROOT.into();
     let pull = full.pull.clone();
     let ask = move |cx: &mut App| answer(full.clone(), cx);
-    let mut view = ReadingView::pull_request(pull, ask, repository, worktree, projects, cx);
+    let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+    let mut view =
+        ReadingView::pull_request(pull, ask, repository, worktree, projects, sign_in, cx);
     view.came_from("All open".into(), cx);
     view
 }
@@ -394,6 +397,13 @@ pub(crate) fn mocks() -> Vec<Mock> {
         mock_window::mock("reading", "pull_request_unopened", |window, cx| {
             let offline = |_, _: &mut App| Task::ready(Err(ForgeProblem::Offline.into()));
             asked(FakeGit::default(), offline, |_, _, _| {}, window, cx)
+        }),
+        mock_window::mock("reading", "pull_request_signed_out", |window, cx| {
+            mock_window::set_terminals(cx);
+            let cli = ForgeCli::Installed;
+            let signed_out =
+                move |_, _: &mut App| Task::ready(Err(ForgeProblem::NoToken { cli }.into()));
+            asked(FakeGit::default(), signed_out, |_, _, _| {}, window, cx)
         }),
         // Down to where the first file starts.
         mock_window::fixed("reading", "pull_request_files", |window, cx| {

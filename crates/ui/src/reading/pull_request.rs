@@ -56,9 +56,7 @@ impl ReadingView {
             number: pull.number,
         };
         let mut view = Self::still_reading(subject, projects, cx).keeps_unsent(on, cx);
-        // One that's a pull request goes on to its page.
-        let issues = format!("https://{}/{}/issues/", repository.host, repository.path);
-        view.comments.issues = Some(issues);
+        view.comments.issues = Some(repository.issues.clone());
         cx.observe(&forge, |this, _, cx| this.show_pending(cx))
             .detach();
         cx.observe(&sign_in, |this, _, cx| this.explain_again(cx))

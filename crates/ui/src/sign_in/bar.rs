@@ -28,9 +28,9 @@ impl SignIn {
             Step::Install(_) if running => "Installing the GitHub CLI for pull requests",
             Step::Install(_) if worked => "The GitHub CLI is installed",
             Step::Install(_) => "The GitHub CLI isn't installed yet",
-            Step::SignIn if running => "Signing in for pull requests",
-            Step::SignIn if worked => "You're signed in",
-            Step::SignIn => "You aren't signed in yet",
+            Step::SignIn(_) if running => "Signing in for pull requests",
+            Step::SignIn(_) if worked => "You're signed in",
+            Step::SignIn(_) => "You aren't signed in yet",
         };
         let icon = match (running, worked) {
             (true, _) => None,
@@ -42,7 +42,7 @@ impl SignIn {
                 .size(IconSize::Medium)
                 .color(colors.text_muted)
         });
-        let next = Step::SignIn;
+        let next = Step::SignIn(self.ways.command);
         let installed = worked && matches!(step, Step::Install(_));
         let next = installed.then(|| {
             let run = Button::new("next-step", "Run in terminal")

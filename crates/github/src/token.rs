@@ -3,12 +3,18 @@
 use std::{env, fmt};
 
 use anyhow::Result;
-use model::TokenSource;
+use model::{ForgeSignIn, TokenSource};
 
 use crate::cli::Cli;
 
 /// The variables GitHub's own command line tool reads, in its order.
 const VARIABLES: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
+
+pub(crate) const SIGN_IN: ForgeSignIn = ForgeSignIn {
+    command: "gh auth login",
+    site: "cli.github.com",
+    variable: VARIABLES[0],
+};
 
 /// Its value is only for the request it's sent with, so `Debug` leaves it out.
 #[derive(Clone)]

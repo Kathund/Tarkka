@@ -5,6 +5,7 @@ use gpui::{
     AppContext as _, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
     size,
 };
+use markdown::Document;
 use model::{
     CheckState, ForgeProblem, PullRequest, ReviewPlace, Source,
     fixtures::{FakeForge, FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
@@ -51,7 +52,7 @@ fn opening(
         let (mut pull, forge, on_forge) = reading::everyday_on_forge(&git, with, cx);
         set_up(&mut pull, &forge, &on_forge, cx);
         let projects = cx.new(|_| trusting(git));
-        let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+        let sign_in = cx.new(|_| SignIn::unanswered());
         let worktree = TARKKA_ROOT.into();
         ReadingView::pull_request(pull, on_forge, worktree, projects, sign_in, cx)
     });
@@ -91,6 +92,20 @@ fn a_pull_request_reads_its_files_and_puts_its_threads_on_their_lines(cx: &mut T
             .iter()
             .find(|file| file.file.change.renamed_from.is_some());
         assert_eq!(moved.unwrap().body.no_lines(), Some(NoLines::Moved));
+    });
+}
+
+#[gpui::test]
+fn a_number_in_a_comment_leads_to_that_one_on_the_forge(cx: &mut TestAppContext) {
+    let mentions = |full: &mut PullRequest| {
+        full.threads.truncate(1);
+        full.threads[0].comments[0].text = "Like #12.".into();
+    };
+    let (view, cx) = page_with(Arc::new(FakeGit::default()), mentions, cx);
+    let linked = "Like [#12](https://github.com/ferry/ferry/issues/12).";
+    view.read_with(cx, |view, _| {
+        let comment = view.comments.unresolved().next().unwrap();
+        assert_eq!(*comment.written[0].document, Document::comment(linked));
     });
 }
 

@@ -263,16 +263,16 @@ pub(crate) fn mocks() -> Vec<Mock> {
             unread(Unread::Failed(why.into()), window, cx)
         }),
         mock_window::mock("pull_requests", "signing_in", |window, cx| {
-            stepping(Step::SignIn, "", Ask::GoBack, window, cx)
+            stepping(SIGN_IN, "", Ask::GoBack, window, cx)
         }),
         mock_window::mock("pull_requests", "sign_in_terminal", |window, cx| {
-            stepping(Step::SignIn, "", Ask::ShowTerminal, window, cx)
+            stepping(SIGN_IN, "", Ask::ShowTerminal, window, cx)
         }),
         mock_window::mock("pull_requests", "signed_in_terminal", |window, cx| {
-            stepping(Step::SignIn, "\r", Ask::ShowTerminal, window, cx)
+            stepping(SIGN_IN, "\r", Ask::ShowTerminal, window, cx)
         }),
         mock_window::mock("pull_requests", "sign_in_failed", |window, cx| {
-            stepping(Step::SignIn, "\x03", Ask::ShowTerminal, window, cx)
+            stepping(SIGN_IN, "\x03", Ask::ShowTerminal, window, cx)
         }),
         mock_window::mock("pull_requests", "installed_terminal", |window, cx| {
             let install = Step::Install("brew install gh");
@@ -319,6 +319,8 @@ fn unread(unread: Unread, window: &mut Window, cx: &mut App) -> AnyView {
     let list = PullRequestList::unread_of("gitlab.com/harborline/ferry", unread);
     with_filters(list, |_, _, _| {}, window, cx)
 }
+
+const SIGN_IN: Step = Step::SignIn("gh auth login");
 
 /// `step` ran in a terminal, where `typed` was typed, and then `ask` was asked for.
 fn stepping(

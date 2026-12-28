@@ -10,9 +10,9 @@ use super::{
     pull_requests::{ME, busy, discussed, unsaid},
 };
 use crate::{
-    CommentOnForge, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, NewComment, NewReview,
-    NextPart, PullRequest, PullRequestPart, PullRequests, Remark, ReviewComment, ReviewPlace,
-    ReviewThread, ThreadOnForge, Verdict, WriteProblem,
+    CommentOnForge, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, ForgeSignIn, NewComment,
+    NewReview, NextPart, PullRequest, PullRequestPart, PullRequests, Remark, ReviewComment,
+    ReviewPlace, ReviewThread, ThreadOnForge, Verdict, WriteProblem,
 };
 
 /// The only host it knows. Every repository there has the same pull requests.
@@ -167,13 +167,21 @@ fn has_comment(id: &ForgeId) -> impl Fn(&ReviewComment) -> bool {
 }
 
 impl ForgeBackend for FakeForge {
+    fn sign_in(&self) -> ForgeSignIn {
+        ForgeSignIn {
+            command: "gh auth login",
+            site: "cli.github.com",
+            variable: "GH_TOKEN",
+        }
+    }
+
     fn find(&self, remotes: &[String]) -> Result<Option<ForgeRepository>> {
         Ok(remotes.iter().find_map(|remote| {
             let (host, path) = remote.split_once('/')?;
             (host == HOST).then(|| ForgeRepository {
                 remote: remote.clone(),
-                host: host.into(),
                 path: path.into(),
+                issues: format!("https://{remote}/issues/"),
             })
         }))
     }

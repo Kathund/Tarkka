@@ -107,8 +107,8 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (PullRequest, Forge
     full.remarks = everyday_remarks();
     let repository = ForgeRepository {
         remote: "github.com/ferry/ferry".into(),
-        host: "github.com".into(),
         path: "ferry/ferry".into(),
+        issues: "https://github.com/ferry/ferry/issues/".into(),
     };
     let (base, head) = everyday_trees();
     git.offer(PullRequestCommits::new(&repository, &full.pull), base, head);

@@ -11,8 +11,8 @@ use anyhow::{Error, Result};
 use gpui::{App, AppContext, AsyncApp, Context, Entity, Global, Task, WeakEntity};
 
 use crate::{
-    Backend, Failure, ForgeBackend, ForgeProblem, ForgeRepository, LivePullRequest, NextPart,
-    Origin, PullRequestPart, PullRequestSummary, PullRequests, ReadError,
+    Backend, Failure, ForgeBackend, ForgeProblem, ForgeRepository, ForgeSignIn, LivePullRequest,
+    NextPart, Origin, PullRequestPart, PullRequestSummary, PullRequests, ReadError,
 };
 
 /// How long a list goes for each part it took to read, before it's old enough to read again
@@ -195,6 +195,11 @@ impl PullRequestList {
     /// The repository on the forge, once it's found.
     pub fn repository(&self) -> Option<&ForgeRepository> {
         self.repository.as_ref()
+    }
+
+    /// How to sign in to the forge.
+    pub fn sign_in(&self) -> ForgeSignIn {
+        self.backend.known(ForgeBackend::sign_in)
     }
 
     /// The hosts its remotes are on, each once. A remote that's a folder has none, and

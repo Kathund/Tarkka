@@ -81,8 +81,8 @@ fn one_repository_is_found_without_asking_github() {
     let found = find(&api, &remotes.map(String::from)).unwrap();
     let expected = ForgeRepository {
         remote: "ssh.github.com/ferry/ferry".into(),
-        host: "github.com".into(),
         path: "ferry/ferry".into(),
+        issues: "https://github.com/ferry/ferry/issues/".into(),
     };
     assert_eq!(found, Some(expected));
 }

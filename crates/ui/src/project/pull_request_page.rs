@@ -93,7 +93,8 @@ impl ProjectView {
     pub(super) fn make_pull_requests(&mut self, finder: Entity<Finder>, cx: &mut Context<Self>) {
         let projects = self.worktree.projects.clone();
         let ask = Rc::new(view_callback_with(cx, Self::follow_sign_in));
-        let sign_in = cx.new(|_| SignIn::new(ask));
+        let ways = finder.read(cx).list().read(cx).sign_in();
+        let sign_in = cx.new(|_| SignIn::new(ask, ways));
         let open = Rc::new(view_callback_with(cx, Self::open_pull_request));
         let (filters, page) =
             pull_requests::views(finder.clone(), projects.clone(), sign_in.clone(), open, cx);

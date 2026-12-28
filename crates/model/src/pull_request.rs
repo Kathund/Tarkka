@@ -46,7 +46,7 @@ pub struct PullRequestSummary {
     pub checks: Checks,
     /// Whether it conflicts with its base, as far as the forge knows yet.
     pub conflicts: bool,
-    /// Each reviewer's latest review, newest first.
+    /// Each reviewer's latest review, newest first. GitHub counts replying to a comment as one too.
     pub reviews: Vec<Review>,
     /// Whether it waits for a review from the person looking.
     pub wants_you: bool,

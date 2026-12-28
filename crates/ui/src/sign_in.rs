@@ -2,11 +2,13 @@
 //! that solves it, which runs in a terminal with a way back.
 
 mod bar;
+#[cfg(any(test, feature = "mocks"))]
+mod mocks;
 mod problem;
 
 use components::Callback;
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Window};
-use model::Terminal;
+use model::{ForgeSignIn, Terminal};
 
 pub(crate) use problem::{can_try_again, title};
 
@@ -15,14 +17,14 @@ pub(crate) use problem::{can_try_again, title};
 pub(crate) enum Step {
     /// The forge's command line tool, from the command that installs it here.
     Install(&'static str),
-    SignIn,
+    /// With that tool's command for it.
+    SignIn(&'static str),
 }
 
 impl Step {
     pub fn command(self) -> &'static str {
         match self {
-            Step::Install(command) => command,
-            Step::SignIn => "gh auth login",
+            Step::Install(command) | Step::SignIn(command) => command,
         }
     }
 }
@@ -46,6 +48,7 @@ struct Running {
 
 pub(crate) struct SignIn {
     ask: Callback<Ask>,
+    ways: ForgeSignIn,
     last: Option<Running>,
 }
 
@@ -55,8 +58,12 @@ pub(crate) struct StepEnded;
 impl EventEmitter<StepEnded> for SignIn {}
 
 impl SignIn {
-    pub fn new(ask: Callback<Ask>) -> Self {
-        Self { ask, last: None }
+    pub fn new(ask: Callback<Ask>, ways: ForgeSignIn) -> Self {
+        Self {
+            ask,
+            ways,
+            last: None,
+        }
     }
 
     /// Follows `step`, which runs in `terminal`.

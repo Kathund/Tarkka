@@ -68,6 +68,11 @@ impl ForgePullRequest {
         &self.pull.head_commit
     }
 
+    /// As [`ForgeBackend::comment_reach`] says.
+    pub fn comment_reach(&self) -> usize {
+        self.backend.known(ForgeBackend::comment_reach)
+    }
+
     /// Leaves out those that are being deleted.
     pub fn pending(&self) -> impl Iterator<Item = &PendingComment> {
         self.pending.iter().filter(|comment| !comment.deleted)

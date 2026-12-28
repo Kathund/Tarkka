@@ -282,7 +282,7 @@ impl ReadingView {
             path: self.files[target.file()].file.change.path.clone(),
             place: self.place_of(target)?,
             code: lines.and_then(|lines| self.code(target.file(), lines)),
-            is_far: target.pick().is_some_and(|pick| self.is_far(pick)),
+            is_far: target.pick().is_some_and(|pick| self.is_far(pick, cx)),
         })
     }
 
@@ -480,10 +480,12 @@ impl ReadingView {
             Target::File(_) => CommentBox::new("The whole file", input, width),
             Target::Lines(pick) => {
                 let (lines, quoted) = self.names_of(pick)?;
-                let far = self.is_far(pick).then(|| {
+                let reader = self.reader.as_ref().filter(|_| self.is_far(pick, cx));
+                let far = reader.map(|reader| {
+                    let reach = reader.forge.read(cx).comment_reach();
                     format!(
-                        "GitHub only takes comments within 3 lines of a change. This one goes on \
-                         the whole file, with {quoted} quoted in it."
+                        "GitHub only takes comments within {reach} lines of a change. This one \
+                         goes on the whole file, with {quoted} quoted in it."
                     )
                 });
                 CommentBox::new(lines, input, width)

@@ -222,6 +222,11 @@ impl ForgeBackend for FakeForge {
         Ok(full)
     }
 
+    /// It doesn't have the changes themselves, so it takes comments further away too.
+    fn comment_reach(&self) -> usize {
+        3
+    }
+
     fn save_comment(
         &self,
         pull: &ForgeId,

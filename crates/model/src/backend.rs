@@ -30,6 +30,11 @@ impl<B: ?Sized + Send + Sync + 'static> Backend<B> {
         Self { backend, origin }
     }
 
+    /// What the backend knows by itself, so asking it can't block or fail.
+    pub fn known<T>(&self, ask: impl FnOnce(&B) -> T) -> T {
+        ask(&self.backend)
+    }
+
     /// Runs `work` on the background executor. A failure is reported as `failure` says, such as
     /// under "Couldn't open ~/code/harbor", and still returned, for a view that also shows it on
     /// a control.

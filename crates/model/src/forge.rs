@@ -44,9 +44,14 @@ pub trait ForgeBackend: Send + Sync + fmt::Debug {
     /// The pull request with that number, with every thread and remark.
     fn pull_request(&self, repository: &ForgeRepository, number: usize) -> Result<FullPullRequest>;
 
+    /// How many lines from a change a comment can be, where the lines next to one are 1 from it.
+    /// Only its first and its last line have to be that near, each to any change in the file. This
+    /// is known without reading the forge.
+    fn comment_reach(&self) -> usize;
     /// Adds a comment to their unsent review of `pull`, and starts one if there's none. Its lines
     /// are those of `commit`, so it fails with [`WriteProblem::NewerCommits`] once that isn't the
-    /// newest. Saving the same comment twice makes two of it.
+    /// newest, and with [`WriteProblem::NoPlace`] when they're out of [`Self::comment_reach`].
+    /// Saving the same comment twice makes two of it.
     fn save_comment(
         &self,
         pull: &ForgeId,

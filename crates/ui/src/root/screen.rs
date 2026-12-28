@@ -1,7 +1,7 @@
 //! What a window shows under Settings, the mocks and its dialogs: the wait at launch, the landing
 //! screen or a project, with what's kept for as long as that project is shown.
 
-use gpui::{Entity, Subscription};
+use gpui::{Entity, Subscription, Task};
 use model::{ProjectId, RunKind};
 
 use crate::{focus_back::FocusBack, project::ProjectView, settings::SettingsView};
@@ -14,9 +14,10 @@ pub(super) enum Screen {
     Project(ShownProject),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Launch {
-    Waiting,
+    Waiting {
+        _slow: Task<()>,
+    },
     /// Waiting for longer than [`super::SLOW`], so a spinner shows.
     Slow,
 }

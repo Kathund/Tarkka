@@ -326,14 +326,17 @@ fn trying_again_waits_as_opening_does(cx: &mut TestAppContext) {
             file.failed = Some("fatal: unable to read 8c1f04e".into());
         }
     };
-    load(&view, fail, cx);
+    run_frames(cx, SLOW * 2 / 3);
+    arrive(&view, fail, cx);
     assert!(matches!(loading(&view, cx), Loading::Failed(_)));
     let change = cx.update(|_, cx| reading::everyday(cx).remove(0).change);
     view.update(cx, |view, cx| {
         view.read(vec![(change, std::future::pending())], cx)
     });
+    // Past when the first wait would have had its spinner.
+    run_frames(cx, SLOW * 2 / 3);
     assert_eq!(loading(&view, cx), Loading::Waiting);
-    run_frames(cx, SLOW * 2);
+    run_frames(cx, SLOW);
     assert_eq!(loading(&view, cx), Loading::Slow);
 }
 

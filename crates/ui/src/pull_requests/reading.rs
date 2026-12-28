@@ -8,7 +8,7 @@ use gpui::{Animation, AnyElement, App, Context, Div, EntityId, Task, div, prelud
 use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::page::Page;
-use crate::view_callback;
+use crate::{change_after, view_callback};
 
 /// How long the bar stays once everything is read, fading as it goes.
 const LEAVES_AFTER: Duration = Duration::from_millis(250);
@@ -70,14 +70,11 @@ impl Page {
             self.bar = None;
         } else if let Some(bar) = self.bar.as_mut().filter(|bar| bar.leaving.is_none()) {
             bar.read = bar.total;
-            bar.leaving = Some(cx.spawn(async move |page, cx| {
-                cx.background_executor().timer(LEAVES_AFTER).await;
-                page.update(cx, |page, cx| {
-                    page.bar = None;
-                    cx.notify();
-                })
-                .ok();
-            }));
+            bar.leaving = Some(change_after(
+                LEAVES_AFTER,
+                |page: &mut Self| page.bar = None,
+                cx,
+            ));
         }
     }
 

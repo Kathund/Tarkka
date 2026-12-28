@@ -6,7 +6,7 @@ use components::{Tone, Tooltip};
 use gpui::{App, Context, Task};
 use model::{Notice, Severity};
 
-use crate::notices;
+use crate::{change_after, notices};
 
 pub(crate) const NOTICE_FOR: Duration = Duration::from_secs(3);
 
@@ -44,14 +44,7 @@ impl<C: Copy + PartialEq + 'static> ControlNotice<C> {
         slots: fn(&mut V) -> &mut Self,
         cx: &mut Context<V>,
     ) {
-        let clear = cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(NOTICE_FOR).await;
-            view.update(cx, |view, cx| {
-                slots(view).clear(control);
-                cx.notify();
-            })
-            .ok();
-        });
+        let clear = change_after(NOTICE_FOR, move |view| slots(view).clear(control), cx);
         self.hold(control, notice, clear);
     }
 

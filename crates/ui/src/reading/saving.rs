@@ -12,7 +12,7 @@ use super::{
     comments::{Comment, CommentId, text_of},
     loading::Loading,
 };
-use crate::{clear_after, sign_in, slow_load::SLOW};
+use crate::{change_after, sign_in, slow_load::SLOW};
 
 /// What a comment's card says about where it is.
 #[derive(Default)]
@@ -125,7 +125,7 @@ impl ReadingView {
         let older: Vec<_> = older.collect();
 
         for id in started {
-            let slow = clear_after(SLOW, move |this: &mut Self| this.saving_is_slow(id), cx);
+            let slow = change_after(SLOW, move |this: &mut Self| this.saving_is_slow(id), cx);
             if let Some(comment) = self.comments.get_mut(id) {
                 comment.saving = Saving::Started { _slow: slow };
             }

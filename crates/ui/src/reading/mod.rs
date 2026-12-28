@@ -184,6 +184,8 @@ pub(crate) struct ReadingView {
     overview: Option<Overview>,
     projects: Entity<Projects>,
     loading: Loading,
+    /// Shows the spinner of the wait that started last.
+    slow: Task<()>,
     /// Waits for the files that take the place of the ones on the page.
     incoming: Option<Task<()>>,
     retry: Retry,
@@ -263,6 +265,7 @@ impl ReadingView {
             keeping: None,
             overview: None,
             projects,
+            slow: Task::ready(()),
             loading: Loading::Done {
                 after_spinner: false,
             },

@@ -12,7 +12,7 @@ use gpui::{ClipboardItem, Context, SharedString, Task, Window};
 use model::FileKey;
 
 use super::ChangesPanel;
-use crate::{clear_after, while_drawn::keep_while_drawn};
+use crate::{change_after, while_drawn::keep_while_drawn};
 
 /// How long the pointer rests on a file before its path shows.
 const TOOLTIP_DELAY: Duration = Duration::from_millis(500);
@@ -115,7 +115,7 @@ impl ChangesPanel {
         if hovered && self.hovered.file_shown().as_ref() != Some(&key) {
             let shows = |this: &mut Self| this.hovered.set_path(PathTip::Shown);
             let path = PathTip::Waiting {
-                _shows: clear_after(TOOLTIP_DELAY, shows, cx),
+                _shows: change_after(TOOLTIP_DELAY, shows, cx),
             };
             self.hovered.set(Hovered::File { key, path });
         } else if !hovered && self.hovered.path_under(&key).is_some() {
@@ -133,7 +133,7 @@ impl ChangesPanel {
         cx.write_to_clipboard(ClipboardItem::new_string(file.path.display().to_string()));
         let over = |this: &mut Self| this.hovered.set_path(PathTip::Shown);
         self.hovered.set_path(PathTip::Copied {
-            _over: clear_after(COPIED_FOR, over, cx),
+            _over: change_after(COPIED_FOR, over, cx),
         });
         cx.notify();
         true

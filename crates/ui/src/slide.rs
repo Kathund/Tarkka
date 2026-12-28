@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::{Context, Task};
 
-use crate::clear_after;
+use crate::change_after;
 
 pub(crate) struct Slide<T = ()> {
     under_way: Option<(T, Task<()>)>,
@@ -30,7 +30,7 @@ impl<T: Copy + 'static> Slide<T> {
         slot: fn(&mut V) -> &mut Self,
         cx: &mut Context<V>,
     ) {
-        let over = clear_after(lasts, move |view| slot(view).stop(), cx);
+        let over = change_after(lasts, move |view| slot(view).stop(), cx);
         self.under_way = Some((from, over));
         self.count += 1;
     }

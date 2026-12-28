@@ -7,7 +7,7 @@ use gpui::{Context, Div, Stateful, Task, Window, deferred, div, prelude::*};
 use theme::{ActiveTheme, Dp, WindowTheme, dp};
 
 use super::{columns::Column, page::Page, row::RowId};
-use crate::{clear_after, view_callback_with};
+use crate::{change_after, view_callback_with};
 
 /// How long the reviews stay after the pointer leaves, to give it time to cross onto them.
 const LINGER: Duration = Duration::from_millis(180);
@@ -109,7 +109,7 @@ impl Page {
     /// Closes the reviews unless the pointer reaches them in time.
     fn linger(&mut self, cx: &mut Context<Self>) {
         if let Some(hovered) = &mut self.hovered {
-            hovered.leaving = Some(clear_after(
+            hovered.leaving = Some(change_after(
                 LINGER,
                 |page: &mut Self| {
                     page.hovered.take_if(|hovered| !hovered.on_card);

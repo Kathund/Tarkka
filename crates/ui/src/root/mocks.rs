@@ -14,7 +14,7 @@ use mock::Mock;
 use model::{
     CommentedCode, CommentsOn, Desktop, DiffLine, ForgeRepository, GitBackend as _, Operation,
     Projects, ReviewComment, ReviewPlace, ReviewThread, Rope, Runs, Source, Terminals,
-    UnsentComment, UnsentPage,
+    UnsentComment, UnsentPage, UnsentSummary,
     fixtures::{
         self, CONFLICTED_SAMPLE, FailingRead, FakeGit, FakePty, HARBOR, HARBOR_ROOT, TARKKA,
         TARKKA_DETACHED, TARKKA_ROOT,
@@ -22,7 +22,11 @@ use model::{
 };
 use theme::Theme;
 
-use super::{ButtonMenu, Launch, RunControl, Screen, Tarkka, making::Made, quitting::Quitting};
+use super::{
+    ButtonMenu, Launch, RunControl, Screen, Tarkka,
+    making::Made,
+    quitting::{Quitting, comments::Unsent},
+};
 use crate::{
     editor::{SAVE, SaveMode},
     mock_window,
@@ -208,15 +212,24 @@ fn unsent(path: &str, lines: RangeInclusive<usize>, text: &str) -> UnsentComment
     }
 }
 
+fn summary(may_be_sent: bool) -> UnsentSummary {
+    UnsentSummary {
+        text: "Two small things, nothing that has to wait.".into(),
+        may_be_sent,
+    }
+}
+
 /// The tarkka project's window, asking `asking` to quit while a pull request has a comment that
-/// wasn't sent, and when there are `several`, so do a commit and another project.
+/// wasn't sent, once `with` changed that, and when there are `several`, so do a commit and another
+/// project.
 fn quitting_with_comments(
     asking: Quitting,
     several: bool,
+    with: fn(&mut UnsentPage),
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let on_pull = UnsentPage {
+    let mut on_pull = UnsentPage {
         on: CommentsOn::PullRequest {
             repository: ForgeRepository {
                 remote: "github.com/harbor/ferry".into(),
@@ -226,18 +239,21 @@ fn quitting_with_comments(
             number: 418,
         },
         title: "Hold boats for late trains".into(),
+        summary: None,
         comments: vec![unsent(
             "crates/ferry/src/hold.rs",
             8..=10,
             "Read these three in one go, so a train can't move between them.",
         )],
     };
+    with(&mut on_pull);
     let on_changes = |root: &str, source, comment| UnsentPage {
         on: CommentsOn::Changes {
             worktree: root.into(),
             source,
         },
         title: String::new(),
+        summary: None,
         comments: vec![comment],
     };
     let palette = unsent(
@@ -429,13 +445,35 @@ pub(crate) fn mocks() -> Vec<Mock> {
             quitting(&[(TARKKA_ROOT, &[ROW])], true, w, cx)
         }),
         mock_window::mock("root", "quit_comments", |w, cx| {
-            quitting_with_comments(Quitting::Comments, true, w, cx)
+            quitting_with_comments(Quitting::Comments, true, |_| {}, w, cx)
         }),
         mock_window::mock("root", "quit_comment", |w, cx| {
-            quitting_with_comments(Quitting::Comments, false, w, cx)
+            quitting_with_comments(Quitting::Comments, false, |_| {}, w, cx)
+        }),
+        mock_window::mock("root", "quit_summary", |w, cx| {
+            let with = |page: &mut UnsentPage| {
+                page.summary = Some(summary(false));
+                page.comments.clear();
+            };
+            quitting_with_comments(Quitting::Comments, false, with, w, cx)
+        }),
+        mock_window::mock("root", "quit_summary_and_comment", |w, cx| {
+            let with = |page: &mut UnsentPage| page.summary = Some(summary(false));
+            quitting_with_comments(Quitting::Comments, false, with, w, cx)
+        }),
+        mock_window::mock("root", "quit_summary_may_be_sent", |w, cx| {
+            let with = |page: &mut UnsentPage| {
+                page.summary = Some(summary(true));
+                page.comments.clear();
+            };
+            quitting_with_comments(Quitting::Comments, false, with, w, cx)
         }),
         mock_window::mock("root", "quit_comments_copied", |w, cx| {
-            quitting_with_comments(Quitting::Copied(3), true, w, cx)
+            let copied = Unsent {
+                summaries: 0,
+                comments: 3,
+            };
+            quitting_with_comments(Quitting::Copied(copied), true, |_| {}, w, cx)
         }),
     ]
 }

@@ -1,5 +1,5 @@
-//! What an agent is asked when comments are copied for one: what to do, then each comment under
-//! its file, its lines and their code.
+//! What an agent is asked when comments are copied for one: what to do, then the review's summary,
+//! then each comment under its file, its lines and their code.
 
 use model::{ReviewComment, ReviewPlace, UnsentComment};
 
@@ -34,13 +34,19 @@ impl<'a> Asked<'a> {
 }
 
 /// Asks an agent to address `asked`, which are your own or, when `others`, said by the people
-/// it names.
-pub(super) fn prompt(subject: &Subject, others: bool, asked: &[Asked]) -> String {
+/// it names. `summary` is what a review says apart from its comments.
+pub(super) fn prompt(
+    subject: &Subject,
+    others: bool,
+    summary: Option<&str>,
+    asked: &[Asked],
+) -> String {
     let whose = if others { "the" } else { "my" };
-    let ask = format!(
-        "Address {whose} review comments on {}.",
-        subject.in_prompt()
-    );
+    let review = match summary {
+        Some(_) => "review of",
+        None => "review comments on",
+    };
+    let ask = format!("Address {whose} {review} {}.", subject.in_prompt());
     let comments = asked.iter().map(|asked| {
         let place = match (asked.place, &asked.lines) {
             (ReviewPlace::Outdated(_), _) => " (this code has changed since)".to_string(),
@@ -55,10 +61,9 @@ pub(super) fn prompt(subject: &Subject, others: bool, asked: &[Asked]) -> String
         let said = said.collect::<Vec<_>>().join("\n");
         format!("{}{place}\n{}\n\n{said}", asked.path, asked.diff)
     });
-    format!(
-        "{ask}\n\n{}",
-        comments.collect::<Vec<_>>().join("\n\n---\n\n")
-    )
+    let summary = summary.map(str::to_string).into_iter();
+    let parts: Vec<_> = summary.chain(comments).collect();
+    format!("{ask}\n\n{}", parts.join("\n\n---\n\n"))
 }
 
 #[cfg(test)]

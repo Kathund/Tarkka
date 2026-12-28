@@ -15,6 +15,7 @@ fn files(place: Option<&'static str>, files: &[(&'static str, &'static str)]) ->
 fn comment(on: &'static str, lines: &'static str, text: &'static str) -> DialogComments {
     DialogComments {
         on: on.into(),
+        summary: None,
         comments: vec![(lines.into(), text.into())],
     }
 }
@@ -96,6 +97,33 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                                 .into_any_element(),
                         ),
                         (
+                            "About a review",
+                            WarningDialog::new(
+                                "review",
+                                "Copy your review summary and comment before quitting?",
+                                "",
+                                "Tarkka only keeps them until it quits.",
+                                "Copy both as prompt",
+                            )
+                            .comments(
+                                "Not sent:",
+                                [DialogComments {
+                                    summary: Some((
+                                        "Summary".into(),
+                                        "Two small things, nothing that has to wait.".into(),
+                                    )),
+                                    ..comment(
+                                        "#418 Hold boats for late trains",
+                                        "hold.rs:8-10",
+                                        "Read these three in one go, so a train can't move between them.",
+                                    )
+                                }],
+                            )
+                            .cancel_keys(Some("Esc".into()))
+                            .on_discard("Don't copy", |_, _| {})
+                            .into_any_element(),
+                        ),
+                        (
                             "About comments",
                             WarningDialog::new(
                                 "comments",
@@ -105,7 +133,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                                 "Copy both as prompt",
                             )
                             .comments(
-                                "Not sent or copied:",
+                                "Not sent:",
                                 [
                                     comment(
                                         "#418 Hold boats for late trains",
@@ -127,6 +155,6 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(1120., 970.),
+        .size(1120., 1310.),
     ]
 }

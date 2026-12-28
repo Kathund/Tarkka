@@ -26,6 +26,8 @@ pub struct DialogFiles {
 /// Comments a dialog asks about that are on one thing, such as a pull request.
 pub struct DialogComments {
     pub on: SharedString,
+    /// What the review they're in is called and what it says, when that isn't sent either.
+    pub summary: Option<(SharedString, SharedString)>,
     /// The lines each is on, such as "hold.rs:8-10", and what it says.
     pub comments: Vec<(SharedString, SharedString)>,
 }
@@ -42,6 +44,10 @@ enum Row {
     File {
         name: SharedString,
         folder: SharedString,
+    },
+    Summary {
+        name: SharedString,
+        text: SharedString,
     },
     Comment {
         lines: SharedString,
@@ -103,13 +109,19 @@ impl WarningDialog {
         label: impl Into<SharedString>,
         comments: impl IntoIterator<Item = DialogComments>,
     ) -> Self {
-        let rows = comments
-            .into_iter()
-            .flat_map(|DialogComments { on, comments }| {
+        let rows = comments.into_iter().flat_map(
+            |DialogComments {
+                 on,
+                 summary,
+                 comments,
+             }| {
+                let summary = summary.map(|(name, text)| Row::Summary { name, text });
                 let comments = comments.into_iter();
                 let comments = comments.map(|(lines, text)| Row::Comment { lines, text });
-                std::iter::once(Row::Place(on)).chain(comments)
-            });
+                let place = std::iter::once(Row::Place(on));
+                place.chain(summary).chain(comments)
+            },
+        );
         self.list(label, rows.collect())
     }
 
@@ -194,13 +206,14 @@ impl RenderOnce for WarningDialog {
                 .h(row_height)
                 .px_3()
         };
-        let code = &cx.theme().fonts.code;
-        let named = |name: SharedString, rest: SharedString| {
+        let fonts = &cx.theme().fonts;
+        let code = &fonts.code;
+        let named = |name: SharedString, font: &SharedString, rest: SharedString| {
             row()
                 .child(
                     div()
                         .flex_none()
-                        .font_family(code.clone())
+                        .font_family(font.clone())
                         .text_color(colors.text)
                         .child(name),
                 )
@@ -233,8 +246,9 @@ impl RenderOnce for WarningDialog {
                         .min_w_0()
                         .child(FadeText::new(place, |colors| colors.surface_app)),
                 ),
-                Row::File { name, folder } => named(name, folder).font_family(code.clone()),
-                Row::Comment { lines, text } => named(lines, text),
+                Row::File { name, folder } => named(name, code, folder).font_family(code.clone()),
+                Row::Summary { name, text } => named(name, &fonts.ui, text),
+                Row::Comment { lines, text } => named(lines, code, text),
             });
             let background = colors.surface_app;
             let fade = {

@@ -1,4 +1,5 @@
-//! Comments that weren't sent, kept until the app quits while no page shows them.
+//! Comments and reviews that weren't sent, and keeping the comments until the app quits while no
+//! page shows them.
 
 use std::path::PathBuf;
 
@@ -16,13 +17,23 @@ pub enum CommentsOn {
     Changes { worktree: PathBuf, source: Source },
 }
 
-/// The comments of one page that weren't sent.
+/// What was written on one page that wasn't sent.
 #[derive(Clone, Debug)]
 pub struct UnsentPage {
     pub on: CommentsOn,
     /// The pull request's or the commit's. Empty for uncommitted changes.
     pub title: String,
+    pub summary: Option<UnsentSummary>,
     pub comments: Vec<UnsentComment>,
+}
+
+/// What's written of a review apart from its comments.
+#[derive(Clone, Debug)]
+pub struct UnsentSummary {
+    /// Never blank.
+    pub text: String,
+    /// Whether it's on its way, or was sent without an answer.
+    pub may_be_sent: bool,
 }
 
 #[derive(Clone, Debug)]

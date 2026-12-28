@@ -1,5 +1,7 @@
-//! The question about comments that were neither sent nor copied, which the app only keeps until it
+//! The question about comments and reviews that weren't sent, which the app only keeps until it
 //! quits.
+
+use std::fmt::{self, Display, Formatter};
 
 use components::{DialogComments, WarningDialog};
 use gpui::{App, Context, SharedString, Window};
@@ -29,46 +31,42 @@ impl Tarkka {
 
     /// The window stays open, since on some systems what's on the clipboard goes with the app.
     fn copy_comments(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let count = count(&uncopied(&self.projects, cx));
+        let unsent = Unsent::on(&uncopied(&self.projects, cx));
         copy_uncopied(&self.projects, cx);
         PopoverHost::<Quitting>::close_popover(self, window, cx);
-        self.ask_before_quitting(Quitting::Copied(count), window, cx);
+        self.ask_before_quitting(Quitting::Copied(unsent), window, cx);
     }
 
     /// `None` when there are none to ask about.
     pub(super) fn comments_dialog(&self, cx: &mut Context<Self>) -> Option<WarningDialog> {
         let pages = uncopied(&self.projects, cx);
-        let (title, them, copy) = match count(&pages) {
+        let unsent = Unsent::on(&pages);
+        let (them, copy) = match unsent.count() {
             0 => return None,
-            1 => (
-                "Copy your comment before quitting?".into(),
-                "it",
-                "Copy as prompt".into(),
-            ),
-            2 => (
-                "Copy 2 comments before quitting?".into(),
-                "them",
-                "Copy both as prompt".into(),
-            ),
-            count => (
-                format!("Copy {count} comments before quitting?"),
-                "them",
-                format!("Copy all {count} as prompt"),
-            ),
+            1 => ("it", "Copy as prompt".into()),
+            2 => ("them", "Copy both as prompt".into()),
+            count => ("them", format!("Copy all {count} as prompt")),
         };
+        let title = format!("Copy {unsent} before quitting?");
         let text = format!("Tarkka only keeps {them} until it quits.");
+        let mut summaries = pages.iter().filter_map(|page| page.summary.as_ref());
+        let label = match summaries.any(|summary| summary.may_be_sent) {
+            true => "Not sent, as far as Tarkka knows:",
+            false => "Not sent:",
+        };
         let comments = pages.iter().map(|page| DialogComments {
             on: self.reviewed(page, cx),
+            summary: summary(page),
             comments: lines_and_texts(page),
         });
         let dialog = WarningDialog::new("quit", title, "", text, copy)
-            .comments("Not sent or copied:", comments.collect::<Vec<_>>())
+            .comments(label, comments.collect::<Vec<_>>())
             .on_confirm(view_callback(cx, Self::copy_comments))
             .on_discard("Don't copy", |window, _| window.remove_window());
         Some(dialog)
     }
 
-    /// Names what the comments of `page` are on.
+    /// Names what was written on `page`.
     fn reviewed(&self, page: &UnsentPage, cx: &App) -> SharedString {
         match &page.on {
             CommentsOn::PullRequest { number, .. } => format!("#{number} {}", page.title),
@@ -84,9 +82,9 @@ impl Tarkka {
     }
 }
 
-pub(super) fn copied_dialog(count: usize) -> WarningDialog {
-    let (title, theyre) = match count {
-        1 => ("Quit now that your comment is copied?".into(), "It's"),
+pub(super) fn copied_dialog(unsent: Unsent) -> WarningDialog {
+    let (title, theyre) = match unsent.count() {
+        1 => (format!("Quit now that {unsent} is copied?"), "It's"),
         2 => ("Quit now that both are copied?".into(), "They're"),
         count => (format!("Quit now that all {count} are copied?"), "They're"),
     };
@@ -96,16 +94,68 @@ pub(super) fn copied_dialog(count: usize) -> WarningDialog {
         .on_confirm(|window, _| window.remove_window())
 }
 
-fn count(pages: &[UnsentPage]) -> usize {
-    pages.iter().map(|page| page.comments.len()).sum()
+/// How much is asked about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::root) struct Unsent {
+    pub summaries: usize,
+    pub comments: usize,
+}
+
+impl Unsent {
+    fn on(pages: &[UnsentPage]) -> Self {
+        Self {
+            summaries: pages.iter().filter(|page| page.summary.is_some()).count(),
+            comments: pages.iter().map(|page| page.comments.len()).sum(),
+        }
+    }
+
+    fn count(self) -> usize {
+        self.summaries + self.comments
+    }
+}
+
+/// Such as "your review summary and 2 comments".
+impl Display for Unsent {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self.summaries {
+            0 => {}
+            1 => write!(f, "your review summary")?,
+            count => write!(f, "{count} review summaries")?,
+        }
+        if self.summaries > 0 && self.comments > 0 {
+            write!(f, " and ")?;
+        }
+        match self.comments {
+            0 => Ok(()),
+            1 if self.summaries == 1 => write!(f, "comment"),
+            1 => write!(f, "your comment"),
+            count => write!(f, "{count} comments"),
+        }
+    }
+}
+
+fn summary(page: &UnsentPage) -> Option<(SharedString, SharedString)> {
+    let summary = page.summary.as_ref()?;
+    let name = match summary.may_be_sent {
+        true => "Summary, may be sent",
+        false => "Summary",
+    };
+    Some((name.into(), on_one_line(&summary.text)))
+}
+
+fn on_one_line(text: &str) -> SharedString {
+    let words = text.split_whitespace();
+    words.collect::<Vec<_>>().join(" ").into()
 }
 
 fn lines_and_texts(page: &UnsentPage) -> Vec<(SharedString, SharedString)> {
     let comments = page.comments.iter().map(|comment| {
         let said = comment.thread.comments.iter();
-        let words = said.flat_map(|comment| comment.text.split_whitespace());
-        let text = words.collect::<Vec<_>>().join(" ");
-        (commented_place(comment).into(), text.into())
+        let said: Vec<_> = said.map(|comment| &*comment.text).collect();
+        (
+            commented_place(comment).into(),
+            on_one_line(&said.join(" ")),
+        )
     });
     comments.collect()
 }

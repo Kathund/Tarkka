@@ -1,7 +1,7 @@
 //! Closing the last window, which quits: it saves the edits that Auto saving hasn't yet, and asks
-//! first about those that quitting would lose, then about the comments it would.
+//! first about those that quitting would lose, then about the comments and reviews it would.
 
-mod comments;
+pub(super) mod comments;
 
 use std::path::Path;
 
@@ -11,6 +11,7 @@ use gpui::{AnyElement, App, Context, Entity, SharedString, Window};
 use model::{Document, Projects, UnsavedWorktree};
 use settings::Scope;
 
+use self::comments::Unsent;
 use super::Tarkka;
 use crate::{
     editor::{SAVE, SaveMode},
@@ -28,10 +29,10 @@ pub(super) enum Quitting {
     /// Whether to quit though edits couldn't be saved. Once the user gave up those under Manual
     /// saving, it's only about the ones under Auto.
     Failed { gave_up_manual: bool },
-    /// Whether to copy the comments that weren't sent.
+    /// Whether to copy the comments and reviews that weren't sent.
     Comments,
-    /// Whether to quit now that this many comments are copied.
-    Copied(usize),
+    /// Whether to quit now that these are copied.
+    Copied(Unsent),
 }
 
 impl PopoverHost<Quitting> for Tarkka {
@@ -205,7 +206,7 @@ impl Tarkka {
         let dialog = match asking {
             Quitting::Unsaved | Quitting::Failed { .. } => self.files_dialog(asking, cx)?,
             Quitting::Comments => self.comments_dialog(cx)?,
-            Quitting::Copied(count) => comments::copied_dialog(count),
+            Quitting::Copied(unsent) => comments::copied_dialog(unsent),
         };
         let dialog = dialog
             .cancel_keys(shortcut(&ClosePopover, cx))

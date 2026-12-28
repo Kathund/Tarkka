@@ -56,6 +56,7 @@ impl ReadingView {
                 Subject::PullRequest { title, .. } | Subject::Commit { title, .. } => title.clone(),
                 Subject::Uncommitted => String::new(),
             },
+            summary: None,
             comments,
         })
     }

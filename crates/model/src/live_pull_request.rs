@@ -121,13 +121,14 @@ impl LivePullRequest {
         }
     }
 
-    /// The comments that would be lost with the app, without the ones that are `being_changed`.
+    /// What would be lost with the app, without the comments that are `being_changed`.
     pub fn unsaved(&self, being_changed: Vec<PendingId>) -> UnsentPage {
         let unsaved = self.pending().filter(|comment| !comment.is_saved());
         let unsaved = unsaved.filter(|comment| !being_changed.contains(&comment.id));
         UnsentPage {
             on: self.comments_on(),
             title: self.known.pull().title.to_string(),
+            summary: self.review.unsent(),
             comments: unsaved.map(|comment| comment.unsent.clone()).collect(),
         }
     }

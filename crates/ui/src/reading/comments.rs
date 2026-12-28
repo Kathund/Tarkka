@@ -5,12 +5,13 @@ use std::{path::PathBuf, rc::Rc, time::SystemTime};
 use components::{CodeLook, Said};
 use gpui::{App, Task};
 use markdown::Document;
-use model::{DiffLine, ForgeId, ReviewComment, ReviewPlace, ReviewThread};
+use model::{DiffLine, ForgeId, PendingId, ReviewComment, ReviewPlace, ReviewThread};
 
 use super::{
     follow::Followed,
     lines::{Lines, RowKind, Under},
     page_file::PageFile,
+    saving::Saving,
     texts::Moves,
     thread_state::ThreadState,
 };
@@ -61,6 +62,9 @@ pub(super) struct Comment {
     pub copied: bool,
     /// The code it was written on, for one that isn't sent.
     pub code: Option<Code>,
+    /// What the pull request's review calls it, for one that isn't sent.
+    pub pending: Option<PendingId>,
+    pub saving: Saving,
 }
 
 /// The lines a comment is on, and how they read as a diff, for once they're gone.
@@ -135,7 +139,11 @@ impl Comment {
     pub fn said(&self) -> impl Iterator<Item = Said> {
         let comments = self.thread.comments.iter().zip(&self.written).enumerate();
         comments.map(|(index, (comment, written))| {
-            self.state.said(index, comment.author.clone(), written)
+            let author = match self.status {
+                Status::Unsent => YOU.into(),
+                Status::OnForge => comment.author.clone(),
+            };
+            self.state.said(index, author, written)
         })
     }
 
@@ -143,9 +151,15 @@ impl Comment {
     pub fn said_by(&self, now: SystemTime) -> impl Iterator<Item = Said> {
         let comments = self.thread.comments.iter().zip(self.said());
         comments.map(move |(comment, said)| match &comment.on_forge {
-            Some(known) => said.age(age_or_now(now, known.at)),
-            None => said,
+            Some(known) if !known.pending => said.age(age_or_now(now, known.at)),
+            _ => said,
         })
+    }
+
+    /// Whether it's one of your own to change. One that has more than that isn't, since only
+    /// `text` tells its comments apart.
+    pub fn is_one(&self) -> bool {
+        self.status == Status::Unsent && self.thread.comments.len() == 1
     }
 
     pub fn is_on_file(&self) -> bool {
@@ -174,11 +188,13 @@ impl Comment {
     }
 
     pub fn text(&self) -> String {
-        let texts: Vec<_> = (self.thread.comments.iter())
-            .map(|comment| comment.text.as_str())
-            .collect();
-        texts.join("\n")
+        text_of(&self.thread)
     }
+}
+
+pub(super) fn text_of(thread: &ReviewThread) -> String {
+    let texts = thread.comments.iter().map(|comment| comment.text.as_str());
+    texts.collect::<Vec<_>>().join("\n")
 }
 
 #[derive(Default)]
@@ -219,6 +235,18 @@ impl Comments {
             .ok()
     }
 
+    pub fn pending(&self, id: PendingId) -> Option<&Comment> {
+        self.all.iter().find(|comment| comment.pending == Some(id))
+    }
+
+    /// Removes the ones that are `gone` from the review. Returns whether any was.
+    pub fn remove_pending(&mut self, gone: impl Fn(PendingId) -> bool) -> bool {
+        let before = self.all.len();
+        self.all
+            .retain(|comment| !comment.pending.is_some_and(&gone));
+        self.all.len() < before
+    }
+
     /// A copy includes the thread unless it's resolved.
     pub fn add_thread(&mut self, file: Option<usize>, thread: ReviewThread) {
         let included = !thread.resolved;
@@ -239,6 +267,36 @@ impl Comments {
         comment.id
     }
 
+    /// Puts `was` back with other words or on other lines.
+    pub fn rewrite(
+        &mut self,
+        mut was: Comment,
+        file: usize,
+        (first, last): (DiffLine, DiffLine),
+        code: Option<Code>,
+        text: String,
+    ) {
+        was.file = Some(file);
+        was.thread.place = ReviewPlace::Lines { first, last };
+        was.code = code;
+        was.copied = false;
+        if let Some(comment) = was.thread.comments.first_mut() {
+            comment.text = text;
+        }
+        was.written = self.read(&was.thread);
+        was.state.rewritten();
+        self.restore(was);
+    }
+
+    fn read(&self, thread: &ReviewThread) -> Vec<Written> {
+        let comments = thread.comments.iter();
+        let documents = comments.map(|comment| match &self.issues {
+            Some(issues) => Document::comment_in(&comment.text, issues),
+            None => Document::comment(&comment.text),
+        });
+        documents.map(Written::new).collect()
+    }
+
     pub fn add_unsent(
         &mut self,
         file: Option<usize>,
@@ -257,17 +315,12 @@ impl Comments {
     ) -> &mut Comment {
         let id = self.next;
         self.next += 1;
-        let written = thread.comments.iter();
-        let written = written.map(|comment| match &self.issues {
-            Some(issues) => Document::comment_in(&comment.text, issues),
-            None => Document::comment(&comment.text),
-        });
-        let written = written.map(Written::new);
+        let written = self.read(&thread);
         let open = status == Status::Unsent || thread.place == ReviewPlace::File;
         self.all.push(Comment {
             id,
             file,
-            written: written.collect(),
+            written,
             coloring: None,
             uncolored: true,
             state: ThreadState::new(open),
@@ -276,6 +329,8 @@ impl Comments {
             included,
             copied: false,
             code: None,
+            pending: None,
+            saving: Saving::default(),
         });
         self.all.last_mut().expect("it was just added")
     }

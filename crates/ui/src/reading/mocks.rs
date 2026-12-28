@@ -1,16 +1,15 @@
 //! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
 
-use std::{future, rc::Rc, sync::Arc, time::Duration};
+use std::{mem, rc::Rc, sync::Arc, time::Duration};
 
-use anyhow::Result;
 use components::after_layout;
-use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Task, Window};
+use gpui::{AnyView, App, AppContext, Context, Entity, Focusable, Pixels, Window};
 use mock::Mock;
 use model::{
-    CheckState, CommentsOn, ForgeCli, ForgeProblem, FullPullRequest, Projects, ReviewThread,
-    Verdict,
+    CheckState, CommentsOn, ForgeCli, ForgeProblem, ForgePullRequest, FullPullRequest, Projects,
+    ReviewThread, TokenSource, Verdict, WriteProblem,
     fixtures::{
-        self, FakeGit, RefusedWrite,
+        self, FakeForge, FakeGit, RefusedWrite,
         reading::{self, ChangedFile},
     },
 };
@@ -24,6 +23,7 @@ use super::{
     lines::RowKind,
     loading::Loading,
     retry::Retry,
+    saving::Saving,
 };
 use crate::{changed_files::FileLayout, mock_window, sign_in::SignIn};
 
@@ -257,17 +257,14 @@ fn from_git(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let answer = move |mut full: FullPullRequest, _: &mut App| {
-        with(&mut full);
-        Task::ready(Ok(full))
-    };
-    asked(git, answer, then, window, cx)
+    on_forge(git, with, |_, _, _| {}, then, window, cx)
 }
 
-/// The everyday one, while its forge gives `answer`.
-fn asked(
+/// The same, once `set_up` changed how its forge answers.
+fn on_forge(
     git: FakeGit,
-    answer: impl Fn(FullPullRequest, &mut App) -> Task<Result<FullPullRequest>> + 'static,
+    with: fn(&mut FullPullRequest),
+    set_up: impl FnOnce(&FakeForge, &Entity<ForgePullRequest>, &mut App),
     then: Then,
     window: &mut Window,
     cx: &mut App,
@@ -278,32 +275,33 @@ fn asked(
         projects.as_of = Some(fixtures::as_of());
         projects
     });
-    let build = |cx: &mut Context<_>| everyday_from(&git, answer, projects, cx);
+    let build = |cx: &mut Context<_>| everyday_from(&git, with, set_up, projects, cx);
     show(build, then, window, cx)
 }
 
 /// `git` has to be what `projects` reads through.
 pub(crate) fn everyday_from(
     git: &FakeGit,
-    answer: impl Fn(FullPullRequest, &mut App) -> Task<Result<FullPullRequest>> + 'static,
+    with: fn(&mut FullPullRequest),
+    set_up: impl FnOnce(&FakeForge, &Entity<ForgePullRequest>, &mut App),
     projects: Entity<Projects>,
     cx: &mut Context<ReadingView>,
 ) -> ReadingView {
-    let (full, repository) = reading::everyday_pull_request(git, cx);
+    let (pull, forge, on_forge) = reading::everyday_on_forge(git, with, cx);
+    set_up(&forge, &on_forge, cx);
     let worktree = fixtures::TARKKA_ROOT.into();
-    let pull = full.pull.clone();
-    let ask = move |cx: &mut App| answer(full.clone(), cx);
     let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
-    let mut view =
-        ReadingView::pull_request(pull, ask, repository, worktree, projects, sign_in, cx);
+    let mut view = ReadingView::pull_request(pull, on_forge, worktree, projects, sign_in, cx);
     view.came_from("All open".into(), cx);
     view
 }
 
 /// Its forge hasn't answered yet, and it's slow enough for a spinner.
 fn opening(window: &mut Window, cx: &mut App) -> Entity<ReadingView> {
-    let never = |_, cx: &mut App| cx.background_spawn(future::pending());
-    let view = asked(FakeGit::default(), never, |_, _, _| {}, window, cx);
+    let never = |_: &FakeForge, pull: &Entity<ForgePullRequest>, cx: &mut App| {
+        mem::forget(pull.update(cx, |pull, cx| pull.hold(cx)));
+    };
+    let view = on_forge(FakeGit::default(), |_| {}, never, |_, _, _| {}, window, cx);
     let view = view.downcast::<ReadingView>().expect("it is one");
     view.update(cx, |view, cx| view.show_spinner(cx));
     view
@@ -329,6 +327,29 @@ fn comment(
     }
     view.write_comment(&WriteComment, window, cx);
     view.type_comment(text, cx);
+}
+
+/// Writes one on the first change that its forge gives no answer to.
+fn unanswered_comment(view: &mut ReadingView, window: &mut Window, cx: &mut Context<ReadingView>) {
+    if let Some(reader) = &view.reader {
+        mem::forget((reader.forge).update(cx, |pull, cx| pull.hold(cx)));
+    }
+    step(view, 1, window, cx);
+    comment(view, 1, "Say which berth this is.", window, cx);
+    view.add_comment(&AddComment, window, cx);
+}
+
+/// Writes one on the first change that its forge answers with `error`.
+fn refused_comment(
+    error: anyhow::Error,
+    view: &mut ReadingView,
+    window: &mut Window,
+    cx: &mut Context<ReadingView>,
+) {
+    unanswered_comment(view, window, cx);
+    if let Some(reader) = &view.reader {
+        (reader.forge).update(cx, |pull, cx| pull.refuse(error, cx));
+    }
 }
 
 fn step(view: &mut ReadingView, times: usize, window: &mut Window, cx: &mut Context<ReadingView>) {
@@ -395,15 +416,31 @@ pub(crate) fn mocks() -> Vec<Mock> {
             opening(window, cx).into()
         }),
         mock_window::mock("reading", "pull_request_unopened", |window, cx| {
-            let offline = |_, _: &mut App| Task::ready(Err(ForgeProblem::Offline.into()));
-            asked(FakeGit::default(), offline, |_, _, _| {}, window, cx)
+            let offline =
+                |forge: &FakeForge, _: &_, _: &mut _| forge.fail(Some(ForgeProblem::Offline));
+            on_forge(
+                FakeGit::default(),
+                |_| {},
+                offline,
+                |_, _, _| {},
+                window,
+                cx,
+            )
         }),
         mock_window::mock("reading", "pull_request_signed_out", |window, cx| {
             mock_window::set_terminals(cx);
             let cli = ForgeCli::Installed;
-            let signed_out =
-                move |_, _: &mut App| Task::ready(Err(ForgeProblem::NoToken { cli }.into()));
-            asked(FakeGit::default(), signed_out, |_, _, _| {}, window, cx)
+            let signed_out = move |forge: &FakeForge, _: &_, _: &mut _| {
+                forge.fail(Some(ForgeProblem::NoToken { cli }))
+            };
+            on_forge(
+                FakeGit::default(),
+                |_| {},
+                signed_out,
+                |_, _, _| {},
+                window,
+                cx,
+            )
         }),
         // Down to where the first file starts.
         mock_window::fixed("reading", "pull_request_files", |window, cx| {
@@ -434,7 +471,6 @@ pub(crate) fn mocks() -> Vec<Mock> {
                 cx,
             )
         }),
-        // Nothing sends them yet, so they can only be copied.
         mock_window::mock("reading", "pull_request_unsent", |window, cx| {
             from_git(
                 FakeGit::default(),
@@ -448,6 +484,38 @@ pub(crate) fn mocks() -> Vec<Mock> {
                 window,
                 cx,
             )
+        }),
+        mock_window::mock("reading", "pull_request_writing", |window, cx| {
+            let then: Then = |view, window, cx| {
+                step(view, 1, window, cx);
+                comment(view, 1, "Say which berth this is.", window, cx);
+            };
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
+        }),
+        // Its forge is slow to take it.
+        mock_window::mock("reading", "pull_request_saving", |window, cx| {
+            let then: Then = |view, window, cx| {
+                unanswered_comment(view, window, cx);
+                let id = view.comments.unsent().next().unwrap().id;
+                view.comments.get_mut(id).unwrap().saving = Saving::Slow;
+            };
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "pull_request_unsaved", |window, cx| {
+            let then: Then = |view, window, cx| {
+                refused_comment(ForgeProblem::Offline.into(), view, window, cx);
+            };
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
+        }),
+        // The longest reason, in the list.
+        mock_window::mock("reading", "pull_request_unsaved_listed", |window, cx| {
+            let then: Then = |view, window, cx| {
+                let token = TokenSource::Variable("GH_TOKEN");
+                refused_comment(WriteProblem::ReadOnly { token }.into(), view, window, cx);
+                view.open_comments(Status::Unsent, cx);
+                step(view, 1, window, cx);
+            };
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
         }),
         // Long names in the smallest window, and nothing written.
         mock_window::fixed("reading", "pull_request_bare", |window, cx| {

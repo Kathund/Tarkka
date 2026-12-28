@@ -2,7 +2,7 @@
 //! all as one prompt.
 
 use gpui::{App, BorrowAppContext as _, ClipboardItem, Context, Entity, Global, WeakEntity};
-use model::{CommentsOn, Projects, Source, UnsentComment, UnsentPage};
+use model::{CommentsOn, Projects, PullRequestLists, Source, UnsentComment, UnsentPage};
 
 use super::{
     ReadingView, Subject,
@@ -34,10 +34,17 @@ fn open_pages(cx: &App) -> Vec<Entity<ReadingView>> {
 /// uncommitted changes last.
 pub(crate) fn uncopied(projects: &Entity<Projects>, cx: &App) -> Vec<UnsentPage> {
     let kept = projects.read(cx).kept_unsent().iter().cloned();
-    let open = open_pages(cx);
-    let open = open.iter().filter_map(|page| page.read(cx).unsent_page(cx));
+    let open = open_pages(cx).into_iter();
+    let open = open.filter_map(|page| page.read(cx).unsent_page(cx));
+    let unsent: Vec<_> = open.chain(kept).collect();
+    let reviews = PullRequestLists::opened(cx).iter().map(|forge| {
+        let forge = forge.read(cx);
+        let here = unsent.iter().filter(|page| page.on == forge.comments_on());
+        let changes = here.flat_map(|page| &page.comments);
+        forge.unsaved(changes.filter_map(|comment| comment.changes).collect())
+    });
     let mut pages: Vec<UnsentPage> = Vec::new();
-    for mut page in open.chain(kept) {
+    for mut page in reviews.chain(unsent.iter().cloned()) {
         page.comments.retain(|comment| !comment.copied);
         match pages.iter_mut().find(|other| other.on == page.on) {
             Some(other) => other.comments.extend(page.comments),
@@ -61,6 +68,9 @@ pub(crate) fn copy_uncopied(projects: &Entity<Projects>, cx: &mut App) {
     cx.write_to_clipboard(ClipboardItem::new_string(text));
     for page in open_pages(cx) {
         page.update(cx, |page, _| page.all_copied());
+    }
+    for forge in PullRequestLists::opened(cx).to_vec() {
+        forge.update(cx, |forge, cx| forge.mark_all_copied(cx));
     }
     projects.update(cx, |projects, _| {
         let pages = projects.kept_unsent_mut().iter_mut();

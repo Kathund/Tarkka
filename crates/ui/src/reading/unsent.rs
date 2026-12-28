@@ -2,19 +2,19 @@
 //! when it opens again.
 
 use gpui::{App, Context};
-use model::{CommentedCode, CommentsOn, UnsentComment, UnsentPage};
+use model::{CommentedCode, CommentsOn, PendingId, UnsentComment, UnsentPage};
 
 use super::{
     ReadingView, Subject,
-    comments::{Code, Comment, your_thread},
-    page_file::PageFile,
+    comments::{Code, Comment, CommentId, your_thread},
+    picking::Pick,
     texts::{Moves, Texts},
     uncopied,
 };
 
 /// What the page keeps its unsent comments under.
 pub(super) struct Keeping {
-    on: CommentsOn,
+    pub on: CommentsOn,
     /// Those from when it was open before, until its files are there.
     waiting: Vec<UnsentComment>,
 }
@@ -43,11 +43,13 @@ impl ReadingView {
     }
 
     /// What would be lost with the page, where what's still being written counts as a comment.
-    /// `None` when that's nothing.
+    /// `None` when that's nothing. A pull request's review has the ones that were added.
     pub(super) fn unsent_page(&self, cx: &App) -> Option<UnsentPage> {
         let keeping = self.keeping.as_ref()?;
         let mut comments = keeping.waiting.clone();
-        comments.extend(self.comments.unsent().map(|comment| self.kept(comment)));
+        if !self.saves_comments() {
+            comments.extend(self.comments.unsent().map(|comment| self.kept(comment)));
+        }
         comments.extend(self.kept_draft(cx));
         (!comments.is_empty()).then(|| UnsentPage {
             on: keeping.on.clone(),
@@ -59,26 +61,35 @@ impl ReadingView {
         })
     }
 
-    /// The comment being changed when nothing is typed to take its place.
+    /// The comment being changed when nothing else is typed to take its place.
     fn kept_draft(&self, cx: &App) -> Option<UnsentComment> {
         let writing = self.writing.as_ref()?;
-        match self.draft(cx).filter(|draft| !draft.text.is_empty()) {
-            Some(draft) => Some(UnsentComment {
-                code: self.commented_code(Some(writing.pick().file), draft.code.as_ref()),
-                thread: your_thread(draft.path, draft.lines, draft.text),
-                included: true,
-                copied: false,
-            }),
-            None => writing.was().map(|was| self.kept(was)),
-        }
+        let was = writing.was();
+        let new = self.draft(cx).filter(|draft| {
+            let same =
+                was.is_some_and(|was| was.text() == draft.text && was.lines() == Some(draft.lines));
+            !draft.text.is_empty() && !same
+        });
+        let Some(draft) = new else {
+            let was = was.filter(|_| !self.saves_comments());
+            return was.map(|was| self.kept(was));
+        };
+        Some(UnsentComment {
+            code: self.commented_code(Some(writing.pick().file), draft.code.as_ref()),
+            thread: your_thread(draft.path, draft.lines, draft.text),
+            included: true,
+            copied: false,
+            changes: was.and_then(|was| was.pending),
+        })
     }
 
-    fn kept(&self, comment: &Comment) -> UnsentComment {
+    pub(super) fn kept(&self, comment: &Comment) -> UnsentComment {
         UnsentComment {
             thread: comment.thread.clone(),
             code: self.commented_code(comment.file, comment.code.as_ref()),
             included: comment.included,
             copied: comment.copied,
+            changes: None,
         }
     }
 
@@ -111,42 +122,89 @@ impl ReadingView {
         let Some(keeping) = &mut self.keeping else {
             return;
         };
-        let files = &self.files;
-        let placed = std::mem::take(&mut keeping.waiting)
-            .into_iter()
-            .map(|unsent| {
-                let on = |file: &PageFile| file.file.change.path == unsent.thread.path;
-                (files.iter().position(on), unsent)
-            });
-        let (unreadable, restored): (Vec<_>, Vec<_>) = placed
-            .partition(|(file, _)| file.is_some_and(|file| files[file].file.failed.is_some()));
-        keeping.waiting = unreadable.into_iter().map(|(_, unsent)| unsent).collect();
+        let waiting = std::mem::take(&mut keeping.waiting);
+        let mut drafts = usize::from(self.writing.is_none());
+        let (mut restored, mut waits) = (Vec::new(), Vec::new());
+        for unsent in waiting {
+            let file = self.file_of(&unsent);
+            let unreadable = file.is_some_and(|file| self.files[file].file.failed.is_some());
+            // Only what was still being written waits on a pull request, and the box has room for
+            // one.
+            if unreadable || (self.saves_comments() && std::mem::take(&mut drafts) == 0) {
+                waits.push(unsent);
+                continue;
+            }
+            let changes = unsent.changes;
+            restored.push((self.place_unsent(file, unsent, cx), changes));
+        }
+        if let Some(keeping) = &mut self.keeping {
+            keeping.waiting = waits;
+        }
         if restored.is_empty() {
             return;
         }
-        let mut on_files = Vec::new();
-        for (file, unsent) in restored {
-            let comments = &mut self.comments;
-            let comment = comments.add_unsent(file, unsent.thread, unsent.included);
-            comment.copied = unsent.copied;
-            let Some(code) = unsent.code else {
-                continue;
-            };
-            comment.code = Some(Code {
-                lines: code.lines,
-                diff: code.diff,
-            });
-            let Some(file) = file else {
-                comment.outdate();
-                continue;
-            };
-            let from = Texts::new(code.old, code.new);
-            let to = self.files[file].texts.clone().unwrap_or_default();
-            comment.follow_lines(&Moves::new(from, to), &mut self.files[file], cx);
-            on_files.push(file);
-        }
         self.lay_out();
-        self.judge_comments(|file| on_files.contains(&file), cx);
+        let ids: Vec<_> = restored.iter().map(|(id, _)| *id).collect();
+        self.judge(&ids, cx);
+        if self.saves_comments() {
+            for (id, changes) in restored {
+                self.write_again(id, changes, cx);
+            }
+        }
+    }
+
+    /// Puts what comment `id` says back in the box, since it was never added. On old code there's
+    /// no place for the box, so there it stays a comment, which the forge isn't asked to take.
+    fn write_again(&mut self, id: CommentId, changes: Option<PendingId>, cx: &mut Context<Self>) {
+        let Some(comment) = self.comments.get(id) else {
+            return;
+        };
+        let Some((file, (from, to))) = comment.file.zip(comment.lines()) else {
+            return self.save(id, true, cx);
+        };
+        let text = comment.text();
+        self.comments.remove(id);
+        let was = changes.and_then(|changes| Some(self.comments.pending(changes)?.id));
+        let was = was.and_then(|was| self.comments.remove(was));
+        self.open_box(Pick { file, from, to }, text, was, cx);
+        self.lay_out();
+    }
+
+    /// `None` when its file isn't on the page.
+    pub(super) fn file_of(&self, unsent: &UnsentComment) -> Option<usize> {
+        let mut files = self.files.iter();
+        files.position(|file| file.file.change.path == unsent.thread.path)
+    }
+
+    /// Where the lines of `file` went since `code` was as it says.
+    pub(super) fn moves_since(&self, code: &CommentedCode, file: usize) -> Moves {
+        let from = Texts::new(code.old.clone(), code.new.clone());
+        Moves::new(from, self.files[file].texts.clone().unwrap_or_default())
+    }
+
+    /// Puts it on its lines in `file`, wherever they are by now. Lay out the page and judge the
+    /// comments there after.
+    pub(super) fn place_unsent(
+        &mut self,
+        file: Option<usize>,
+        unsent: UnsentComment,
+        cx: &App,
+    ) -> CommentId {
+        let moves = unsent.code.as_ref().zip(file);
+        let moves = moves.map(|(code, file)| self.moves_since(code, file));
+        let comments = &mut self.comments;
+        let comment = comments.add_unsent(file, unsent.thread, unsent.included);
+        comment.copied = unsent.copied;
+        comment.code = unsent.code.map(|code| Code {
+            lines: code.lines,
+            diff: code.diff,
+        });
+        match (moves, file) {
+            (Some(moves), Some(file)) => comment.follow_lines(&moves, &mut self.files[file], cx),
+            (_, Some(file)) => self.files[file].reveal_place(&comment.thread.place, cx),
+            (_, None) => comment.outdate(),
+        }
+        comment.id
     }
 }
 

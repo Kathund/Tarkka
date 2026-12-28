@@ -91,6 +91,7 @@ impl ReadingView {
                 comment.copied = true;
             }
         }
+        self.mark_pending(cx);
         let done = clear_after(
             COPIED_FOR,
             |view: &mut Self| view.comment_list.copied = None,

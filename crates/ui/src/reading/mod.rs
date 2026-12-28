@@ -26,6 +26,7 @@ mod picking;
 mod prompt;
 mod pull_request;
 mod retry;
+mod saving;
 mod snippet;
 mod status;
 mod step_bar;
@@ -393,7 +394,7 @@ impl ReadingView {
             || self.find.focus_handle(cx).is_focused(window)
             || self.list.open
             || self.comment_list.is_open()
-            || self.writing.is_some()
+            || self.escape_cancels_writing()
             || self.is_finding(cx)
     }
 
@@ -408,7 +409,7 @@ impl ReadingView {
             self.close_list(window, cx);
         } else if self.comment_list.is_open() {
             self.close_comments(true, window, cx);
-        } else if self.writing.is_some() {
+        } else if self.escape_cancels_writing() {
             self.cancel_writing(window, cx);
         } else if self.is_finding(cx) {
             self.stop_finding(cx);

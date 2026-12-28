@@ -14,7 +14,7 @@ use crate::{
     ReviewPlace, ReviewThread, Verdict,
 };
 
-const ME: &str = "vera";
+pub(super) const ME: &str = "vera";
 
 /// The files in [`branch_files`].
 const CALENDAR: &str = "crates/berths/src/calendar.rs";

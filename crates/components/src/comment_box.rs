@@ -22,6 +22,7 @@ pub struct CommentBox {
     input: AnyElement,
     width: Pixels,
     focused: bool,
+    private: bool,
     keys: [Option<SharedString>; 2],
     on_above: Option<Callback<()>>,
     on_below: Option<Callback<()>>,
@@ -41,6 +42,7 @@ impl CommentBox {
             input: input.into_any_element(),
             width,
             focused: false,
+            private: false,
             keys: [None, None],
             on_above: None,
             on_below: None,
@@ -51,6 +53,12 @@ impl CommentBox {
 
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+
+    /// Says that nobody else sees it yet, for where it's saved before it's sent.
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = private;
         self
     }
 
@@ -158,7 +166,10 @@ impl RenderOnce for CommentBox {
                                     .when_some(add, Button::shortcut),
                             ],
                         )
-                        .note("Drag over the code to pick other lines"),
+                        .note(match self.private {
+                            true => "Only you see it until you send your review",
+                            false => "Drag over the code to pick other lines",
+                        }),
                     ),
             )
     }

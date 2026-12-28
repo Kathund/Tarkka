@@ -3,12 +3,12 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Div, ElementId, Pixels, Window, div, prelude::*};
-use theme::{ActiveTheme, ColorRole, Dp, dp};
+use gpui::{AnyElement, App, Div, ElementId, Pixels, SharedString, Window, div, prelude::*};
+use theme::{ActiveTheme, ColorRole, Dp, IconSize, Typeset, dp};
 
 use crate::{
-    Callback, Icon, Part, Said, child_id,
-    comment_text::{SaidInFull, after_name, replies},
+    Avatar, Callback, Icon, Part, Said, Tone, child_id,
+    comment_text::{BESIDE, SaidInFull, after_name, replies},
     natural_width,
 };
 
@@ -28,6 +28,7 @@ pub struct Thread {
     mark: Option<(Icon, &'static str)>,
     end: Option<AnyElement>,
     actions: Option<Actions>,
+    problem: Option<SharedString>,
     on_turn: Option<Callback<(usize, Part)>>,
 }
 
@@ -64,6 +65,7 @@ impl Thread {
             mark: None,
             end: None,
             actions: None,
+            problem: None,
             on_turn: None,
         }
     }
@@ -85,6 +87,13 @@ impl Thread {
         handler: impl Fn((usize, Part), &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_turn = Some(Rc::new(handler));
+        self
+    }
+
+    /// Says under everything why it isn't where it should be. A closed one only shows that
+    /// something is wrong.
+    pub(crate) fn problem(mut self, problem: impl Into<SharedString>) -> Self {
+        self.problem = Some(problem.into());
         self
     }
 
@@ -149,10 +158,12 @@ impl Thread {
         });
         let mark = self.mark.map(|(icon, words)| after_name(icon, words, cx));
         let age = self.said.first().and_then(|said| said.aged(cx));
+        let problem = (self.problem.as_ref()).and_then(|_| problem_icon(cx));
         let after: Vec<_> = [mark, replies(&self.said, cx), age]
             .into_iter()
             .flatten()
             .map(IntoElement::into_any_element)
+            .chain(problem.map(IntoElement::into_any_element))
             .chain(self.end)
             .collect();
         div()
@@ -211,8 +222,29 @@ impl Thread {
                 .on_turn(turns(&self.on_turn, index))
         });
         let below = below.map(|actions| div().flex().pl(left).pr(right).pb(BELOW).child(actions));
-        div().children(said).children(below)
+        let problem = self.problem.map(|problem| {
+            div()
+                .debug_selector(|| "thread-problem".into())
+                .flex()
+                .gap_2()
+                // In line with the text over it.
+                .pl(left + Avatar::SIZE + BESIDE)
+                .pr(right)
+                .pb(BELOW)
+                .typeset(cx.density().small)
+                .text_color(cx.theme().colors.diff_removed)
+                .whitespace_normal()
+                .children(problem_icon(cx))
+                .child(div().flex_1().min_w_0().child(problem))
+        });
+        div().children(said).children(problem).children(below)
     }
+}
+
+fn problem_icon(cx: &App) -> Option<Div> {
+    let icon = Tone::Error.icon(IconSize::Medium, &cx.theme().colors)?;
+    let line = cx.density().small.line_height;
+    Some(div().flex().flex_none().items_center().h(line).child(icon))
 }
 
 /// The handler for the comment at `index`.

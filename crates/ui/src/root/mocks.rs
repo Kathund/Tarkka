@@ -187,6 +187,7 @@ fn unsent(path: &str, lines: RangeInclusive<usize>, text: &str) -> UnsentComment
         }),
         included: true,
         copied: false,
+        changes: None,
     }
 }
 

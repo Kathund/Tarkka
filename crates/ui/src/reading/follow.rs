@@ -8,7 +8,7 @@ use model::{DiffLine, Document, list_order};
 
 use super::{
     ReadFile, ReadingView,
-    comments::Code,
+    comments::{Code, CommentId},
     dropped::What,
     page_file::PageFile,
     picking::{Pick, PickedBy},
@@ -276,6 +276,15 @@ impl ReadingView {
                 None => {}
             }
         }
+    }
+
+    /// The same for the files that `comments` are on.
+    pub(super) fn judge(&mut self, comments: &[CommentId], cx: &App) {
+        let files = comments
+            .iter()
+            .filter_map(|&id| self.comments.get(id)?.file);
+        let files: Vec<_> = files.collect();
+        self.judge_comments(|file| files.contains(&file), cx);
     }
 }
 

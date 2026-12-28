@@ -1,7 +1,7 @@
 //! The pull request that's open in place of the list, and the way back to it.
 
 use gpui::{App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
-use model::PullRequest;
+use model::{PullRequest, PullRequestLists};
 
 use super::{Panel, ProjectView};
 use crate::reading::{ReadingEvent, ReadingView};
@@ -26,19 +26,18 @@ impl ProjectView {
         let Some(shown) = self.pull_requests.as_mut().filter(|_| trusted) else {
             return;
         };
-        let list = shown.finder.read(cx).list().clone();
-        let Some(repository) = list.read(cx).repository().cloned() else {
+        let Some(repository) = shown.finder.read(cx).list().read(cx).repository().cloned() else {
             return;
         };
-        let (number, asked) = (pull.number, repository.clone());
-        let ask = move |cx: &mut App| {
-            list.update(cx, |list, cx| list.read_one(asked.clone(), number, cx))
+        let lists = PullRequestLists::global(cx);
+        let forge = lists.update(cx, |lists, cx| lists.open(repository, pull.clone(), cx));
+        let Some(forge) = forge else {
+            return;
         };
         let (worktree, projects) = (self.worktree.path.clone(), self.worktree.projects.clone());
         let sign_in = shown.sign_in.clone();
-        let view = cx.new(|cx| {
-            ReadingView::pull_request(pull, ask, repository, worktree, projects, sign_in, cx)
-        });
+        let view =
+            cx.new(|cx| ReadingView::pull_request(pull, forge, worktree, projects, sign_in, cx));
         self.show_pull_request(view, window, cx);
     }
 

@@ -5,22 +5,19 @@ use std::{path::PathBuf, time::SystemTime};
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use model::{
-    CommentsOn, Comparison, ForgeRepository, FullPullRequest, Projects, PullRequest,
+    CommentsOn, Comparison, ForgePullRequest, FullPullRequest, Projects, PullRequest,
     PullRequestCommits, ReviewThread, Unread,
 };
 
 use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
 use crate::sign_in::{SignIn, StepEnded};
 
-/// Asks the forge for everything about it.
-type Ask = Box<dyn Fn(&mut App) -> Task<Result<FullPullRequest>>>;
-
 pub(super) struct Reader {
-    ask: Ask,
-    pub repository: ForgeRepository,
+    pub forge: Entity<ForgePullRequest>,
     /// A worktree of the repository it's open in.
     worktree: PathBuf,
-    commits: PullRequestCommits,
+    /// The ones its files are read from.
+    pub commits: PullRequestCommits,
     pub sign_in: Entity<SignIn>,
     /// These go on the page once its files are there.
     awaited: Vec<ReviewThread>,
@@ -38,12 +35,11 @@ impl Reader {
 }
 
 impl ReadingView {
-    /// Shows what the list knows of it, `pull`, until `ask` has the rest. Reads the files in
+    /// Shows what the list knows of it, `pull`, until `forge` has the rest. Reads the files in
     /// `worktree`, downloading them first when its repository lacks them.
     pub fn pull_request(
         pull: PullRequest,
-        ask: impl Fn(&mut App) -> Task<Result<FullPullRequest>> + 'static,
-        repository: ForgeRepository,
+        forge: Entity<ForgePullRequest>,
         worktree: PathBuf,
         projects: Entity<Projects>,
         sign_in: Entity<SignIn>,
@@ -54,6 +50,7 @@ impl ReadingView {
             title: pull.title.to_string(),
             source: None,
         };
+        let repository = forge.read(cx).repository().clone();
         let on = CommentsOn::PullRequest {
             repository: repository.clone(),
             number: pull.number,
@@ -62,6 +59,8 @@ impl ReadingView {
         // One that's a pull request goes on to its page.
         let issues = format!("https://{}/{}/issues/", repository.host, repository.path);
         view.comments.issues = Some(issues);
+        cx.observe(&forge, |this, _, cx| this.show_pending(cx))
+            .detach();
         cx.observe(&sign_in, |this, _, cx| this.explain_again(cx))
             .detach();
         cx.subscribe(&sign_in, |this, _, _: &StepEnded, cx| {
@@ -71,9 +70,8 @@ impl ReadingView {
         })
         .detach();
         view.reader = Some(Reader {
-            ask: Box::new(ask),
+            forge,
             commits: PullRequestCommits::new(&repository, &pull),
-            repository,
             worktree,
             sign_in,
             awaited: Vec::new(),
@@ -110,7 +108,7 @@ impl ReadingView {
             return;
         };
         reader.asking = opening;
-        let asking = opening.then(|| (reader.ask)(cx));
+        let asking = opening.then(|| reader.forge.update(cx, |forge, cx| forge.read(cx)));
         let mut comparing = reader.compare(&self.projects, cx);
         reader._reading = cx.spawn(async move |this, cx| {
             if let Some(asking) = asking {
@@ -198,7 +196,7 @@ impl ReadingView {
         cx.notify();
         let reader = self.reader.as_mut()?;
         reader.awaited = full.threads;
-        let commits = PullRequestCommits::new(&reader.repository, &full.pull);
+        let commits = PullRequestCommits::new(reader.forge.read(cx).repository(), &full.pull);
         (commits != reader.commits).then(|| {
             reader.commits = commits;
             reader.compare(&self.projects, cx)

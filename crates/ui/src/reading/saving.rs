@@ -1,0 +1,255 @@
+//! Shows the comments of the pull request's review that aren't sent, tells the review what's
+//! written here, and words why one of them isn't saved.
+
+use gpui::{App, Context, SharedString, Task};
+use model::{
+    ForgeProblem, ForgePullRequest, NotSaved, PendingComment, ReviewPlace, TokenSource,
+    WriteProblem,
+};
+
+use super::{
+    ReadingView,
+    comments::{Comment, CommentId, text_of},
+    loading::Loading,
+};
+use crate::{clear_after, sign_in, slow_load::SLOW};
+
+/// What a comment's card says about where it is.
+#[derive(Default)]
+pub(super) enum Saving {
+    /// The forge has it as it is here, or there's no forge.
+    #[default]
+    Saved,
+    /// Not long enough to say so.
+    Started {
+        _slow: Task<()>,
+    },
+    Slow,
+    Failed(Failed),
+}
+
+pub(super) struct Failed {
+    pub why: SharedString,
+    /// Whether trying again can help.
+    pub can_retry: bool,
+    /// Whether it was being deleted, so it's still on the forge.
+    pub deleting: bool,
+}
+
+impl ReadingView {
+    /// Whether the comments here are kept on a forge as they're written.
+    pub(super) fn saves_comments(&self) -> bool {
+        self.reader.is_some()
+    }
+
+    /// Has the review take the comment as it is here. Does nothing where there's no forge.
+    /// `moved` is whether it's on other lines than before.
+    pub(super) fn save(&mut self, id: CommentId, moved: bool, cx: &mut Context<Self>) {
+        let (Some(reader), Some(comment)) = (&self.reader, self.comments.get(id)) else {
+            return;
+        };
+        let (pending, unsent) = (comment.pending, self.kept(comment));
+        let commit = reader.commits.head.clone();
+        let pending = (reader.forge).update(cx, |forge, cx| {
+            forge.put(pending, unsent, commit, moved, cx)
+        });
+        if let Some(comment) = self.comments.get_mut(id) {
+            comment.pending = Some(pending);
+        }
+    }
+
+    pub(super) fn save_again(&mut self, id: CommentId, cx: &mut Context<Self>) {
+        let Some(comment) = self.comments.get(id) else {
+            return;
+        };
+        if matches!(&comment.saving, Saving::Failed(failed) if failed.deleting) {
+            return self.delete_comment(id, cx);
+        }
+        if let (Some(reader), Some(pending)) = (&self.reader, comment.pending) {
+            (reader.forge).update(cx, |forge, cx| forge.try_again(pending, cx));
+        }
+    }
+
+    /// Tells the review which comments are ticked and which were copied.
+    pub(super) fn mark_pending(&self, cx: &mut Context<Self>) {
+        if let Some(reader) = &self.reader {
+            let unsent = self.comments.unsent();
+            let marks = unsent.filter_map(|it| Some((it.pending?, it.included, it.copied)));
+            (reader.forge).update(cx, |forge, cx| forge.mark(marks, cx));
+        }
+    }
+
+    /// Has the page show the review as it is now, whether that changed here or on another page.
+    /// What's being changed here waits until that ends.
+    pub(super) fn show_pending(&mut self, cx: &mut Context<Self>) {
+        let done = matches!(self.loading, Loading::Done { .. });
+        let Some(reader) = self.reader.as_ref().filter(|_| done) else {
+            return;
+        };
+        let (forge, commit) = (reader.forge.clone(), reader.commits.head.clone());
+        let writing = self.writing.as_ref();
+        let changing = writing.and_then(|writing| writing.was()?.pending);
+        let review = forge.read(cx);
+        let pending = || (review.pending()).filter(|pending| changing != Some(pending.id));
+
+        let gone = |known| review.pending().all(|pending| pending.id != known);
+        let any_gone = self.comments.remove_pending(gone);
+        let mut placed = Vec::new();
+        for pending in pending() {
+            let on_page = pending.commit == commit;
+            if let Some(comment) = self.comments.pending(pending.id) {
+                if self.is_current(comment, pending, on_page) {
+                    continue;
+                }
+                let id = comment.id;
+                self.comments.remove(id);
+            }
+            placed.extend(self.place(pending, on_page, cx));
+        }
+        if any_gone || !placed.is_empty() {
+            self.lay_out();
+            self.judge(&placed, cx);
+        }
+        let mut started = Vec::new();
+        for pending in pending() {
+            let id = self.comments.pending(pending.id).map(|comment| comment.id);
+            if let Some(comment) = id.and_then(|id| self.comments.get_mut(id))
+                && comment.note(pending, review)
+            {
+                started.push(comment.id);
+            }
+        }
+        // The review has the lines of an older commit for these.
+        let older = pending().filter(|it| review.head() == commit && it.commit != commit);
+        let older = older.filter_map(|it| Some(self.comments.pending(it.id)?.id));
+        let older: Vec<_> = older.collect();
+
+        for id in started {
+            let slow = clear_after(SLOW, move |this: &mut Self| this.saving_is_slow(id), cx);
+            if let Some(comment) = self.comments.get_mut(id) {
+                comment.saving = Saving::Started { _slow: slow };
+            }
+        }
+        for id in older {
+            self.save(id, true, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether `comment` says what it does in the review, and is on the lines it's on there, as far
+    /// as there's telling.
+    fn is_current(&self, comment: &Comment, pending: &PendingComment, on_page: bool) -> bool {
+        let (unsent, place) = (&pending.unsent, &comment.thread.place);
+        let in_place = match (&unsent.code, comment.file) {
+            _ if on_page => {
+                matches!(place, ReviewPlace::Outdated(_)) || *place == unsent.thread.place
+            }
+            (Some(code), Some(file)) => {
+                let lines = self.moves_since(code, file).follow_all(&code.lines);
+                let ends = lines.and_then(|lines| Some((*lines.first()?, *lines.last()?)));
+                ends == comment.lines()
+            }
+            _ => return true,
+        };
+        in_place && comment.text() == text_of(&unsent.thread)
+    }
+
+    /// Puts a comment on the page, or leaves it out while there's no telling where it goes.
+    fn place(&mut self, pending: &PendingComment, on_page: bool, cx: &App) -> Option<CommentId> {
+        // Deleting it failed.
+        if let Some(comment) = self.dropped.take_comment(pending.id) {
+            let id = comment.id;
+            self.comments.restore(comment);
+            return Some(id);
+        }
+        let file = self.file_of(&pending.unsent);
+        let unreadable = file.is_some_and(|file| self.files[file].file.failed.is_some());
+        if unreadable || (!on_page && pending.unsent.code.is_none()) {
+            return None;
+        }
+        let id = self.place_unsent(file, pending.unsent.clone(), cx);
+        if let Some(comment) = self.comments.get_mut(id) {
+            comment.pending = Some(pending.id);
+        }
+        Some(id)
+    }
+
+    fn saving_is_slow(&mut self, id: CommentId) {
+        if let Some(comment) = self.comments.get_mut(id) {
+            comment.saving = Saving::Slow;
+            comment.state.rewritten();
+        }
+    }
+}
+
+impl Comment {
+    /// Takes how saving it goes. Returns whether that has just started.
+    fn note(&mut self, pending: &PendingComment, review: &ForgePullRequest) -> bool {
+        self.included = pending.unsent.included;
+        self.copied = pending.unsent.copied;
+        self.state.rewritten();
+        self.saving = match &pending.failed {
+            Some(failed) => Saving::Failed(Failed::new(pending, failed, review)),
+            None if pending.is_saved() => Saving::Saved,
+            None => return !matches!(self.saving, Saving::Started { .. } | Saving::Slow),
+        };
+        false
+    }
+}
+
+impl Failed {
+    fn new(pending: &PendingComment, failed: &NotSaved, forge: &ForgePullRequest) -> Self {
+        let done = match failed.deleting {
+            true => "deleted",
+            false => "saved",
+        };
+        let is_it = match failed.unsure {
+            true => "may not be",
+            false => "isn't",
+        };
+        let isn_t = |why: &str| format!("{why}, so this {is_it} {done}");
+        let (error, mut can_retry) = (&failed.error, true);
+        let why = if let Some(problem) = error.downcast_ref::<ForgeProblem>() {
+            isn_t(&sign_in::title(problem, Some(forge.repository())))
+        } else if let Some(problem) = error.downcast_ref::<WriteProblem>() {
+            can_retry = matches!(
+                problem,
+                WriteProblem::Unanswered | WriteProblem::ReadOnly { .. }
+            );
+            match problem {
+                WriteProblem::Unanswered => isn_t("GitHub didn't answer"),
+                WriteProblem::ReadOnly { token } => match token {
+                    TokenSource::Variable(name) => {
+                        let why = isn_t(&format!("The token in {name} can only read"));
+                        format!("{why}. Set one that can write and reopen Tarkka.")
+                    }
+                    TokenSource::Cli => {
+                        let why = isn_t("Your GitHub sign-in can only read");
+                        format!("{why}. Sign in again to let it write.")
+                    }
+                },
+                WriteProblem::NoPlace => match pending.unsent.thread.place {
+                    ReviewPlace::Outdated(_) => {
+                        "The code it's on changed, so GitHub can't take it".into()
+                    }
+                    _ => isn_t("GitHub only takes comments within 3 lines of a change"),
+                },
+                WriteProblem::NewerCommits => {
+                    let why = isn_t("There are newer commits");
+                    format!("{why}. Open the pull request again to see them.")
+                }
+                WriteProblem::Gone => isn_t("GitHub no longer has this pull request"),
+            }
+        } else {
+            format!("GitHub didn't take this: {error:#}")
+        };
+        Self {
+            why: why.into(),
+            can_retry,
+            deleting: failed.deleting,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

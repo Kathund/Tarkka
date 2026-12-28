@@ -70,6 +70,12 @@ impl CommentRow {
         self
     }
 
+    /// Why it isn't saved, which shows once it's open.
+    pub fn problem(mut self, problem: impl Into<SharedString>) -> Self {
+        self.thread = self.thread.problem(problem);
+        self
+    }
+
     /// Fills it faintly, for every other row.
     pub fn stripe(mut self, stripe: bool) -> Self {
         self.stripe = stripe;

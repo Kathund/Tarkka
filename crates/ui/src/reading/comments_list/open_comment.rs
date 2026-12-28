@@ -10,7 +10,8 @@ use theme::{ActiveTheme, Typeset};
 use super::{
     super::{
         GoToLines, ReadingView,
-        comments::{Comment, Status},
+        comments::Comment,
+        saving::Saving,
         snippet::{SnippetRow, shortened, snippet},
     },
     Copying,
@@ -39,7 +40,15 @@ impl ReadingView {
                     this.go_to_lines(&GoToLines, window, cx)
                 }))
         });
-        let changes = (comment.status == Status::Unsent).then(|| {
+        let retry = matches!(&comment.saving, Saving::Failed(failed) if failed.can_retry);
+        let retry = retry.then(|| {
+            Button::new("save-comment", "Try again")
+                .on_click(view_callback(cx, move |this: &mut Self, _, cx| {
+                    this.save_again(id, cx)
+                }))
+        });
+        let still = matches!(comment.saving, Saving::Saved | Saving::Failed(_));
+        let changes = (comment.is_one() && still).then(|| {
             let edit = comment.lines().map(|_| {
                 Button::new("edit-comment", "Edit").on_click(view_callback(
                     cx,
@@ -56,7 +65,7 @@ impl ReadingView {
                     this.delete_comment(id, cx);
                 },
             ));
-            edit.into_iter().chain([delete])
+            retry.into_iter().chain(edit).chain([delete])
         });
         let buttons = ButtonRow::new(
             width,

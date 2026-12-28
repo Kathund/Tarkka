@@ -2,7 +2,7 @@
 
 use components::{Toast, Tone};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*};
-use model::{Countdown, UNDO_FOR};
+use model::{Countdown, PendingId, UNDO_FOR};
 use theme::{ActiveTheme, dp};
 
 use super::{
@@ -51,6 +51,16 @@ impl Dropped {
             What::Comment(comment) => Some(&mut **comment),
             What::Draft { .. } => None,
         })
+    }
+
+    /// Takes back a comment that the forge didn't delete.
+    pub fn take_comment(&mut self, id: PendingId) -> Option<Comment> {
+        let is_it = |drop: &Drop| matches!(&drop.what, What::Comment(it) if it.pending == Some(id));
+        let at = self.all.iter().position(is_it)?;
+        match self.all.remove(at).what {
+            What::Comment(comment) => Some(*comment),
+            What::Draft { .. } => None,
+        }
     }
 
     pub fn keep(&mut self, mut keeps: impl FnMut(&mut What) -> bool) {
@@ -129,8 +139,9 @@ impl ReadingView {
                 self.start_writing(pick, text, was, window, cx);
             }
             What::Comment(comment) => {
-                let kind = RowKind::Comment(comment.id);
+                let (id, kind) = (comment.id, RowKind::Comment(comment.id));
                 self.comments.restore(*comment);
+                self.save(id, false, cx);
                 self.lay_out();
                 if let Some(row) = self.lines.rows.iter().position(|row| row.kind == kind) {
                     self.pinned = true;

@@ -1,13 +1,13 @@
 //! A `ForgeBackend` that answers from the ferry company's pull requests, a part at a time, and keeps
 //! what's written on them.
 
-use std::sync::Mutex;
+use std::{collections::HashSet, sync::Mutex};
 
 use anyhow::{Context as _, Result, ensure};
 
 use super::{
     as_of,
-    pull_requests::{busy, discussed, unsaid},
+    pull_requests::{ME, busy, discussed, unsaid},
 };
 use crate::{
     CommentOnForge, ForgeBackend, ForgeId, ForgeProblem, ForgeRepository, FullPullRequest,
@@ -26,6 +26,7 @@ pub struct FakeForge {
     /// The ones that were read, with what was written on them since.
     said: Mutex<Vec<Said>>,
     failing: Mutex<Option<ForgeProblem>>,
+    failing_writes: Mutex<Option<WriteProblem>>,
 }
 
 #[derive(Debug)]
@@ -49,7 +50,23 @@ impl FakeForge {
             pulls: Mutex::new(pulls),
             said: Mutex::default(),
             failing: Mutex::default(),
+            failing_writes: Mutex::default(),
         }
+    }
+
+    /// Has only the pull request that `full` is everything about.
+    pub fn of(full: FullPullRequest) -> Self {
+        let forge = Self::new(PullRequests {
+            me: ME.into(),
+            open: vec![full.pull.clone()],
+            unread: HashSet::new(),
+        });
+        forge
+            .said
+            .lock()
+            .expect("not poisoned")
+            .push(Said::new(full));
+        forge
     }
 
     /// Answers with `pulls` from now on, as after someone pushes or merges.
@@ -60,6 +77,12 @@ impl FakeForge {
     /// Every read and write fails with `problem` from now on, or works again with `None`.
     pub fn fail(&self, problem: Option<ForgeProblem>) {
         *self.failing.lock().expect("not poisoned") = problem;
+    }
+
+    /// Every write fails with `problem` from now on, or works again with `None`. One that's
+    /// [`WriteProblem::Unanswered`] is kept all the same.
+    pub fn fail_writes(&self, problem: Option<WriteProblem>) {
+        *self.failing_writes.lock().expect("not poisoned") = problem;
     }
 
     fn refuse(&self) -> Result<()> {
@@ -76,9 +99,14 @@ impl FakeForge {
         write: impl FnOnce(&mut Said) -> Result<T>,
     ) -> Result<T> {
         self.refuse()?;
+        let problem = *self.failing_writes.lock().expect("not poisoned");
+        if let Some(problem) = problem.filter(|it| *it != WriteProblem::Unanswered) {
+            return Err(problem.into());
+        }
         let mut said = self.said.lock().expect("not poisoned");
         let said = said.iter_mut().find(|said| is_it(&said.full));
-        write(said.context(WriteProblem::Gone)?)
+        let written = write(said.context(WriteProblem::Gone)?)?;
+        problem.map_or(Ok(written), |problem| Err(problem.into()))
     }
 
     fn me(&self) -> String {

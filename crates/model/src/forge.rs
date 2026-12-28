@@ -74,7 +74,7 @@ pub trait ForgeBackend: Send + Sync + fmt::Debug {
 }
 
 /// A comment to save.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewComment {
     pub path: PathBuf,
     /// The first and the last, in the order the diff has them, or `None` for the whole file.

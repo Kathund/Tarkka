@@ -101,6 +101,7 @@ impl ReadingView {
         }
         self.set_files(files, cx);
         self.add_awaited_threads(cx);
+        self.show_pending(cx);
         self.restore_unsent(cx);
     }
 
@@ -177,7 +178,7 @@ impl ReadingView {
         let explained = sign_in.explain(
             "the pull request",
             problem,
-            Some(&reader.repository),
+            Some(reader.forge.read(cx).repository()),
             now,
             narrow,
             cx,

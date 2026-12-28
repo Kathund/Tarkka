@@ -27,6 +27,8 @@ pub(super) struct Writing {
     follow: bool,
     /// How tall the box is, once it's been measured.
     height: Pixels,
+    /// Whether it had the keyboard since the page opened.
+    visited: bool,
 }
 
 /// What a comment being written would be.
@@ -89,6 +91,18 @@ impl ReadingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_box(pick, text, was, cx);
+        self.move_writing(pick, window, cx);
+    }
+
+    /// Leaves the page and the keyboard where they are.
+    pub(super) fn open_box(
+        &mut self,
+        pick: Pick,
+        text: String,
+        was: Option<Comment>,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| {
             let mut input = TextInput::area(CommentBox::ROWS..=CommentBox::ROWS, cx);
             input.set_text(text, cx);
@@ -98,10 +112,16 @@ impl ReadingView {
             input,
             pick,
             was,
-            follow: true,
+            follow: false,
             height: Pixels::ZERO,
+            visited: false,
         });
-        self.move_writing(pick, window, cx);
+    }
+
+    /// Whether Escape closes the box. It leaves alone one that was still open when the page closed
+    /// before, until someone goes to it.
+    pub(super) fn escape_cancels_writing(&self) -> bool {
+        self.writing.as_ref().is_some_and(|writing| writing.visited)
     }
 
     #[cfg(any(test, feature = "mocks"))]
@@ -130,6 +150,7 @@ impl ReadingView {
         self.pick = Some(pick);
         writing.pick = pick;
         writing.follow = true;
+        writing.visited = true;
         let one = pick.from == pick.to;
         writing.input.update(cx, |input, cx| {
             let placeholder = match one {
@@ -165,19 +186,14 @@ impl ReadingView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(writing) = &self.writing else {
+        let Some(pick) = self.writing.as_ref().map(Writing::pick) else {
             return;
         };
-        let text = writing.input.read(cx).text().trim().to_string();
-        let pick = writing.pick;
-        let Some(lines) = self.pick_lines(pick).filter(|_| !text.is_empty()) else {
-            return;
-        };
-        self.writing = None;
-        let path = self.files[pick.file].file.change.path.clone();
-        let code = self.code(pick.file, lines);
-        self.comments.write(pick.file, path, lines, code, text);
-        self.leave_writing(pick, window, cx);
+        let draft = self.draft(cx).filter(|draft| !draft.text.is_empty());
+        if draft.is_some() {
+            self.end_writing(draft, cx);
+            self.leave_writing(pick, window, cx);
+        }
     }
 
     pub(super) fn cancel_writing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -187,15 +203,15 @@ impl ReadingView {
         let pick = writing.pick;
         let text = writing.input.read(cx).text().to_string();
         let edits = writing.was.as_ref().map(|was| was.id);
-        let same = writing
-            .was
-            .as_ref()
-            .is_some_and(|was| was.text() == text.trim() && was.lines() == self.pick_lines(pick));
+        let lines = self.pick_lines(pick);
+        let was = writing.was.as_ref();
+        let same = was.is_some_and(|was| was.text() == text.trim() && was.lines() == lines);
         if !text.trim().is_empty() && !same {
             self.offer_back(What::Draft { pick, text, edits }, pick, cx);
         }
         if let Some(was) = writing.was {
             self.comments.restore(was);
+            self.show_pending(cx);
         }
         self.leave_writing(pick, window, cx);
     }
@@ -215,7 +231,12 @@ impl ReadingView {
 
     /// Moves the box with its lines. When its file went or has none to show, `draft` becomes a
     /// comment instead, so nothing typed is lost.
-    pub(super) fn keep_draft(&mut self, draft: Option<Draft>, followed: &Followed, cx: &App) {
+    pub(super) fn keep_draft(
+        &mut self,
+        draft: Option<Draft>,
+        followed: &Followed,
+        cx: &mut Context<Self>,
+    ) {
         let Some(writing) = &mut self.writing else {
             return;
         };
@@ -238,23 +259,34 @@ impl ReadingView {
             return;
         }
         self.put_away = Some(writing.input.focus_handle(cx));
-        self.end_writing(draft);
+        self.end_writing(draft, cx);
     }
 
     /// Makes `draft` a comment, or puts back the one that was being changed when nothing is typed.
-    fn end_writing(&mut self, draft: Option<Draft>) {
+    fn end_writing(&mut self, draft: Option<Draft>, cx: &mut Context<Self>) {
         let Some(Writing { pick, was, .. }) = self.writing.take() else {
             return;
         };
-        match draft.filter(|draft| !draft.text.is_empty()) {
-            Some(it) => {
-                (self.comments).write(pick.file, it.path, it.lines, it.code, it.text);
+        let draft = draft.filter(|draft| !draft.text.is_empty());
+        match (draft, was) {
+            (Some(it), None) => {
+                let comments = &mut self.comments;
+                let id = comments.write(pick.file, it.path, it.lines, it.code, it.text);
+                self.save(id, true, cx);
             }
-            None => {
-                if let Some(was) = was {
-                    self.comments.restore(was);
+            (Some(it), Some(was)) => {
+                let (id, moved) = (was.id, was.lines() != Some(it.lines));
+                let changed = moved || was.text() != it.text;
+                (self.comments).rewrite(was, pick.file, it.lines, it.code, it.text);
+                if changed {
+                    self.save(id, moved, cx);
                 }
             }
+            (None, Some(was)) => {
+                self.comments.restore(was);
+                self.show_pending(cx);
+            }
+            (None, None) => {}
         }
     }
 
@@ -383,6 +415,7 @@ impl ReadingView {
         let focused = input.focus_handle(cx).is_focused(window);
         let form = CommentBox::new(lines, input, width)
             .focused(focused)
+            .private(self.saves_comments())
             .keys(shortcut(&Dismiss, cx), shortcut(&AddComment, cx))
             .on_grow(
                 view_callback(cx, |this: &mut Self, window, cx| {

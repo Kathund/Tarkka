@@ -93,7 +93,8 @@ impl ReadingView {
             self.loading = Loading::Done { after_spinner };
         }
         self.set_files(files, cx);
-        self.add_awaited_threads(cx);
+        self.show_threads(cx);
+        self.show_newer(cx);
         self.show_pending(cx);
         self.restore_unsent(cx);
     }

@@ -147,7 +147,7 @@ impl ReadingView {
         let held = row(top);
         let home =
             home.map(|(current, top)| (self.change_of_spot(current, &followed, cx), row(top)));
-        self.held = held;
+        self.hold(held);
         self.current = current;
         if let (Some(home), Some((current, top))) = (&mut self.comment_list.home, home) {
             home.current = current;
@@ -192,10 +192,38 @@ impl ReadingView {
         followed
     }
 
+    /// Lays the page out with other comments on it. The row at the top stays there, or the closest
+    /// one over it that's still on the page.
+    pub(super) fn lay_out_in_place(&mut self) {
+        let top = self.top();
+        let was = self.lines.rows.clone();
+        self.lay_out();
+        let rows = &self.lines.rows;
+        let now = |(row, past): (usize, Pixels)| {
+            let stays = |row: usize| rows.iter().position(|it| *it == was[row]);
+            match stays(row) {
+                Some(row) => Some((row, past)),
+                None => Some(((0..row).rev().find_map(stays)?, Pixels::ZERO)),
+            }
+        };
+        let held = top.and_then(now);
+        if let Some(home) = &mut self.comment_list.home {
+            home.top = home.top.and_then(now);
+        }
+        self.hold(held);
+    }
+
+    /// Keeps a row in place while the page is laid out again. The second part is how far past the
+    /// row the page is.
+    pub(super) fn hold(&mut self, top: Option<(usize, Pixels)>) {
+        self.held = top.map(|(row, past)| (row, self.scroll_top() - past));
+    }
+
     /// The row at the top, once the page is laid out.
     pub(super) fn top(&self) -> Option<(usize, Pixels)> {
         let measured = self.measured.is_some();
-        self.held.or_else(|| self.row_at_top().filter(|_| measured))
+        let held = (self.held).map(|(row, was)| (row, self.scroll_top() - was));
+        held.or_else(|| self.row_at_top().filter(|_| measured))
     }
 
     fn spot(&self, row: usize) -> Option<Spot> {

@@ -1,7 +1,7 @@
 //! One pull request on its forge: reading it, and the comments in the person's review that they
 //! haven't sent, which it keeps saving there whether a page shows them or not.
 
-use std::{collections::HashSet, mem, time::Duration};
+use std::{collections::HashSet, mem, rc::Rc, time::Duration};
 
 use anyhow::Result;
 use futures::channel::oneshot;
@@ -19,12 +19,37 @@ mod pending;
 /// How long until a comment is tried again by itself once the forge couldn't be reached.
 pub const SAVE_AGAIN_AFTER: Duration = Duration::from_secs(30);
 
+/// How much is known of a pull request.
+#[derive(Clone)]
+pub enum KnownPullRequest {
+    /// What its list has.
+    Listed(Box<PullRequestSummary>),
+    /// Everything but the comments that aren't sent. One that says the same when it's read again
+    /// stays the same `Rc`.
+    Read(Rc<PullRequest>),
+}
+
+impl KnownPullRequest {
+    pub fn pull(&self) -> &PullRequestSummary {
+        match self {
+            Self::Listed(pull) => pull,
+            Self::Read(full) => &full.pull,
+        }
+    }
+
+    pub fn full(&self) -> Option<&Rc<PullRequest>> {
+        match self {
+            Self::Listed(_) => None,
+            Self::Read(full) => Some(full),
+        }
+    }
+}
+
 /// Every failure is held for the badge without a toast, so show it.
 pub struct LivePullRequest {
     backend: Backend<dyn ForgeBackend>,
     repository: ForgeRepository,
-    /// As it was read last.
-    pull: PullRequestSummary,
+    known: KnownPullRequest,
     /// The calls take turns, so a read has everything that was written before it.
     queue: Queue,
     /// In the order they were written or read.
@@ -48,7 +73,7 @@ impl LivePullRequest {
         Self {
             backend,
             repository,
-            pull,
+            known: KnownPullRequest::Listed(pull.into()),
             queue: Queue::default(),
             pending: Vec::new(),
             next: 0,
@@ -60,12 +85,17 @@ impl LivePullRequest {
     }
 
     pub(crate) fn is(&self, repository: &ForgeRepository, number: usize) -> bool {
-        self.repository == *repository && self.pull.number == number
+        self.repository == *repository && self.known.pull().number == number
+    }
+
+    /// As it was read last.
+    pub fn known(&self) -> &KnownPullRequest {
+        &self.known
     }
 
     /// Its newest commit when it was read last.
     pub fn head(&self) -> &str {
-        &self.pull.head_commit
+        &self.known.pull().head_commit
     }
 
     /// As [`ForgeBackend::comment_reach`] says.
@@ -81,7 +111,7 @@ impl LivePullRequest {
     pub fn comments_on(&self) -> CommentsOn {
         CommentsOn::PullRequest {
             repository: self.repository.clone(),
-            number: self.pull.number,
+            number: self.known.pull().number,
         }
     }
 
@@ -91,14 +121,14 @@ impl LivePullRequest {
         let unsaved = unsaved.filter(|comment| !being_changed.contains(&comment.id));
         UnsentPage {
             on: self.comments_on(),
-            title: self.pull.title.to_string(),
+            title: self.known.pull().title.to_string(),
             comments: unsaved.map(|comment| comment.unsent.clone()).collect(),
         }
     }
 
-    /// Reads everything about it. The comments that aren't sent are in [`Self::pending`] from then
-    /// on instead of its threads.
-    pub fn read(&mut self, cx: &mut Context<Self>) -> Task<Result<PullRequest>> {
+    /// Reads everything about it into [`Self::known`], and the comments that aren't sent into
+    /// [`Self::pending`].
+    pub fn read(&mut self, cx: &mut Context<Self>) -> Task<Result<()>> {
         let (answer, answered) = oneshot::channel();
         self.queue.push(
             async move |this, cx| {
@@ -107,13 +137,12 @@ impl LivePullRequest {
                 };
                 let read = reading.await;
                 let read = this.update(cx, |this, cx| {
-                    let full = this.take_pending(read?);
+                    this.take(read?, cx);
                     let failed = |comment: &PendingComment| {
                         (comment.failed.as_ref()).is_some_and(|failed| !failed.deleting)
                     };
                     this.run_all(failed, cx);
-                    cx.notify();
-                    Ok(full)
+                    Ok(())
                 });
                 if let Ok(read) = read {
                     answer.send(read).ok();
@@ -257,13 +286,11 @@ impl LivePullRequest {
         const FAILED: &str = "Couldn't save your comment";
         let call = match step {
             Step::Impossible => Task::ready(Err(WriteProblem::NoPlace.into())),
-            Step::Save | Step::Move(_)
-                if sent.lines.is_some() && commit != self.pull.head_commit =>
-            {
+            Step::Save | Step::Move(_) if sent.lines.is_some() && commit != self.head() => {
                 Task::ready(Err(WriteProblem::NewerCommits.into()))
             }
             Step::Save => {
-                let (pull, new) = (self.pull.id.clone(), sent.clone());
+                let (pull, new) = (self.known.pull().id.clone(), sent.clone());
                 self.call(
                     FAILED,
                     move |forge| {
@@ -306,9 +333,7 @@ impl LivePullRequest {
                     comment.there = there;
                 }
             }
-            Ok(Answer::Read(full)) => {
-                self.take_pending(*full);
-            }
+            Ok(Answer::Read(full)) => self.take(*full, cx),
             Err(error) => self.fail(id, sent, error, cx),
         }
     }
@@ -369,10 +394,9 @@ impl LivePullRequest {
         self.run_all(waits, cx);
     }
 
-    /// Takes the comments that aren't sent out of `full`. The forge's word goes for each one that
-    /// has nothing left to save.
-    fn take_pending(&mut self, mut full: PullRequest) -> PullRequest {
-        self.pull = full.pull.clone();
+    /// The comments that aren't sent go apart from the rest of `full`. The forge's word goes for
+    /// each one that has nothing left to save.
+    fn take(&mut self, mut full: PullRequest, cx: &mut Context<Self>) {
         let is_pending = |thread: &_| There::of(thread).is_some_and(|there| there.pending);
         let (pending, threads): (Vec<_>, Vec<_>) = full.threads.into_iter().partition(is_pending);
         full.threads = threads;
@@ -382,7 +406,7 @@ impl LivePullRequest {
             .collect();
         let known = self.pending.iter().filter_map(|it| it.there.as_ref());
         let known: HashSet<_> = known.map(|there| there.id.clone()).collect();
-        let head = &self.pull.head_commit;
+        let head = &full.pull.head_commit;
         self.pending.retain_mut(|comment| {
             let was_saved = comment.is_saved();
             let maybe = comment.maybe.take();
@@ -412,11 +436,14 @@ impl LivePullRequest {
             };
             self.add(unsent, full.pull.head_commit.clone(), Some(there));
         }
-        full
+        if self.known.full().is_none_or(|known| **known != full) {
+            self.known = KnownPullRequest::Read(full.into());
+        }
+        cx.notify();
     }
 
     fn call_read(&self, cx: &mut App) -> Task<Result<PullRequest>> {
-        let (repository, number) = (self.repository.clone(), self.pull.number);
+        let (repository, number) = (self.repository.clone(), self.known.pull().number);
         self.call(
             "Couldn't read the pull request",
             move |forge| forge.pull_request(&repository, number),

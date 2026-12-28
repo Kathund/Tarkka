@@ -159,7 +159,7 @@ impl ReadingView {
         } else {
             let count = match (&self.loading, &self.overview) {
                 (Loading::Done { .. }, _) | (_, None) => self.files.len(),
-                (_, Some(overview)) => overview.pull.files,
+                (_, Some(overview)) => overview.known.pull().files,
             };
             let summary = match count {
                 1 => "1 file".to_string(),
@@ -237,7 +237,7 @@ impl ReadingView {
                 .flex()
                 .items_center()
                 .gap_2()
-                .children(overview.status.failed().then(|| failed_mark(cx)))
+                .children(overview.failed().then(|| failed_mark(cx)))
                 .children(comment_count(overview.conversation.said, cx))
         });
         let row = ListRow::new("overview", "Overview")

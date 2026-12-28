@@ -128,7 +128,7 @@ impl ReadingView {
             placed.extend(self.place(pending, on_page, cx));
         }
         if any_gone || !placed.is_empty() {
-            self.lay_out();
+            self.lay_out_in_place();
             self.judge(&placed, cx);
         }
         let mut started = Vec::new();

@@ -80,3 +80,16 @@ fn a_review_without_words_shows_only_if_its_author_started_a_line_comment(cx: &m
         .collect();
     assert_eq!(authors, ["mira"]);
 }
+
+#[gpui::test]
+fn what_someone_opened_stays_open_once_there_is_more(cx: &mut TestAppContext) {
+    let bot = reading::remark("coverage-bot", None, 90, "Coverage went up.");
+    let alone = |full: &mut PullRequest| full.threads.clear();
+    let mut was = conversation(cx, &[], vec![bot.clone()], alone);
+    was.others[0].state.toggle();
+    let approved = Verdict::Approved;
+    let remarks = vec![bot, reading::remark("jonas", Some(approved), 5, "Good.")];
+    let now = conversation(cx, &[("jonas", approved)], remarks, alone).following(was);
+    // They were in view, so the line that comes with the first review doesn't fold them.
+    assert!(now.others_open && now.others[0].state.is_open());
+}

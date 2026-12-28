@@ -1,12 +1,12 @@
 //! A pull request that reads itself: its files from Git, and what was said about it from its forge.
 
-use std::{path::PathBuf, time::SystemTime};
+use std::{collections::HashSet, path::PathBuf, rc::Rc, time::SystemTime};
 
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
 use model::{
     CommentsOn, Comparison, LivePullRequest, Projects, PullRequest, PullRequestCommits,
-    PullRequestSummary, ReviewThread, Unread,
+    PullRequestSummary, Unread,
 };
 
 use super::{ReadingEvent, ReadingView, Subject, loading::Loading, overview::Overview};
@@ -19,8 +19,6 @@ pub(super) struct Reader {
     /// The ones its files are read from.
     pub commits: PullRequestCommits,
     pub sign_in: Entity<SignIn>,
-    /// These go on the page once its files are there.
-    awaited: Vec<ReviewThread>,
     /// Whether the forge hasn't answered yet.
     asking: bool,
     _reading: Task<()>,
@@ -57,8 +55,11 @@ impl ReadingView {
         };
         let mut view = Self::still_reading(subject, projects, cx).keeps_unsent(on, cx);
         view.comments.issues = Some(repository.issues.clone());
-        cx.observe(&forge, |this, _, cx| this.show_pending(cx))
-            .detach();
+        cx.observe(&forge, |this, _, cx| {
+            this.show_newer(cx);
+            this.show_pending(cx);
+        })
+        .detach();
         cx.observe(&sign_in, |this, _, cx| this.explain_again(cx))
             .detach();
         cx.subscribe(&sign_in, |this, _, _: &StepEnded, cx| {
@@ -72,11 +73,10 @@ impl ReadingView {
             commits: PullRequestCommits::new(&repository, &pull),
             worktree,
             sign_in,
-            awaited: Vec::new(),
             asking: false,
             _reading: Task::ready(()),
         });
-        view.overview = Some(Overview::opening(pull, cx));
+        view.overview = Some(Overview::new(pull));
         cx.subscribe_self(|this, event: &ReadingEvent, cx| match event {
             ReadingEvent::ReadAgain => this.read_itself(cx),
             ReadingEvent::Shown(document) => {
@@ -116,9 +116,9 @@ impl ReadingView {
                         reader.asking = false;
                     }
                     match answer {
-                        Ok(full) => {
+                        Ok(()) => {
                             this.wait_again(cx);
-                            if let Some(newer) = this.opened(full, cx) {
+                            if let Some(newer) = this.opened(cx) {
                                 comparing = newer;
                             }
                             true
@@ -181,24 +181,85 @@ impl ReadingView {
 
     /// Shows everything about it. When commits were pushed since the list was read, this compares
     /// those instead.
-    pub(super) fn opened(
-        &mut self,
-        full: PullRequest,
-        cx: &mut Context<Self>,
-    ) -> Option<Task<Result<Comparison>>> {
-        if let Subject::PullRequest { title, .. } = &mut self.subject {
-            *title = full.pull.title.to_string();
-        }
-        let issues = self.comments.issues.as_deref().unwrap_or_default();
-        self.overview = Some(Overview::new(&full, issues, cx));
-        cx.notify();
+    fn opened(&mut self, cx: &mut Context<Self>) -> Option<Task<Result<Comparison>>> {
+        let forge = self.reader.as_ref()?.forge.read(cx);
+        let full = forge.known().full()?.clone();
+        let commits = PullRequestCommits::new(forge.repository(), &full.pull);
+        self.show_overview(full, cx);
         let reader = self.reader.as_mut()?;
-        reader.awaited = full.threads;
-        let commits = PullRequestCommits::new(reader.forge.read(cx).repository(), &full.pull);
         (commits != reader.commits).then(|| {
             reader.commits = commits;
             reader.compare(&self.projects, cx)
         })
+    }
+
+    pub(super) fn show_overview(&mut self, full: Rc<PullRequest>, cx: &mut Context<Self>) {
+        if let Subject::PullRequest { title, .. } = &mut self.subject {
+            *title = full.pull.title.to_string();
+        }
+        let issues = self.comments.issues.as_deref().unwrap_or_default();
+        if let Some(overview) = &mut self.overview {
+            overview.show(full, issues, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows what was read of it since, whether for this page or another. Its files stay those of
+    /// the commits it opened on.
+    pub(super) fn show_newer(&mut self, cx: &mut Context<Self>) {
+        let done = matches!(self.loading, Loading::Done { .. });
+        let (Some(reader), Some(overview)) = (&self.reader, &self.overview) else {
+            return;
+        };
+        let newest = reader.forge.read(cx).known().full();
+        let shown = overview.known.full();
+        let Some((newest, shown)) = newest.zip(shown).filter(|_| done) else {
+            return;
+        };
+        if !Rc::ptr_eq(newest, shown) {
+            self.show_overview(newest.clone(), cx);
+            self.show_threads(cx);
+        }
+    }
+
+    /// Puts the threads of the overview in the code. The ones there stay open or folded. Once the
+    /// forge has newer commits they stay on their lines too, and the rest are left out, since
+    /// theirs are lines of those commits.
+    pub(super) fn show_threads(&mut self, cx: &App) {
+        let overview = self.overview.as_ref();
+        let full = overview.and_then(|overview| overview.known.full().cloned());
+        let (Some(reader), Some(full)) = (&self.reader, full) else {
+            return;
+        };
+        let same_commits = full.pull.head_commit == reader.commits.head;
+        let ids = full
+            .threads
+            .iter()
+            .filter_map(|thread| thread.on_forge.as_ref());
+        let ids: HashSet<_> = ids.map(|on_forge| &on_forge.id).collect();
+        let mut changed = self.comments.remove_threads(|id| !ids.contains(id));
+        for thread in &full.threads {
+            let on_forge = thread.on_forge.as_ref();
+            let known = on_forge.and_then(|it| self.comments.on_forge(&it.id));
+            let mut thread = thread.clone();
+            if let Some(known) = known.filter(|_| !same_commits) {
+                thread.path.clone_from(&known.thread.path);
+                thread.place.clone_from(&known.thread.place);
+            }
+            let known = known.map(|known| (known.id, known.thread == thread));
+            if known.map_or(!same_commits, |(_, same)| same) {
+                continue;
+            }
+            let file = self.reveal_thread(&thread, cx);
+            match known {
+                Some((id, _)) => self.comments.update_thread(id, thread),
+                None => self.comments.add_thread(file, thread),
+            }
+            changed = true;
+        }
+        if changed {
+            self.lay_out_in_place();
+        }
     }
 
     fn read_compared(&mut self, comparison: Comparison, cx: &mut Context<Self>) {
@@ -214,14 +275,6 @@ impl ReadingView {
             *known = Some(source);
         }
         self.read(files.into_iter().zip(openings).collect(), cx);
-    }
-
-    pub(super) fn add_awaited_threads(&mut self, cx: &mut Context<Self>) {
-        let reader = self.reader.as_mut();
-        let awaited = reader.map(|it| std::mem::take(&mut it.awaited));
-        if let Some(threads) = awaited.filter(|threads| !threads.is_empty()) {
-            self.add_threads(threads, cx);
-        }
     }
 }
 

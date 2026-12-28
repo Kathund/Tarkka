@@ -7,14 +7,16 @@ use gpui::{
 };
 use markdown::Document;
 use model::{
-    CheckState, ForgeProblem, PullRequest, ReviewPlace, Source,
+    CheckState, ForgeBackend as _, ForgeId, ForgeProblem, NewComment, NewReview, PullRequest,
+    ReviewPlace, Source, Verdict,
     fixtures::{FakeForge, FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
 };
 
 use super::*;
 use crate::{
     reading::{
-        lines::{NoLines, RowKind},
+        comments::CommentId,
+        lines::{NoLines, PageRow, RowKind},
         tests::settle,
     },
     slow_load::SLOW,
@@ -401,6 +403,170 @@ fn other_comments_show_under_the_reviews_once_their_line_is_clicked(cx: &mut Tes
     assert!(open.0 && !folded.0);
     assert!(open.1 > folded.1);
     assert_eq!(turned(), open);
+}
+
+/// A page whose pull request can change on the forge.
+struct Open<'a> {
+    view: Entity<ReadingView>,
+    git: Arc<FakeGit>,
+    forge: Arc<FakeForge>,
+    pull: PullRequestSummary,
+    cx: &'a mut VisualTestContext,
+}
+
+impl<'a> Open<'a> {
+    fn new(cx: &'a mut TestAppContext) -> Self {
+        let git = Arc::new(FakeGit::default());
+        let mut known = None;
+        let keep = |pull: &mut PullRequestSummary, forge: &Arc<FakeForge>, _: &_, _: &mut _| {
+            known = Some((pull.clone(), forge.clone()));
+        };
+        let (view, cx) = opening(git.clone(), |_| {}, keep, cx);
+        settle(cx);
+        view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
+        let (pull, forge) = known.unwrap();
+        Self {
+            view,
+            git,
+            forge,
+            pull,
+            cx,
+        }
+    }
+
+    /// Reads it again, as a page of it in another window does.
+    fn read_elsewhere(&mut self) {
+        self.view.update(self.cx, |view, cx| {
+            let forge = &view.reader.as_ref().unwrap().forge;
+            forge.update(cx, |forge, cx| forge.read(cx)).detach();
+        });
+        settle(self.cx);
+    }
+
+    /// The first threads on the page, by what the page and the forge call them.
+    fn threads<const N: usize>(&mut self) -> [(CommentId, ForgeId); N] {
+        self.view.read_with(self.cx, |view, _| {
+            let mut threads = view.comments.unresolved();
+            [(); N].map(|()| {
+                let comment = threads.next().unwrap();
+                let on_forge = comment.thread.on_forge.as_ref().unwrap();
+                (comment.id, on_forge.id.clone())
+            })
+        })
+    }
+
+    /// Adds a comment to the unsent review on the forge. Gives what that calls its thread.
+    fn save_on_file(&self, text: &str) -> ForgeId {
+        let comment = NewComment {
+            path: "Cargo.toml".into(),
+            lines: None,
+            text: text.into(),
+        };
+        let PullRequestSummary {
+            id, head_commit, ..
+        } = &self.pull;
+        let thread = self.forge.save_comment(id, head_commit, &comment);
+        thread.unwrap().on_forge.unwrap().id
+    }
+
+    fn send(&self, verdict: Verdict, text: &str) {
+        let text = text.to_string();
+        let review = NewReview { verdict, text };
+        self.forge.send_review(&self.pull.id, "", &review).unwrap();
+    }
+}
+
+/// The row at the top, and how far past it the page is.
+fn at_top(view: &ReadingView) -> (PageRow, Pixels) {
+    let (row, past) = view.row_at_top().unwrap();
+    (view.lines.rows[row].clone(), past)
+}
+
+#[gpui::test]
+fn what_another_window_reads_shows_and_leaves_the_rest_of_the_page_alone(cx: &mut TestAppContext) {
+    let mut page = Open::new(cx);
+    let [(replied, first), (resolved, second)] = page.threads();
+    let (before, open) = page.view.update_in(page.cx, |view, window, cx| {
+        view.toggle_thread(replied, cx);
+        view.go_to_file(view.files.len() - 1, window, cx);
+        view.write_comment(&crate::reading::WriteComment, window, cx);
+        view.type_comment("Which be", cx);
+        let replied = view.comments.get(replied).unwrap();
+        (replied.thread.comments.len(), replied.state.is_open())
+    });
+    settle(page.cx);
+    let top = page.view.read_with(page.cx, |view, _| at_top(view));
+
+    let id = &page.pull.id;
+    page.forge.reply(id, &first, "Done.", false).unwrap();
+    page.forge.set_resolved(&second, true).unwrap();
+    page.send(Verdict::Approved, "Off you go.");
+    page.read_elsewhere();
+    page.view.read_with(page.cx, |view, cx| {
+        let replied = view.comments.get(replied).unwrap();
+        assert_eq!(replied.thread.comments.len(), before + 1);
+        assert_eq!(replied.written.len(), before + 1);
+        assert_eq!(replied.state.is_open(), open);
+        let shows = |row: &PageRow| row.kind == RowKind::Comment(resolved);
+        assert!(!view.lines.rows.iter().any(shows));
+        assert_eq!(view.written(cx).unwrap().0, "Which be");
+        assert_eq!(at_top(view), top);
+        let overview = view.overview.as_ref().unwrap();
+        let remarks = &overview.known.full().unwrap().remarks;
+        assert_eq!(remarks.last().unwrap().text, "Off you go.");
+        assert_eq!(overview.conversation.said, remarks.len());
+    });
+}
+
+#[gpui::test]
+fn newer_commits_leave_the_threads_on_their_lines_and_new_ones_out_of_the_code(
+    cx: &mut TestAppContext,
+) {
+    let mut page = Open::new(cx);
+    let [(known, id)] = page.threads();
+    let place = |page: &mut Open| {
+        page.view.read_with(page.cx, |view, _| {
+            let reader = view.reader.as_ref().unwrap();
+            let place = view.comments.get(known).unwrap().thread.place.clone();
+            (place, reader.commits.clone(), placed(view))
+        })
+    };
+    let before = place(&mut page);
+    let repository = page.view.read_with(page.cx, |view, cx| {
+        let reader = view.reader.as_ref().unwrap();
+        reader.forge.read(cx).repository().clone()
+    });
+    let pushed = reading::push_everyday(&page.git, &page.forge, &repository, &page.pull);
+    page.forge.reply(&pushed.id, &id, "Done.", false).unwrap();
+    let new = page.save_on_file("Why this one?");
+    page.send(Verdict::Commented, "");
+    page.read_elsewhere();
+    assert_eq!(place(&mut page), before);
+    page.view.read_with(page.cx, |view, _| {
+        let known = view.comments.get(known).unwrap();
+        assert_eq!(known.thread.comments.last().unwrap().text, "Done.");
+        assert!(view.comments.on_forge(&new).is_none());
+        let full = view.overview.as_ref().unwrap().known.full().unwrap();
+        let mut ids = full.threads.iter().filter_map(|it| it.on_forge.as_ref());
+        assert!(ids.any(|it| it.id == new));
+    });
+}
+
+#[gpui::test]
+fn a_comment_that_was_sent_elsewhere_is_a_thread_from_then_on(cx: &mut TestAppContext) {
+    let mut page = Open::new(cx);
+    let id = page.save_on_file("Which berth?");
+    page.read_elsewhere();
+    let unsent =
+        |page: &mut Open| (page.view).read_with(page.cx, |view, _| view.comments.unsent().count());
+    assert_eq!(unsent(&mut page), 1);
+    page.send(Verdict::Commented, "");
+    page.read_elsewhere();
+    assert_eq!(unsent(&mut page), 0);
+    page.view.read_with(page.cx, |view, _| {
+        let thread = view.comments.on_forge(&id).unwrap();
+        assert_eq!(thread.text(), "Which berth?");
+    });
 }
 
 /// Clicks the only line comment on the overview.

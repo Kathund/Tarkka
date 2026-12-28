@@ -213,8 +213,7 @@ pub(crate) struct ReadingView {
     pinned: bool,
     /// The file to go to once it's on the page and laid out.
     wanted: Option<Wanted>,
-    /// The row to keep at the top and how far past it the page is, once a file above it has other
-    /// lines.
+    /// The row to keep in place and where its top was, once what's above it has other rows.
     held: Option<(usize, Pixels)>,
     scroll: SmoothScroll,
     viewport: SyntaxViewport,
@@ -307,17 +306,22 @@ impl ReadingView {
         view
     }
 
-    /// Opens the folds their lines are in too, except for resolved ones.
     fn add_threads(&mut self, threads: Vec<ReviewThread>, cx: &App) {
         for thread in threads {
-            let mut files = self.files.iter();
-            let file = files.position(|file| file.file.change.path == thread.path);
-            if let Some(file) = file.filter(|_| !thread.resolved) {
-                self.files[file].reveal_place(&thread.place, cx);
-            }
+            let file = self.reveal_thread(&thread, cx);
             self.comments.add_thread(file, thread);
         }
         self.lay_out();
+    }
+
+    /// Opens the folds its lines are in, unless it's resolved. Returns the file it's on.
+    fn reveal_thread(&mut self, thread: &ReviewThread, cx: &App) -> Option<usize> {
+        let mut files = self.files.iter();
+        let file = files.position(|file| file.file.change.path == thread.path)?;
+        if !thread.resolved {
+            self.files[file].reveal_place(&thread.place, cx);
+        }
+        Some(file)
     }
 
     /// Leaves out its own list of the files, for a view beside one that has them.

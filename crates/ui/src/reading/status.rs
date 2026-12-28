@@ -4,7 +4,7 @@ use components::{
     Avatar, Button, ButtonStyle, FadeText, Icon, IconName, ReviewMark, Spinner, text_tooltip,
 };
 use gpui::{AnyElement, App, Context, Div, ElementId, SharedString, div, prelude::*};
-use model::{Check, CheckState, Checks, PullRequest, PullRequestSummary};
+use model::{Check, CheckState, Checks, PullRequest};
 use theme::{ActiveTheme, IconSize, Typeset, dp};
 
 use super::ReadingView;
@@ -14,9 +14,9 @@ use crate::{
     view_callback,
 };
 
+/// What it lists.
+#[derive(Default)]
 pub(super) struct Status {
-    checks: Vec<Check>,
-    waiting_on: Vec<SharedString>,
     /// Whether the checks are listed. A failed one lists them by itself.
     checks_open: bool,
     /// Whether the ones that passed are listed under the others.
@@ -25,42 +25,39 @@ pub(super) struct Status {
 
 impl Status {
     pub fn new(full: &PullRequest) -> Self {
-        let mut status = Self {
-            checks: full.checks.clone(),
-            waiting_on: full.waiting_on.clone(),
-            checks_open: false,
+        Self {
+            checks_open: failed(full),
             passed_open: false,
-        };
-        status.checks_open = status.failed();
-        status
-    }
-
-    pub fn failed(&self) -> bool {
-        self.counts().failed > 0
-    }
-
-    /// Leaves out the skipped ones.
-    fn counts(&self) -> Checks {
-        self.checks.iter().collect()
-    }
-
-    /// The checks in `state`, each with its place among them all, since two can share a name.
-    fn those(&self, state: CheckState) -> impl Iterator<Item = (usize, &Check)> {
-        let checks = self.checks.iter().enumerate();
-        checks.filter(move |(_, check)| check.state == state)
-    }
-
-    /// Who hasn't reviewed it yet, if anyone was asked. It can't tell which of them is the person
-    /// looking, only that one is.
-    fn waiting(&self, wants_you: bool) -> Option<String> {
-        let others = self.waiting_on.len().saturating_sub(1);
-        match (wants_you, others) {
-            (true, 0) => Some("waiting for you".into()),
-            (true, 1) => Some("waiting for you and 1 other".into()),
-            (true, others) => Some(format!("waiting for you and {others} others")),
-            (false, _) if self.waiting_on.is_empty() => None,
-            (false, _) => Some(format!("waiting for {}", self.waiting_on.join(", "))),
         }
+    }
+}
+
+pub(super) fn failed(full: &PullRequest) -> bool {
+    counts(full).failed > 0
+}
+
+/// Leaves out the skipped ones.
+fn counts(full: &PullRequest) -> Checks {
+    full.checks.iter().collect()
+}
+
+/// The checks in `state`, each with its place among them all, since two can share a name.
+fn those(full: &PullRequest, state: CheckState) -> impl Iterator<Item = (usize, &Check)> {
+    let checks = full.checks.iter().enumerate();
+    checks.filter(move |(_, check)| check.state == state)
+}
+
+/// Who hasn't reviewed it yet, if anyone was asked. It can't tell which of them is the person
+/// looking, only that one is.
+fn waiting(full: &PullRequest) -> Option<String> {
+    let waiting_on = &full.waiting_on;
+    let others = waiting_on.len().saturating_sub(1);
+    match (full.pull.wants_you, others) {
+        (true, 0) => Some("waiting for you".into()),
+        (true, 1) => Some("waiting for you and 1 other".into()),
+        (true, others) => Some(format!("waiting for you and {others} others")),
+        (false, _) if waiting_on.is_empty() => None,
+        (false, _) => Some(format!("waiting for {}", waiting_on.join(", "))),
     }
 }
 
@@ -118,12 +115,12 @@ impl ReadingView {
     pub(super) fn draw_status(
         &self,
         status: &Status,
-        pull: &PullRequestSummary,
+        full: &PullRequest,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let colors = &cx.theme().colors;
-        let mut rows = self.check_rows(status, cx);
-        rows.push(reviewers(status, pull, cx).into_any_element());
+        let mut rows = self.check_rows(status, full, cx);
+        rows.push(reviewers(full, cx).into_any_element());
         let rows = rows.into_iter().enumerate().map(|(index, row)| {
             div()
                 .when(index > 0, |row| {
@@ -140,8 +137,13 @@ impl ReadingView {
     }
 
     /// Lists the failed ones first, then the ones still running, and the rest only when asked to.
-    fn check_rows(&self, status: &Status, cx: &Context<Self>) -> Vec<AnyElement> {
-        let counts = status.counts();
+    fn check_rows(
+        &self,
+        status: &Status,
+        full: &PullRequest,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let counts = counts(full);
         let Some(summary) = summary(counts) else {
             return Vec::new();
         };
@@ -159,7 +161,9 @@ impl ReadingView {
             .child(
                 div()
                     .flex_1()
-                    .when(status.failed(), |text| text.text_color(colors.text_strong))
+                    .when(counts.failed > 0, |text| {
+                        text.text_color(colors.text_strong)
+                    })
                     .child(summary),
             )
             .child(arrow(status.checks_open, cx))
@@ -169,7 +173,7 @@ impl ReadingView {
             return rows;
         }
         let first = [CheckState::Failed, CheckState::Running];
-        let first = first.into_iter().flat_map(|state| status.those(state));
+        let first = first.into_iter().flat_map(|state| those(full, state));
         rows.extend(first.map(|(place, check)| self.check_row(place, check, cx)));
         // With nothing else to list, there's nothing to fold them away from.
         let folds = rows.len() > 1 && counts.passed > 0;
@@ -186,7 +190,7 @@ impl ReadingView {
             rows.push(passed.into_any_element());
         }
         if !folds || status.passed_open {
-            let passed = status.those(CheckState::Passed);
+            let passed = those(full, CheckState::Passed);
             rows.extend(passed.map(|(place, check)| self.check_row(place, check, cx)));
         }
         rows
@@ -258,9 +262,9 @@ impl ReadingView {
 }
 
 /// What each reviewer said last, and who's still to say something.
-fn reviewers(status: &Status, pull: &PullRequestSummary, cx: &App) -> Div {
+fn reviewers(full: &PullRequest, cx: &App) -> Div {
     let colors = &cx.theme().colors;
-    let who = pull.reviews.iter().map(|review| {
+    let who = full.pull.reviews.iter().map(|review| {
         let mark = mark(review.verdict);
         div()
             .id(SharedString::from(format!("review-by-{}", review.by)))
@@ -272,7 +276,7 @@ fn reviewers(status: &Status, pull: &PullRequestSummary, cx: &App) -> Div {
             .child(review.by.clone())
             .child(mark.icon(colors))
     });
-    let none = pull.reviews.is_empty().then(|| {
+    let none = full.pull.reviews.is_empty().then(|| {
         div()
             .flex()
             .items_center()
@@ -281,7 +285,7 @@ fn reviewers(status: &Status, pull: &PullRequestSummary, cx: &App) -> Div {
             .child(ReviewMark::Commented.icon(colors))
             .child("No reviews yet")
     });
-    let waiting = status.waiting(pull.wants_you);
+    let waiting = waiting(full);
     row()
         .flex_wrap()
         .gap_x_4()

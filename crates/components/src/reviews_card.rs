@@ -1,7 +1,7 @@
 //! What each reviewer said about a pull request, a line for each, with whether commits came after.
 
-use gpui::{AnyElement, App, Div, Hsla, SharedString, Window, div, prelude::*};
-use theme::{ActiveTheme, Dp, IconSize, Shadow, ThemeColors, Typeset, dp};
+use gpui::{AnyElement, App, Div, SharedString, Window, div, prelude::*};
+use theme::{ActiveTheme, ColorRole, Dp, IconSize, Shadow, ThemeColors, Typeset, dp};
 
 use crate::{Avatar, Icon, IconName, StatusMark, menu::menu_divider};
 
@@ -21,20 +21,24 @@ pub enum ReviewMark {
 
 impl ReviewMark {
     pub fn icon(self, colors: &ThemeColors) -> Icon {
-        Icon::new(match self {
+        Icon::new(self.icon_name())
+            .size(IconSize::Medium)
+            .color(self.color()(colors))
+    }
+
+    pub(crate) fn icon_name(self) -> IconName {
+        match self {
             Self::Approved => IconName::MessageSquareCheck,
             Self::ChangesRequested => IconName::MessageSquareWarning,
             Self::Commented | Self::Dismissed => IconName::MessageSquare,
-        })
-        .size(IconSize::Medium)
-        .color(self.color(colors))
+        }
     }
 
-    fn color(self, colors: &ThemeColors) -> Hsla {
+    pub(crate) fn color(self) -> ColorRole {
         match self {
-            Self::Approved => colors.diff_added,
-            Self::ChangesRequested => colors.diff_modified,
-            Self::Commented | Self::Dismissed => colors.text_muted,
+            Self::Approved => |colors| colors.diff_added,
+            Self::ChangesRequested => |colors| colors.diff_modified,
+            Self::Commented | Self::Dismissed => |colors| colors.text_muted,
         }
     }
 
@@ -124,7 +128,7 @@ impl RenderOnce for ReviewsCard {
                 .items_center()
                 .gap_1p5()
                 .w(VERDICT)
-                .text_color(reviewer.mark.color(colors))
+                .text_color(reviewer.mark.color()(colors))
                 .child(reviewer.mark.icon(colors))
                 .child(reviewer.mark.name());
             line(picture, reviewer.name, Some(verdict), reviewer.age)

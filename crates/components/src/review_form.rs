@@ -1,0 +1,459 @@
+//! Where a review of a pull request is written and sent: the verdict, a summary, and what goes with
+//! it or stands in its way.
+
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, ElementId, FontWeight, Pixels, ScrollHandle, SharedString, Size, Window,
+    canvas, div, prelude::*,
+};
+use theme::{ActiveTheme, ColorRole, Dp, HAIRLINE, IconSize, Shadow, Typeset, dp};
+
+use crate::{
+    Button, ButtonRow, ButtonStyle, Callback, Icon, IconName, ReviewMark, SegmentedControl,
+    callback, child_id,
+    fade_text::{Edge, paint_fade},
+};
+
+const WIDTH: Dp = dp(440.);
+const PADDING: Dp = dp(12.);
+/// In less room the verdicts go by their short names, without icons.
+const ROOMY: Dp = dp(420.);
+
+struct Choice {
+    mark: ReviewMark,
+    name: &'static str,
+    short: &'static str,
+    /// What the button that sends it says.
+    sends: &'static str,
+}
+
+/// In the order they're offered.
+const CHOICES: [Choice; 3] = [
+    Choice {
+        mark: ReviewMark::Commented,
+        name: "Comment",
+        short: "Comment",
+        sends: "Send comments",
+    },
+    Choice {
+        mark: ReviewMark::Approved,
+        name: "Approve",
+        short: "Approve",
+        sends: "Approve",
+    },
+    Choice {
+        mark: ReviewMark::ChangesRequested,
+        name: "Ask for changes",
+        short: "Changes",
+        sends: "Ask for changes",
+    },
+];
+
+#[derive(IntoElement)]
+pub struct ReviewForm {
+    id: ElementId,
+    number: usize,
+    verdict: ReviewMark,
+    summary: AnyElement,
+    room: Size<Pixels>,
+    own: bool,
+    written: bool,
+    focused: bool,
+    sending: bool,
+    comments: usize,
+    unsaved: usize,
+    pushed: Option<SharedString>,
+    failed: Option<SharedString>,
+    keys: [Option<SharedString>; 2],
+    on_verdict: Option<Callback<ReviewMark>>,
+    on_show_comments: Option<Callback<()>>,
+    on_save: Option<Callback<()>>,
+    on_show_commits: Option<Callback<()>>,
+    on_cancel: Option<Callback<()>>,
+    on_send: Option<Callback<()>>,
+}
+
+impl ReviewForm {
+    /// How many rows the summary's input should show.
+    pub const ROWS: usize = 4;
+
+    /// For pull request `number`, where `summary` takes the text. It's never larger than `room`,
+    /// and what doesn't fit over its buttons scrolls.
+    pub fn new(
+        id: impl Into<ElementId>,
+        number: usize,
+        verdict: ReviewMark,
+        summary: impl IntoElement,
+        room: Size<Pixels>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            number,
+            verdict,
+            summary: summary.into_any_element(),
+            room,
+            own: false,
+            written: false,
+            focused: false,
+            sending: false,
+            comments: 0,
+            unsaved: 0,
+            pushed: None,
+            failed: None,
+            keys: [None, None],
+            on_verdict: None,
+            on_show_comments: None,
+            on_save: None,
+            on_show_commits: None,
+            on_cancel: None,
+            on_send: None,
+        }
+    }
+
+    /// On someone's own pull request, which GitHub only takes comments on.
+    pub fn own(mut self, own: bool) -> Self {
+        self.own = own;
+        if own {
+            self.verdict = ReviewMark::Commented;
+        }
+        self
+    }
+
+    /// Whether the summary says anything.
+    pub fn written(mut self, written: bool) -> Self {
+        self.written = written;
+        self
+    }
+
+    /// Whether the summary has the keyboard.
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    pub fn sending(mut self, sending: bool) -> Self {
+        self.sending = sending;
+        self
+    }
+
+    /// How many comments go with it, `unsaved` of which couldn't be saved. It can't be sent until
+    /// they are, or it would go without them.
+    pub fn comments(mut self, count: usize, unsaved: usize) -> Self {
+        self.comments = count;
+        self.unsaved = unsaved;
+        self
+    }
+
+    /// Says which commits came that the person hasn't seen, such as "ragna pushed 2 commits".
+    pub fn pushed(mut self, pushed: Option<impl Into<SharedString>>) -> Self {
+        self.pushed = pushed.map(Into::into);
+        self
+    }
+
+    /// Says why it couldn't be sent.
+    pub fn failed(mut self, why: Option<impl Into<SharedString>>) -> Self {
+        self.failed = why.map(Into::into);
+        self
+    }
+
+    /// The keys that cancel and that send it.
+    pub fn keys(mut self, cancel: Option<SharedString>, send: Option<SharedString>) -> Self {
+        self.keys = [cancel, send];
+        self
+    }
+
+    pub fn on_verdict(
+        mut self,
+        handler: impl Fn(ReviewMark, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_verdict = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn on_show_comments(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_show_comments = Some(callback(handler));
+        self
+    }
+
+    /// Tries to save the comments that aren't.
+    pub fn on_save(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_save = Some(callback(handler));
+        self
+    }
+
+    pub fn on_show_commits(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_show_commits = Some(callback(handler));
+        self
+    }
+
+    pub fn on_cancel(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_cancel = Some(callback(handler));
+        self
+    }
+
+    pub fn on_send(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_send = Some(callback(handler));
+        self
+    }
+
+    /// Whether it can be sent, by its button or a key.
+    pub fn is_ready(&self) -> bool {
+        !self.sending && self.unsaved == 0 && self.says_something()
+    }
+
+    /// GitHub takes an approval with nothing in it, but no other review.
+    fn says_something(&self) -> bool {
+        self.verdict == ReviewMark::Approved || self.written || self.comments > 0
+    }
+
+    fn verdicts(&self, width: Pixels, window: &Window) -> SegmentedControl {
+        let id = child_id(&self.id, "verdict");
+        let at = CHOICES.iter().position(|it| it.mark == self.verdict);
+        let control = if width < ROOMY.to_pixels(window.rem_size()) {
+            SegmentedControl::new(id, CHOICES.map(|it| it.short), at).compact()
+        } else {
+            let options = CHOICES.map(|it| (it.mark.icon_name(), it.mark.color(), it.name));
+            SegmentedControl::labeled(id, options, at)
+        };
+        control.fill().locked(self.own || self.sending).when_some(
+            self.on_verdict.clone(),
+            |control, handler| {
+                control.on_select(move |at, window, cx| handler(CHOICES[at].mark, window, cx))
+            },
+        )
+    }
+
+    /// What goes with it, and what the person should know before they send it.
+    fn lines(&self) -> Vec<Line> {
+        let muted: ColorRole = |colors| colors.text_muted;
+        let failed: ColorRole = |colors| colors.diff_removed;
+        let comments = match self.comments {
+            0 if self.says_something() => "No comments to send with it".into(),
+            0 => "Write a summary, or comment on a line first".into(),
+            1 => "1 comment goes with it".into(),
+            count => format!("{count} comments go with it"),
+        };
+        let comments = Line::new(IconName::MessageSquare, muted, comments);
+        let comments = match self.comments {
+            0 => comments,
+            _ => comments.button("Show", &self.on_show_comments),
+        };
+        let unsaved = match self.unsaved {
+            0 => None,
+            1 => Some("1 comment isn't saved on GitHub yet".into()),
+            count => Some(format!("{count} comments aren't saved on GitHub yet")),
+        };
+        let unsaved = unsaved.map(|text| {
+            Line::new(IconName::CircleX, failed, text).button("Try again", &self.on_save)
+        });
+        let pushed = self.pushed.as_ref().map(|pushed| {
+            let text = format!("{pushed} you haven't seen");
+            Line::new(
+                IconName::GitCommitHorizontal,
+                |colors| colors.diff_modified,
+                text,
+            )
+            .button("Show them", &self.on_show_commits)
+        });
+        let why = self.failed.clone();
+        let why = why.map(|why| Line::new(IconName::CircleX, failed, why));
+        let lines = [Some(comments), unsaved, pushed, why];
+        lines.into_iter().flatten().collect()
+    }
+}
+
+/// A line under the summary.
+struct Line {
+    icon: IconName,
+    color: ColorRole,
+    text: SharedString,
+    button: Option<Button>,
+}
+
+impl Line {
+    fn new(icon: IconName, color: ColorRole, text: impl Into<SharedString>) -> Self {
+        Self {
+            icon,
+            color,
+            text: text.into(),
+            button: None,
+        }
+    }
+
+    fn button(mut self, label: &'static str, handler: &Option<Callback<()>>) -> Self {
+        let button = Button::new(label, label).style(ButtonStyle::Quiet).small();
+        self.button = Some(clicks(button, handler.clone()));
+        self
+    }
+
+    fn draw(self, cx: &App) -> impl IntoElement + use<> {
+        let line = dp(24.);
+        let icon = Icon::new(self.icon)
+            .size(IconSize::Medium)
+            .color((self.color)(&cx.theme().colors));
+        let text = cx.density().small;
+        div()
+            .flex()
+            .gap_2()
+            .typeset(text)
+            .child(div().flex().flex_none().items_center().h(line).child(icon))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .py((line - text.line_height) / 2.)
+                    .child(self.text),
+            )
+            .children(self.button)
+    }
+}
+
+fn clicks(button: Button, handler: Option<Callback<()>>) -> Button {
+    button.when_some(handler, |button, handler| {
+        button.on_click(move |window, cx| handler((), window, cx))
+    })
+}
+
+/// What the body keeps between frames.
+#[derive(Default)]
+struct Kept {
+    scroll: ScrollHandle,
+    failed: bool,
+}
+
+impl RenderOnce for ReviewForm {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let rem = window.rem_size();
+        let width = WIDTH.to_pixels(rem).min(self.room.width);
+        let inside = width - HAIRLINE * 2. - (PADDING * 2.).to_pixels(rem);
+        let kept = window.use_keyed_state(child_id(&self.id, "kept"), cx, |_, _| Kept::default());
+        let scroll = kept.update(cx, |kept, _| {
+            // Why it failed goes last, where a short window wouldn't show it.
+            if self.failed.is_some() && !kept.failed {
+                kept.scroll.scroll_to_bottom();
+            }
+            kept.failed = self.failed.is_some();
+            kept.scroll.clone()
+        });
+        let ready = self.is_ready();
+        let verdicts = self.verdicts(width, window);
+        let lines = self.lines();
+        let theme = cx.theme();
+        let colors = &theme.colors;
+        let density = cx.density();
+        let title = match self.own {
+            true => format!("Review your own #{}", self.number),
+            false => format!("Review #{}", self.number),
+        };
+        let own = self.own.then(|| {
+            div()
+                .typeset(density.small)
+                .text_color(colors.text_muted)
+                .child(
+                    "GitHub doesn't let you approve or ask for changes on your own pull request.",
+                )
+        });
+        let summary = div()
+            .debug_selector(|| "review-summary".into())
+            .flex_none()
+            .px_2()
+            .py(dp(7.))
+            .rounded(density.radius_md)
+            .border_1()
+            .border_color(match self.focused {
+                true => colors.border_focus,
+                false => colors.border,
+            })
+            .text_color(colors.text_strong)
+            .child(self.summary);
+        let background = colors.surface_app;
+        let fade = canvas(|_, _, _| {}, {
+            let scroll = scroll.clone();
+            move |bounds, _, window, _| {
+                if scroll.offset().y > HAIRLINE - scroll.max_offset().y {
+                    paint_fade(bounds, Edge::Bottom, background, window);
+                }
+            }
+        });
+        let body = div()
+            .id(child_id(&self.id, "body"))
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap(dp(10.))
+            .p(PADDING)
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text_strong)
+                    .child(title),
+            )
+            .child(verdicts)
+            .children(own)
+            .child(summary)
+            .children(lines.into_iter().map(|line| line.draw(cx)));
+        let [cancel_keys, send_keys] = self.keys;
+        let cancel = Button::new("cancel-review", "Cancel").disabled(self.sending);
+        let cancel = clicks(cancel, self.on_cancel);
+        let choice = CHOICES.iter().find(|it| it.mark == self.verdict);
+        let label = match (self.sending, &self.failed) {
+            (true, _) => "Sending",
+            (false, Some(_)) => "Try again",
+            (false, None) => choice.map_or("Send", |it| it.sends),
+        };
+        let send = Button::new("send-review", label)
+            .style(ButtonStyle::Primary)
+            .busy(self.sending)
+            .disabled(!ready && !self.sending);
+        let send = clicks(send, self.on_send);
+        let buttons = [
+            cancel.when_some(cancel_keys, Button::shortcut),
+            send.when_some(send_keys, Button::shortcut),
+        ];
+        div()
+            .id(self.id)
+            .debug_selector(|| "review-form".into())
+            .flex()
+            .flex_col()
+            .w(width)
+            .max_h(self.room.height)
+            .overflow_hidden()
+            .rounded(density.radius_lg)
+            .border_1()
+            .border_color(colors.control_outline)
+            .bg(background)
+            .shadow(Shadow::Medium.layers(cx))
+            .font_family(theme.fonts.ui.clone())
+            .typeset(density.body)
+            .text_color(colors.text)
+            .whitespace_normal()
+            .occlude()
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .min_h_0()
+                    .child(body)
+                    .child(fade.absolute().inset_0()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .px(PADDING)
+                    .py(dp(9.))
+                    .border_t_1()
+                    .border_color(colors.control_outline)
+                    .bg(colors.surface_panel)
+                    .child(ButtonRow::new(inside, [], buttons)),
+            )
+    }
+}
+
+#[cfg(feature = "mocks")]
+mod mocks;
+#[cfg(feature = "mocks")]
+pub(crate) use mocks::mocks;

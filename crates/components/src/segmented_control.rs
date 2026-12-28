@@ -25,7 +25,7 @@ const LAG: Duration = Duration::from_millis(60);
 enum Segment {
     Text(SharedString),
     Icon(IconName),
-    Labeled(IconName, SharedString),
+    Labeled(IconName, ColorRole, SharedString),
 }
 
 #[derive(IntoElement)]
@@ -35,9 +35,11 @@ pub struct SegmentedControl {
     tooltips: Vec<SharedString>,
     selected: Option<usize>,
     compact: bool,
+    small: bool,
     fill: bool,
     /// Doesn't light up under the pointer, as a notice.
     still: bool,
+    locked: bool,
     hovered: Option<usize>,
     on_select: Option<Callback<usize>>,
 }
@@ -58,8 +60,10 @@ impl SegmentedControl {
             tooltips: Vec::new(),
             selected: selected.into(),
             compact: false,
+            small: false,
             fill: false,
             still: false,
+            locked: false,
             hovered: None,
             on_select: None,
         }
@@ -69,11 +73,30 @@ impl SegmentedControl {
     /// filled by one selected option, with `icon` before `text`.
     pub fn notice(id: impl Into<ElementId>, icon: IconName, text: impl Into<SharedString>) -> Self {
         Self {
-            options: vec![Segment::Labeled(icon, text.into())],
+            options: vec![Segment::Labeled(
+                icon,
+                |colors| colors.text_muted,
+                text.into(),
+            )],
             selected: Some(0),
             fill: true,
             still: true,
             ..Self::new(id, Vec::<SharedString>::new(), None)
+        }
+    }
+
+    /// Options in small text that each have an icon in a color of its own.
+    pub fn labeled(
+        id: impl Into<ElementId>,
+        options: impl IntoIterator<Item = (IconName, ColorRole, impl Into<SharedString>)>,
+        selected: impl Into<Option<usize>>,
+    ) -> Self {
+        let options = options.into_iter();
+        let options = options.map(|(icon, color, text)| Segment::Labeled(icon, color, text.into()));
+        Self {
+            options: options.collect(),
+            small: true,
+            ..Self::new(id, Vec::<SharedString>::new(), selected)
         }
     }
 
@@ -89,8 +112,10 @@ impl SegmentedControl {
             tooltips: Vec::new(),
             selected: selected.into(),
             compact: true,
+            small: false,
             fill: false,
             still: false,
+            locked: false,
             hovered: None,
             on_select: None,
         }
@@ -105,6 +130,13 @@ impl SegmentedControl {
     /// Small text in a short track, for a header or a search field rather than a settings row.
     pub fn compact(mut self) -> Self {
         self.compact = true;
+        self
+    }
+
+    /// Grays out every option but the selected one, and takes no clicks.
+    pub fn locked(mut self, locked: bool) -> Self {
+        self.locked = locked;
+        self.still |= locked;
         self
     }
 
@@ -188,7 +220,7 @@ impl RenderOnce for SegmentedControl {
                 _ => place(pill, selected as f32, selected as f32 + 1.).into_any_element(),
             }
         });
-        let on_select = self.on_select;
+        let on_select = self.on_select.filter(|_| !self.locked);
         let mut tooltips = self.tooltips.into_iter();
         let segments = self.options.into_iter().enumerate().map(|(index, option)| {
             let tooltip = tooltips.next();
@@ -203,6 +235,12 @@ impl RenderOnce for SegmentedControl {
                 (false, false) => |colors| colors.surface_app,
             };
             let label = |text| FadeText::new(text, background).whole_in_tooltip("label");
+            let text_color = match (selected, self.locked, hovered) {
+                (true, ..) => colors.text_strong,
+                (false, true, _) => colors.text_disabled,
+                (false, false, true) => colors.text,
+                (false, false, false) => colors.text_muted,
+            };
             let segment = div()
                 .id(index)
                 .track_hover(pointed)
@@ -213,20 +251,24 @@ impl RenderOnce for SegmentedControl {
                 .rounded(density.radius_sm)
                 .when(selected, |segment| segment.group(group.clone()))
                 .when(hovered, |segment| segment.bg(colors.surface_hover))
-                .when(!selected, |segment| {
+                .when(!selected && !self.locked, |segment| {
                     segment
                         .hover(|segment| segment.bg(colors.surface_hover).text_color(colors.text))
                 });
             match option {
-                Segment::Labeled(icon, text) => segment
-                    .gap_2()
-                    .px_2p5()
-                    .text_color(colors.text_strong)
-                    .child(
-                        Icon::new(icon)
-                            .size(IconSize::Small)
-                            .color(colors.text_muted),
+                Segment::Labeled(icon, color, text) => segment
+                    .when_else(
+                        self.small,
+                        |segment| segment.gap_1p5().px_1p5(),
+                        |segment| segment.gap_2().px_2p5(),
                     )
+                    .text_color(text_color)
+                    .child(Icon::new(icon).size(IconSize::Small).color(
+                        match self.locked && !selected {
+                            true => text_color,
+                            false => color(colors),
+                        },
+                    ))
                     .child(label(text)),
                 Segment::Text(text) => segment
                     .when(selected, |segment| {
@@ -237,13 +279,7 @@ impl RenderOnce for SegmentedControl {
                         |segment| segment.px_2(),
                         |segment| segment.min_w(dp(64.)).px_2p5(),
                     )
-                    .text_color(if selected {
-                        colors.text_strong
-                    } else if hovered {
-                        colors.text
-                    } else {
-                        colors.text_muted
-                    })
+                    .text_color(text_color)
                     .child(label(text)),
                 Segment::Icon(icon) => segment
                     .when_some(tooltip.as_ref(), |segment, tooltip| {
@@ -284,6 +320,7 @@ impl RenderOnce for SegmentedControl {
                 |track| track.typeset(density.small).h(dp(26.)),
                 |track| track.typeset(density.body).h(density.row_height),
             )
+            .when(self.small, |track| track.typeset(density.small))
             .child(
                 div()
                     .relative()

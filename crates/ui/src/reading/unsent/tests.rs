@@ -1,8 +1,9 @@
 use std::{rc::Rc, sync::Arc};
 
-use gpui::{AppContext as _, Entity, Task, TestAppContext, VisualTestContext, size};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, size};
 use model::{
-    DiffLine, Projects, ReviewPlace, Rope,
+    DiffLine, ForgePullRequest, Projects, PullRequest, ReviewPlace, Rope, TokenSource,
+    WriteProblem,
     fixtures::{FakeGit, TARKKA_ROOT, reading, trusting},
 };
 
@@ -13,42 +14,52 @@ use crate::{
     test_support::{init, px, secondary},
 };
 
-/// The projects, in a window that shows a pull request's page.
-fn window(cx: &mut TestAppContext) -> (Entity<Projects>, Arc<FakeGit>, &mut VisualTestContext) {
-    init(cx);
-    let git = Arc::new(FakeGit::default());
-    let projects = cx.new(|_| trusting(git.clone()));
-    let (_, cx) = cx.add_window_view(|_, cx| page(&projects, &git, cx));
-    cx.simulate_resize(size(px(1200.), px(900.)));
-    settle(cx);
-    (projects, git, cx)
+/// A window that shows a pull request's page, whose comments are only here since its forge takes
+/// none.
+struct Shown {
+    projects: Entity<Projects>,
+    pull: PullRequest,
+    on_forge: Entity<ForgePullRequest>,
 }
 
-fn page(projects: &Entity<Projects>, git: &FakeGit, cx: &mut Context<ReadingView>) -> ReadingView {
-    let (full, repository) = reading::everyday_pull_request(git, cx);
-    let pull = full.pull.clone();
-    let ask = move |_: &mut App| Task::ready(Ok(full.clone()));
-    let worktree = TARKKA_ROOT.into();
-    let projects = projects.clone();
-    let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
-    ReadingView::pull_request(pull, ask, repository, worktree, projects, sign_in, cx)
+impl Shown {
+    fn new(cx: &mut TestAppContext) -> (Self, &mut VisualTestContext) {
+        init(cx);
+        let git = Arc::new(FakeGit::default());
+        let (pull, forge, on_forge) = cx.update(|cx| reading::everyday_on_forge(&git, |_| {}, cx));
+        let token = TokenSource::Cli;
+        forge.fail_writes(Some(WriteProblem::ReadOnly { token }));
+        let projects = cx.new(|_| trusting(git));
+        let shown = Self {
+            projects,
+            pull,
+            on_forge,
+        };
+        let (_, cx) = cx.add_window_view(|_, cx| shown.page(cx));
+        cx.simulate_resize(size(px(1200.), px(900.)));
+        settle(cx);
+        (shown, cx)
+    }
+
+    fn page(&self, cx: &mut Context<ReadingView>) -> ReadingView {
+        let (pull, on_forge) = (self.pull.clone(), self.on_forge.clone());
+        let projects = self.projects.clone();
+        let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
+        ReadingView::pull_request(pull, on_forge, TARKKA_ROOT.into(), projects, sign_in, cx)
+    }
+
+    /// Closes the page that shows and opens the pull request again.
+    fn open_again(&self, cx: &mut VisualTestContext) -> Entity<ReadingView> {
+        close(cx);
+        let view = cx.update(|window, cx| window.replace_root(cx, |_, cx| self.page(cx)));
+        settle(cx);
+        view
+    }
 }
 
 fn close(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.replace_root(cx, |_, _| gpui::Empty));
     settle(cx);
-}
-
-/// Closes the page that shows and opens the pull request again.
-fn open_again(
-    projects: &Entity<Projects>,
-    git: &FakeGit,
-    cx: &mut VisualTestContext,
-) -> Entity<ReadingView> {
-    close(cx);
-    let view = cx.update(|window, cx| window.replace_root(cx, |_, cx| page(projects, git, cx)));
-    settle(cx);
-    view
 }
 
 /// What each comment says, where it is and whether it's ticked.
@@ -79,35 +90,37 @@ fn on_line(line: usize) -> ReviewPlace {
 
 #[gpui::test]
 fn comments_are_still_there_when_the_pull_request_opens_again(cx: &mut TestAppContext) {
-    let (projects, git, cx) = window(cx);
-    let view = open_again(&projects, &git, cx);
+    let (shown, cx) = Shown::new(cx);
+    let view = shown.open_again(cx);
     view.update_in(cx, |view, window, cx| window.focus(&view.focus_handle, cx));
     press(cx, "space down c");
     cx.simulate_input("Why this version?");
     press(cx, &secondary("enter"));
-    view.update(cx, |view, _| {
+    view.update(cx, |view, cx| {
         let id = view.comments.unsent().next().unwrap().id;
         view.comments.get_mut(id).unwrap().included = false;
+        view.mark_pending(cx);
     });
     press(cx, "down c");
     cx.simulate_input("Half a thou");
     drop(view);
 
-    let kept = [
-        ("Why this version?".to_string(), on_line(2), false),
-        ("Half a thou".to_string(), on_line(3), true),
-    ];
-    let view = open_again(&projects, &git, cx);
+    let kept = [("Why this version?".to_string(), on_line(2), false)];
+    let line = DiffLine::New(3);
+    let written = Some(("Half a thou".to_string(), (line, line)));
+    let view = shown.open_again(cx);
     assert_eq!(unsent(&view, cx), kept);
+    assert_eq!(view.read_with(cx, |view, cx| view.written(cx)), written);
     drop(view);
     close(cx);
     // Closes before its files are there.
     cx.update(|window, cx| {
-        window.replace_root(cx, |_, cx| page(&projects, &git, cx));
+        window.replace_root(cx, |_, cx| shown.page(cx));
         window.replace_root(cx, |_, _| gpui::Empty);
     });
-    let view = open_again(&projects, &git, cx);
+    let view = shown.open_again(cx);
     assert_eq!(unsent(&view, cx), kept);
+    assert_eq!(view.read_with(cx, |view, cx| view.written(cx)), written);
 }
 
 /// Leaves a comment on `line` of the manifest from when its text was `was`.
@@ -116,9 +129,9 @@ fn left_on(
     was: impl Fn(&str) -> String,
     cx: &mut TestAppContext,
 ) -> Vec<(String, ReviewPlace, bool)> {
-    let (projects, git, cx) = window(cx);
-    let view = open_again(&projects, &git, cx);
-    let (thread, code, on) = view.read_with(cx, |view, _| {
+    let (shown, cx) = Shown::new(cx);
+    let view = shown.open_again(cx);
+    let (thread, code) = view.read_with(cx, |view, _| {
         let mut files = view.files.iter();
         let file = files.find(|file| file.file.change.path.ends_with("Cargo.toml"));
         let file = file.unwrap();
@@ -132,22 +145,20 @@ fn left_on(
             old,
             new: Rope::from_str(&was(&new.to_string())),
         };
-        (thread, code, view.keeping.as_ref().unwrap().on.clone())
+        (thread, code)
     });
     let comment = UnsentComment {
         thread,
         code: Some(code),
         included: true,
         copied: false,
+        changes: None,
     };
-    let page = UnsentPage {
-        on,
-        title: String::new(),
-        comments: vec![comment],
-    };
-    projects.update(cx, |projects, _| projects.keep_unsent(page));
+    shown.on_forge.update(cx, |pull, cx| {
+        pull.put(None, comment, "an older commit".into(), true, cx);
+    });
     drop(view);
-    let view = open_again(&projects, &git, cx);
+    let view = shown.open_again(cx);
     unsent(&view, cx)
 }
 

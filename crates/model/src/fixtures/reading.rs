@@ -4,7 +4,7 @@
 mod blocks;
 mod threads;
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
 
 use gpui::{App, AppContext, Entity};
 
@@ -13,14 +13,15 @@ pub(super) use self::threads::on_forge;
 use self::threads::on_whole_file;
 pub use self::threads::{everyday_threads, sweeping_threads};
 use super::{
-    FakeGit, as_of,
+    FakeForge, FakeGit, as_of,
     fake_git::Tree,
-    pull_requests::{everyday_pull, unsaid},
+    pull_requests::{ME, everyday_pull, unsaid},
 };
 use crate::{
     Backend, Document, FileChange, FileKey, FileOrigin, FileSource, FileStatus, FileVersions,
-    ForgeId, ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequestCommits, Remark,
-    Review, Source, Verdict, Version, document::Contents,
+    ForgeId, ForgePullRequest, ForgeRepository, FullPullRequest, GitBackend, Origin, PullRequest,
+    PullRequestCommits, PullRequestLists, PullRequests, Remark, Review, Source, Verdict, Version,
+    document::Contents,
 };
 
 /// A changed file with both of its versions open.
@@ -85,6 +86,10 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
     let mut full = unsaid(everyday_pull());
     full.pull.head = "late-trains".into();
     full.pull.files = everyday_edits().len();
+    full.pull.paths = everyday_edits()
+        .into_iter()
+        .map(|(path, _)| PathBuf::from(path))
+        .collect();
     full.description = DESCRIPTION.into();
     full.pull.wants_you = true;
     full.waiting_on = vec!["vera".into()];
@@ -108,6 +113,52 @@ pub fn everyday_pull_request(git: &FakeGit, cx: &mut App) -> (FullPullRequest, F
     let (base, head) = everyday_trees();
     git.offer(PullRequestCommits::new(&repository, &full.pull), base, head);
     (full, repository)
+}
+
+/// The pull request of [`everyday_pull_request`], `with` something about it changed, on a forge
+/// that keeps what's written on it.
+pub fn everyday_on_forge(
+    git: &FakeGit,
+    with: impl FnOnce(&mut FullPullRequest),
+    cx: &mut App,
+) -> (PullRequest, Arc<FakeForge>, Entity<ForgePullRequest>) {
+    let (mut full, repository) = everyday_pull_request(git, cx);
+    with(&mut full);
+    let pull = full.pull.clone();
+    let forge = Arc::new(FakeForge::of(full));
+    let mut lists = PullRequestLists::new(Some(forge.clone()));
+    let on_forge = lists.open(repository, pull.clone(), cx);
+    let lists = cx.new(|_| lists);
+    PullRequestLists::set_global(lists, cx);
+    let on_forge = on_forge.expect("it has a forge");
+    (pull, forge, on_forge)
+}
+
+/// Pushes a commit to `pull`, one of [`everyday_on_forge`], that puts a line above the others in
+/// its manifest. Gives the pull request as it is then.
+pub fn push_everyday(
+    git: &FakeGit,
+    forge: &FakeForge,
+    repository: &ForgeRepository,
+    pull: &PullRequest,
+) -> PullRequest {
+    let mut pushed = pull.clone();
+    pushed.head_commit = "f".repeat(40);
+    let (base, mut head) = everyday_trees();
+    for (path, version) in &mut head {
+        if let Version::Text(text) = version
+            && path.ends_with("Cargo.toml")
+        {
+            text.insert_str(0, "# Boats and trains\n");
+        }
+    }
+    git.offer(PullRequestCommits::new(repository, &pushed), base, head);
+    forge.serve(PullRequests {
+        me: ME.into(),
+        open: vec![pushed.clone()],
+        unread: HashSet::new(),
+    });
+    pushed
 }
 
 /// The files [`everyday`] changes, before and after.

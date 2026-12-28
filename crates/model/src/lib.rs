@@ -15,6 +15,7 @@ mod emulator;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod forge;
+mod forge_pull_request;
 mod generation;
 mod git;
 mod git_problem;
@@ -61,6 +62,9 @@ pub use emulator::Emulator;
 pub use forge::{
     ForgeBackend, ForgeCli, ForgeProblem, ForgeRepository, NewComment, NewReview, TokenSource,
     WriteProblem,
+};
+pub use forge_pull_request::{
+    ForgePullRequest, NotSaved, PendingComment, PendingId, SAVE_AGAIN_AFTER,
 };
 pub(crate) use generation::Ticket;
 pub use git::{

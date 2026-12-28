@@ -304,6 +304,7 @@ impl ReadingView {
         if let Some(comment) = self.comments.get_mut(id) {
             comment.included = !comment.included;
         }
+        self.mark_pending(cx);
         cx.notify();
     }
 
@@ -324,6 +325,7 @@ impl ReadingView {
                 comment.included = on;
             }
         }
+        self.mark_pending(cx);
         cx.notify();
     }
 

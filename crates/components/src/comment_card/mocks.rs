@@ -53,8 +53,13 @@ fn sample(
     .into_any_element()
 }
 
+fn unsaved(card: CommentCard) -> CommentCard {
+    let card = card.problem("Can't reach GitHub, so this isn't saved");
+    changeable(card.on_retry(|_, _| {}))
+}
+
 fn changeable(card: CommentCard) -> CommentCard {
-    card.changeable(|_, _| {}, |_, _| {})
+    card.open(true).on_edit(|_, _| {}).on_delete(|_, _| {})
 }
 
 pub(crate) fn mocks() -> Vec<mock::Mock> {
@@ -98,6 +103,11 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             "Not sent yet",
                             sample("not-sent", own(), |card| changeable(card).not_sent()),
                         ),
+                        (
+                            "On its way",
+                            sample("saving", own(), |card| card.open(true).saving()),
+                        ),
+                        ("Couldn't be saved", sample("unsaved", own(), unsaved)),
                         ("Where it can't be sent", sample("own", own(), changeable)),
                         (
                             "On a page 220 wide",
@@ -109,11 +119,21 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             }
                             .into_any_element(),
                         ),
+                        (
+                            "The same, couldn't be saved",
+                            Sample {
+                                id: "narrow-unsaved",
+                                said: own(),
+                                width: dp(220.),
+                                with: unsaved,
+                            }
+                            .into_any_element(),
+                        ),
                     ],
                 )
                 .into_any_element()
         })
-        .size(930., 1420.),
+        .size(930., 1840.),
         mock::Mock::component("comment_card", "long", || {
             let long = || said(&[("kaito", LONG), ("jonas", "Both fixed.")]);
             crate::Gallery::new("CommentCard")

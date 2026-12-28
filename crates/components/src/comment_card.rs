@@ -1,12 +1,12 @@
 //! The comments on some lines of code, drawn under the last of them: one line until it's open,
 //! then everything that was said.
 
-use gpui::{App, Div, ElementId, Pixels, Window, div, prelude::*};
+use gpui::{App, Div, ElementId, Pixels, SharedString, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, IconSize, Typeset, dp};
 
 use crate::{
-    Button, ButtonStyle, Callback, DiffRow, Icon, IconName, Part, Said, Thread, ThreadCard,
-    callback, child_id, height_at,
+    Button, ButtonStyle, Callback, DiffRow, Icon, IconName, Part, Said, Spinner, Thread,
+    ThreadCard, callback, child_id, height_at,
 };
 
 /// The space around the card.
@@ -22,10 +22,17 @@ pub struct CommentCard {
     width: Pixels,
     current: bool,
     on_click: Option<Callback<()>>,
-    /// What changing and deleting it do, when it's yours to change.
-    changes: Option<[Callback<()>; 2]>,
-    not_sent: bool,
+    own: Own,
     on_file: bool,
+}
+
+/// What a card of your own says about where it is and offers to do with it.
+#[derive(Clone, Default)]
+struct Own {
+    /// In the order they show, each with its label.
+    actions: Vec<(&'static str, Callback<()>)>,
+    not_sent: bool,
+    saving: bool,
 }
 
 impl CommentCard {
@@ -42,8 +49,7 @@ impl CommentCard {
             width,
             current: false,
             on_click: None,
-            changes: None,
-            not_sent: false,
+            own: Own::default(),
             on_file: false,
         }
     }
@@ -64,19 +70,44 @@ impl CommentCard {
         self
     }
 
-    /// Makes it one of your own that you can change, which is always open.
-    pub fn changeable(
-        mut self,
-        on_edit: impl Fn(&mut Window, &mut App) + 'static,
-        on_delete: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.changes = Some([callback(on_edit), callback(on_delete)]);
-        self.open(true)
+    /// Offers to change it, for one of your own.
+    pub fn on_edit(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.action("Edit", handler)
     }
 
-    /// Says that one you can change isn't sent yet, for where it can be.
+    pub fn on_delete(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.action("Delete", handler)
+    }
+
+    pub fn on_retry(self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.action("Try again", handler)
+    }
+
+    /// They show in the order they're added.
+    fn action(
+        mut self,
+        label: &'static str,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.own.actions.push((label, callback(handler)));
+        self
+    }
+
+    /// Says that it isn't sent yet, for one of your own where it can be.
     pub fn not_sent(mut self) -> Self {
-        self.not_sent = true;
+        self.own.not_sent = true;
+        self
+    }
+
+    /// Says that it's on its way to where it's kept.
+    pub fn saving(mut self) -> Self {
+        self.own.saving = true;
+        self
+    }
+
+    /// Says why it isn't where it should be.
+    pub fn problem(mut self, problem: impl Into<SharedString>) -> Self {
+        self.thread = self.thread.problem(problem);
         self
     }
 
@@ -114,35 +145,48 @@ pub(crate) fn width_inside(width: Pixels, window: &Window) -> Pixels {
     card_width(width, window) - (ThreadCard::BORDER * 2.).to_pixels(window.rem_size())
 }
 
-/// What says that it isn't sent, and the buttons that change it.
-fn own_changes(id: &ElementId, [edit, delete]: [Callback<()>; 2], not_sent: bool, cx: &App) -> Div {
-    let action = |label, handler: Callback<()>| {
-        Button::new(child_id(id, label), label)
-            .style(ButtonStyle::Quiet)
-            .small()
-            .on_click(move |window, cx| handler((), window, cx))
-    };
-    let not_sent = not_sent.then(|| div().debug_selector(|| "not-sent".into()).child("Not sent"));
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_2()
-        .typeset(cx.density().small)
-        .text_color(cx.theme().colors.text_muted)
-        .children(not_sent)
-        .child(action("Edit", edit))
-        .child(action("Delete", delete))
+impl Own {
+    fn is_empty(&self) -> bool {
+        self.actions.is_empty() && !self.not_sent && !self.saving
+    }
+
+    fn draw(&self, id: &ElementId, cx: &App) -> Div {
+        let not_sent = self.not_sent;
+        let not_sent =
+            not_sent.then(|| div().debug_selector(|| "not-sent".into()).child("Not sent"));
+        let saving = self.saving.then(|| {
+            div()
+                .debug_selector(|| "saving".into())
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(Spinner::new(child_id(id, "saving")))
+                .child("Saving")
+        });
+        let actions = self.actions.iter().cloned().map(|(label, handler)| {
+            Button::new(child_id(id, label), label)
+                .style(ButtonStyle::Quiet)
+                .small()
+                .on_click(move |window, cx| handler((), window, cx))
+        });
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .typeset(cx.density().small)
+            .text_color(cx.theme().colors.text_muted)
+            .children(not_sent)
+            .children(saving)
+            .children(actions)
+    }
 }
 
 impl RenderOnce for CommentCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let Self {
-            id,
-            thread,
-            not_sent,
-            ..
+            id, thread, own, ..
         } = self;
         let thread = thread
             .width(card_width(self.width, window))
@@ -152,8 +196,8 @@ impl RenderOnce for CommentCard {
                     .color(theme.colors.text_muted);
                 thread.mark(icon, "on the whole file")
             })
-            .when_some(self.changes, |thread, changes| {
-                thread.actions(move |cx| own_changes(&id, changes.clone(), not_sent, cx))
+            .when(!own.is_empty(), |thread| {
+                thread.actions(move |cx| own.draw(&id, cx))
             });
         div()
             .pt(ABOVE)

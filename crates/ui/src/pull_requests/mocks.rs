@@ -1,13 +1,13 @@
 //! The pull request list in the sample project's window, on invented pull requests.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use components::IconName;
 use gpui::{AnyView, App, AppContext, Context, Entity, Window};
 use mock::Mock;
 use model::{
-    ForgeCli, ForgeProblem, PullRequestList, PullRequests, TokenSource, Unread,
-    fixtures::{TARKKA, as_of, just_read, pull_requests},
+    ForgeCli, ForgeProblem, PullRequestList, PullRequestLists, PullRequests, TokenSource, Unread,
+    fixtures::{FakeForge, TARKKA, as_of, just_read, pull_requests},
 };
 
 use theme::{DensityPreset, Theme};
@@ -44,6 +44,9 @@ pub(crate) fn mocks() -> Vec<Mock> {
             busy(
                 |page, window, cx| {
                     show_own(page, cx);
+                    let forge = Arc::new(FakeForge::default());
+                    let lists = cx.new(|_| PullRequestLists::new(Some(forge)));
+                    PullRequestLists::set_global(lists, cx);
                     page.open(906, window, cx);
                 },
                 window,

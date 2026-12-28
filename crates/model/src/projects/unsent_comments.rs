@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::Projects;
-use crate::{DiffLine, ForgeRepository, ReviewThread, Rope, Source};
+use crate::{DiffLine, ForgeRepository, PendingId, ReviewThread, Rope, Source};
 
 /// What a page of comments is on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -34,6 +34,9 @@ pub struct UnsentComment {
     pub included: bool,
     /// Whether it was copied as it is now.
     pub copied: bool,
+    /// The comment in its pull request's review that this was going to change, for one that was
+    /// still being written.
+    pub changes: Option<PendingId>,
 }
 
 /// The lines a comment is on and the file they're in, to find them again once it has changed.

@@ -7,7 +7,11 @@ use gpui::{AnyElement, Context, Div, Pixels, SharedString, Window, div, prelude:
 use theme::{ActiveTheme, Dp, HAIRLINE, Shadow, Typeset, dp};
 
 use super::{
-    super::{ReadingView, comments::Status},
+    super::{
+        ReadingView,
+        comments::{Comment, Status},
+        saving::Saving,
+    },
     Copying,
 };
 use crate::{view_callback, view_callback_with};
@@ -150,16 +154,27 @@ impl ReadingView {
                     }))
             }))
             .child(which)
-            .children((self.is_kept() && !empty && !self.lists_sent()).then(|| {
+            .children(self.only_here().filter(|_| !empty).map(|words| {
                 div()
                     .min_w_0()
                     .ml_auto()
                     .typeset(cx.density().small)
                     .text_color(colors.text_faint)
-                    .child(FadeText::new("Kept until you quit", |colors| {
-                        colors.surface_panel
-                    }))
+                    .child(FadeText::new(words, |colors| colors.surface_panel))
             }))
+    }
+
+    /// Says which of the comments listed go when the app quits, if any do.
+    fn only_here(&self) -> Option<SharedString> {
+        if !self.is_kept() || self.lists_sent() {
+            return None;
+        }
+        if !self.saves_comments() {
+            return Some("Kept until you quit".into());
+        }
+        let failed = |comment: &&Comment| matches!(&comment.saving, Saving::Failed(failed) if !failed.deleting);
+        let count = self.comments.unsent().filter(failed).count();
+        (count > 0).then(|| format!("{count} not saved, kept until you quit").into())
     }
 
     fn no_comments(&self, cx: &Context<Self>) -> Div {

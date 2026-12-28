@@ -4,7 +4,7 @@ use gpui::{AnyElement, App, Div, Window, div, prelude::*};
 use theme::{ActiveTheme, Dp, Typeset, dp};
 
 use super::{Spacing, Thread};
-use crate::{Callback, OnClick as _, callback};
+use crate::{Callback, OnClick as _, Tone, callback};
 
 #[derive(IntoElement)]
 pub struct ThreadCard {
@@ -70,7 +70,10 @@ impl RenderOnce for ThreadCard {
             .overflow_hidden()
             .rounded(density.radius_md)
             .border_1()
-            .border_color(colors.control_outline)
+            .border_color(match self.thread.problem {
+                Some(_) => Tone::Error.outline(colors),
+                None => colors.control_outline,
+            })
             .bg(colors.surface_app)
             .typeset(density.body)
             .text_color(colors.text)

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyView, App, AppContext, Context, Task, Window};
+use gpui::{AnyView, App, AppContext, Context, Window};
 use mock::Mock;
 use model::{
     PullRequestList,
@@ -49,8 +49,7 @@ fn opened(
             let finder = cx.new(|cx| Finder::new(list, None, cx));
             view.set_pull_requests(finder, cx);
             let projects = view.worktree.projects.clone();
-            let answer = |full, _: &mut App| Task::ready(Ok(full));
-            let page = cx.new(|cx| everyday_from(&git, answer, projects, cx));
+            let page = cx.new(|cx| everyday_from(&git, |_| {}, |_, _, _| {}, projects, cx));
             page.update(cx, |page, cx| then(page, window, cx));
             view.show_pull_request(page, window, cx);
         },

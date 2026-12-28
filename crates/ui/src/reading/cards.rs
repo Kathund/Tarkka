@@ -10,6 +10,7 @@ use super::{
     dropped::What,
     lines::RowKind,
     picking::Pick,
+    saving::Saving,
 };
 use crate::{view_callback, view_callback_with, written::Replaced};
 
@@ -122,6 +123,7 @@ impl ReadingView {
         let Some(comment) = self.comments.remove(id).map(Box::new) else {
             return;
         };
+        let pending = comment.pending;
         match comment.file.zip(comment.lines()) {
             Some((file, (from, to))) => {
                 self.offer_back(What::Comment(comment), Pick { file, from, to }, cx)
@@ -129,9 +131,16 @@ impl ReadingView {
             None => {
                 let path = &comment.thread.path;
                 let name = path.file_name().unwrap_or(path.as_os_str());
-                let place = format!("On old code in {}", name.to_string_lossy());
+                let on = match comment.is_on_file() {
+                    true => "On all of",
+                    false => "On old code in",
+                };
+                let place = format!("{on} {}", name.to_string_lossy());
                 self.offer_back_from(What::Comment(comment), place, cx);
             }
+        }
+        if let (Some(reader), Some(pending)) = (&self.reader, pending) {
+            (reader.forge).update(cx, |forge, cx| forge.delete(pending, cx));
         }
         self.lay_out();
         cx.notify();
@@ -160,19 +169,36 @@ impl ReadingView {
                 move |this: &mut Self, part, _, cx| this.turn_part(id, part, cx),
             ));
         Some(match comment.status {
-            Status::Unsent => card
-                .changeable(
-                    view_callback(cx, move |this: &mut Self, window, cx| {
-                        this.edit_comment(id, window, cx)
-                    }),
-                    view_callback(cx, move |this: &mut Self, _, cx| {
-                        this.delete_comment(id, cx)
-                    }),
-                )
-                .when(self.subject.number().is_some(), CommentCard::not_sent),
+            Status::Unsent => self.own_card(comment, card, cx),
             Status::OnForge => card.on_click(view_callback(cx, move |this: &mut Self, _, cx| {
                 this.toggle_thread(id, cx)
             })),
+        })
+    }
+
+    /// Says whether `comment` is where it should be, and offers what can be done with it.
+    fn own_card(&self, comment: &Comment, card: CommentCard, cx: &Context<Self>) -> CommentCard {
+        let id = comment.id;
+        let card = match &comment.saving {
+            Saving::Started { .. } => return card,
+            Saving::Slow => return card.saving(),
+            Saving::Saved => card.when(self.subject.number().is_some(), CommentCard::not_sent),
+            Saving::Failed(failed) => {
+                let retry =
+                    view_callback(cx, move |this: &mut Self, _, cx| this.save_again(id, cx));
+                card.problem(failed.why.clone())
+                    .when(failed.can_retry, |card| card.on_retry(retry))
+            }
+        };
+        card.when(comment.is_one() && comment.lines().is_some(), |card| {
+            card.on_edit(view_callback(cx, move |this: &mut Self, window, cx| {
+                this.edit_comment(id, window, cx)
+            }))
+        })
+        .when(comment.is_one(), |card| {
+            card.on_delete(view_callback(cx, move |this: &mut Self, _, cx| {
+                this.delete_comment(id, cx)
+            }))
         })
     }
 }

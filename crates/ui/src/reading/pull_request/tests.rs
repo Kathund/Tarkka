@@ -1,12 +1,13 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
+use futures::channel::oneshot;
 use gpui::{
     AppContext as _, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point,
     size,
 };
 use model::{
     CheckState, ForgeProblem, FullPullRequest, ReviewPlace, Source,
-    fixtures::{FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
+    fixtures::{FakeForge, FakeGit, RefusedWrite, TARKKA_ROOT, reading, trusting},
 };
 
 use super::*;
@@ -32,33 +33,27 @@ fn page_with(
     with: fn(&mut FullPullRequest),
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
-    let answer = move |mut full: FullPullRequest, _: &mut App| {
-        with(&mut full);
-        Task::ready(Ok(full))
-    };
-    let (view, cx) = opening(git, |_| {}, answer, cx);
+    let (view, cx) = opening(git, with, |_, _, _, _| {}, cx);
     settle(cx);
     (view, cx)
 }
 
-/// One that just started to open, while the forge gives `answer`. The list knows it with something
-/// about it `changed`.
+/// One that just started to open, once `set_up` changed how its forge answers and what the list
+/// knows of it.
 fn opening(
     git: Arc<FakeGit>,
-    changed: fn(&mut PullRequest),
-    answer: impl Fn(FullPullRequest, &mut App) -> Task<Result<FullPullRequest>> + 'static,
+    with: fn(&mut FullPullRequest),
+    set_up: impl FnOnce(&mut PullRequest, &Arc<FakeForge>, &Entity<ForgePullRequest>, &mut App),
     cx: &mut TestAppContext,
 ) -> (Entity<ReadingView>, &mut VisualTestContext) {
     init(cx);
     let (view, cx) = cx.add_window_view(|_, cx| {
-        let (full, repository) = reading::everyday_pull_request(&git, cx);
-        let mut pull = full.pull.clone();
-        changed(&mut pull);
-        let ask = move |cx: &mut App| answer(full.clone(), cx);
+        let (mut pull, forge, on_forge) = reading::everyday_on_forge(&git, with, cx);
+        set_up(&mut pull, &forge, &on_forge, cx);
         let projects = cx.new(|_| trusting(git));
         let sign_in = cx.new(|_| SignIn::new(Rc::new(|_, _, _| {})));
         let worktree = TARKKA_ROOT.into();
-        ReadingView::pull_request(pull, ask, repository, worktree, projects, sign_in, cx)
+        ReadingView::pull_request(pull, on_forge, worktree, projects, sign_in, cx)
     });
     cx.simulate_resize(size(px(1200.), px(900.)));
     (view, cx)
@@ -119,12 +114,14 @@ fn a_pull_request_that_couldn_t_be_downloaded_reads_when_tried_again(cx: &mut Te
 
 #[gpui::test]
 fn the_files_wait_for_the_forge_under_what_the_list_knows(cx: &mut TestAppContext) {
-    let slow = |full, cx: &mut App| {
+    let slow = |_: &mut _, _: &_, pull: &Entity<ForgePullRequest>, cx: &mut App| {
+        let held = pull.update(cx, |pull, cx| pull.hold(cx));
         let wait = cx.background_executor().timer(SLOW * 4);
-        cx.background_spawn(async move {
+        let answers = cx.background_spawn(async move {
             wait.await;
-            Ok(full)
-        })
+            drop(held);
+        });
+        answers.detach();
     };
     let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, slow, cx);
     run_frames(cx, SLOW / 2);
@@ -143,16 +140,7 @@ fn the_files_wait_for_the_forge_under_what_the_list_knows(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_forge_that_couldn_t_be_reached_is_asked_again(cx: &mut TestAppContext) {
-    let asked = Cell::new(0);
-    let answer = move |full, _: &mut App| {
-        asked.set(asked.get() + 1);
-        Task::ready(match asked.get() {
-            1 => Err(ForgeProblem::Offline.into()),
-            _ => Ok(full),
-        })
-    };
-    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, answer, cx);
-    settle(cx);
+    let (view, cx) = out_of_reach(cx);
     assert!(view.read_with(cx, |view, _| view.files.is_empty()));
     let again = cx.debug_bounds("icon-button:Try again").unwrap();
     click(cx, again.center());
@@ -163,48 +151,50 @@ fn a_forge_that_couldn_t_be_reached_is_asked_again(cx: &mut TestAppContext) {
     });
 }
 
-/// One whose forge couldn't be reached, and takes a while to answer after that. Counts how often
-/// it's asked.
-fn out_of_reach(
-    cx: &mut TestAppContext,
-) -> (Entity<ReadingView>, Rc<Cell<usize>>, &mut VisualTestContext) {
-    let asked = Rc::new(Cell::new(0));
-    let count = asked.clone();
-    let answer = move |full, cx: &mut App| {
-        count.set(count.get() + 1);
-        if count.get() == 1 {
-            return Task::ready(Err(ForgeProblem::Offline.into()));
-        }
-        let wait = cx.background_executor().timer(SLOW * 4);
-        cx.background_spawn(async move {
-            wait.await;
-            Ok(full)
-        })
+/// One whose forge couldn't be reached, but can be by now.
+fn out_of_reach(cx: &mut TestAppContext) -> (Entity<ReadingView>, &mut VisualTestContext) {
+    let mut unreachable = None;
+    let offline = |_: &mut _, forge: &Arc<FakeForge>, _: &_, _: &mut _| {
+        forge.fail(Some(ForgeProblem::Offline));
+        unreachable = Some(forge.clone());
     };
-    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, answer, cx);
+    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, offline, cx);
     settle(cx);
-    (view, asked, cx)
+    unreachable.unwrap().fail(None);
+    (view, cx)
+}
+
+/// Keeps the forge from answering what it's asked from now on until what this gives is dropped.
+fn hold(view: &Entity<ReadingView>, cx: &mut VisualTestContext) -> oneshot::Sender<()> {
+    view.update(cx, |view, cx| {
+        let forge = &view.reader.as_ref().unwrap().forge;
+        forge.update(cx, |forge, cx| forge.hold(cx))
+    })
 }
 
 #[gpui::test]
 fn coming_back_leaves_why_it_failed_until_the_forge_answers(cx: &mut TestAppContext) {
-    let (view, asked, cx) = out_of_reach(cx);
-    for _ in 0..2 {
+    let (view, cx) = out_of_reach(cx);
+    // Asking again would wait for the second one too.
+    let [first, _second] = [(); 2].map(|()| {
+        let held = hold(&view, cx);
         view.update(cx, |view, cx| {
             view.read_if_unread(SystemTime::UNIX_EPOCH, cx)
         });
         run_frames(cx, SLOW * 3 / 2);
         assert!(cx.debug_bounds("icon-button:Try again").is_some());
-    }
-    assert_eq!(asked.get(), 2, "coming back again started over");
-    run_frames(cx, SLOW * 4);
+        held
+    });
+    drop(first);
+    run_frames(cx, SLOW);
     assert!(cx.debug_bounds("icon-button:Try again").is_none());
     assert_eq!(view.read_with(cx, |view, _| view.files.len()), 18);
 }
 
 #[gpui::test]
 fn a_sign_in_that_ends_takes_why_it_failed_away(cx: &mut TestAppContext) {
-    let (view, _, cx) = out_of_reach(cx);
+    let (view, cx) = out_of_reach(cx);
+    let _slow = hold(&view, cx);
     view.update(cx, |view, cx| {
         let sign_in = view.reader.as_ref().unwrap().sign_in.clone();
         sign_in.update(cx, |_, cx| cx.emit(StepEnded));
@@ -217,9 +207,10 @@ fn a_sign_in_that_ends_takes_why_it_failed_away(cx: &mut TestAppContext) {
 /// The fake has nothing for the commit the list knew.
 #[gpui::test]
 fn commits_pushed_since_the_list_was_read_are_the_ones_on_the_page(cx: &mut TestAppContext) {
-    let older = |pull: &mut PullRequest| pull.head_commit = "0".repeat(40);
-    let answer = |full, _: &mut App| Task::ready(Ok(full));
-    let (view, cx) = opening(Arc::new(FakeGit::default()), older, answer, cx);
+    let older = |pull: &mut PullRequest, _: &_, _: &_, _: &mut _| {
+        pull.head_commit = "0".repeat(40);
+    };
+    let (view, cx) = opening(Arc::new(FakeGit::default()), |_| {}, older, cx);
     settle(cx);
     view.read_with(cx, |view, _| assert_eq!(view.files.len(), 18));
 }

@@ -7873,6 +7873,7 @@ dependencies = [
  "futures",
  "gpui",
  "image",
+ "indexmap",
  "markdown",
  "mock",
  "model",

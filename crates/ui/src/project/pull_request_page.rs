@@ -76,6 +76,20 @@ impl ProjectView {
         }
     }
 
+    /// Reads the list again if the forge refused it, which a sign-in that ended can change.
+    fn read_refused_list(&self, cx: &mut Context<Self>) {
+        let Some(shown) = &self.pull_requests else {
+            return;
+        };
+        let list = shown.finder.read(cx).list().clone();
+        let now = self.worktree.projects.read(cx).now();
+        list.update(cx, |list, cx| {
+            if let Some(Unread::Problem(_)) = list.unread() {
+                list.read(now, cx);
+            }
+        });
+    }
+
     pub(super) fn make_pull_requests(&mut self, finder: Entity<Finder>, cx: &mut Context<Self>) {
         let projects = self.worktree.projects.clone();
         let ask = Rc::new(view_callback_with(cx, Self::follow_sign_in));
@@ -93,7 +107,7 @@ impl ProjectView {
                 view.name_way_back(cx);
             }),
             cx.subscribe(&sign_in, |view, _, _: &StepEnded, cx| {
-                view.catch_up_pull_requests(cx)
+                view.read_refused_list(cx)
             }),
         ];
         self.pull_requests = Some(PullRequestPage {

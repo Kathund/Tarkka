@@ -221,8 +221,9 @@ impl PullRequestList {
         }
     }
 
+    /// One read again unasked isn't while [`Self::unread`] still says why it failed.
     pub fn is_reading(&self) -> bool {
-        self.reading.is_some()
+        self.reading.is_some() && self.unread.is_none()
     }
 
     /// How many of [`Self::total`] this round has read, or `None` before its first part and while
@@ -232,7 +233,8 @@ impl PullRequestList {
         self.is_reading().then(|| round.read.len().min(self.total))
     }
 
-    /// Why the last round stopped, until the next one starts.
+    /// Why the last round stopped, until the forge answers the next one or [`Self::read`] is told
+    /// to try again.
     pub fn unread(&self) -> Option<&Unread> {
         self.unread.as_ref()
     }
@@ -240,10 +242,16 @@ impl PullRequestList {
     /// Reads the list again from `now`, or the rest of it when that stopped partway. Does nothing
     /// while it's being read. A failure shows in [`Self::unread`], so its notice never toasts.
     pub fn read(&mut self, now: SystemTime, cx: &mut Context<Self>) {
-        if self.is_reading() {
+        if self.unread.take().is_some() {
+            cx.notify();
+        }
+        self.start_round(now, cx);
+    }
+
+    fn start_round(&mut self, now: SystemTime, cx: &mut Context<Self>) {
+        if self.reading.is_some() {
             return;
         }
-        self.unread = None;
         self.round.get_or_insert_with(|| Round::new(now));
         self.reading = Some(cx.spawn(async move |this, cx| {
             let read = read_parts(&this, cx).await;
@@ -253,7 +261,7 @@ impl PullRequestList {
     }
 
     /// [`Self::read`], unless what's read is recent enough or trying again can't help yet, for
-    /// when someone comes back to the list.
+    /// when someone comes back to the list. Why it failed stays, since nobody asked for this.
     pub fn read_if_old(&mut self, now: SystemTime, cx: &mut Context<Self>) {
         let old = match (&self.unread, &self.ended) {
             (Some(Unread::NotOnForge), _) => false,
@@ -266,7 +274,7 @@ impl PullRequestList {
             }
         };
         if old {
-            self.read(now, cx);
+            self.start_round(now, cx);
         }
     }
 
@@ -319,6 +327,7 @@ impl PullRequestList {
 
     /// Returns whether `part` was the last.
     fn take(&mut self, part: PullRequestPart, cx: &mut Context<Self>) -> bool {
+        self.unread = None;
         let round = self.round.as_mut();
         let last = round.is_none_or(|round| round.note(&part));
         self.total = part.total;

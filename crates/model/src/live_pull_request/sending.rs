@@ -7,7 +7,7 @@ use anyhow::{Error, Result};
 use gpui::{AsyncApp, Context, EventEmitter, WeakEntity};
 
 use super::{LivePullRequest, pending::There};
-use crate::{ForgeBackend, ForgeId, NewReview, PullRequest, Verdict, WriteProblem};
+use crate::{ForgeBackend, ForgeId, NewReview, PullRequest, UnsentSummary, Verdict, WriteProblem};
 
 /// The review that's being written, which stays until it's sent or Tarkka quits.
 #[derive(Default)]
@@ -24,6 +24,14 @@ impl DraftReview {
     /// Whether the last try may have worked all the same. Another one looks for it first.
     pub fn is_unsure(&self) -> bool {
         self.maybe.is_some()
+    }
+
+    pub(super) fn unsent(&self) -> Option<UnsentSummary> {
+        let text = self.outgoing().text;
+        (!text.is_empty()).then(|| UnsentSummary {
+            text,
+            may_be_sent: self.sending || self.is_unsure(),
+        })
     }
 
     fn outgoing(&self) -> NewReview {

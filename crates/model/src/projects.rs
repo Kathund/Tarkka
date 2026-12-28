@@ -40,7 +40,7 @@ pub use saves::UnsavedWorktree;
 pub use settings::ProjectId;
 pub use shared::PROJECT_THEMES;
 pub use trust::{Trust, TrustedRepositories};
-pub use unsent_comments::{CommentedCode, CommentsOn, UnsentComment, UnsentPage};
+pub use unsent_comments::{CommentedCode, CommentsOn, UnsentComment, UnsentPage, UnsentSummary};
 pub use writes::skipped_conflicted;
 
 use crate::{

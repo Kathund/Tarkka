@@ -38,7 +38,7 @@ impl ReadingView {
                 }
             })
             .collect();
-        prompt(&self.subject, self.lists_sent(), &asked)
+        prompt(&self.subject, self.lists_sent(), None, &asked)
     }
 
     pub(super) fn copy(&mut self, what: Copying, cx: &mut Context<Self>) {

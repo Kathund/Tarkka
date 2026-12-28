@@ -36,6 +36,13 @@ impl Shown<'_> {
         self.cx.debug_bounds("review-form").is_some()
     }
 
+    /// Whether the summary that quitting would ask about may be sent, or `None` without one.
+    fn may_be_sent(&mut self) -> Option<bool> {
+        let pages = self.pages_asked_about();
+        let mut summaries = pages.iter().filter_map(|page| page.summary.as_ref());
+        summaries.next().map(|summary| summary.may_be_sent)
+    }
+
     /// The verdict and the words of each review that `me` sent.
     fn sent(&self) -> Vec<(Verdict, String)> {
         self.forge.fail_reads(None);
@@ -274,4 +281,48 @@ fn whats_written_stays_until_its_sent(cx: &mut TestAppContext) {
     assert_eq!(page.sent().len(), 2);
     assert_eq!(page.written().text, "And another.");
     assert!(page.form_is_open());
+}
+
+#[gpui::test]
+fn quitting_asks_about_a_summary_once(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    let _other = page.beside();
+    page.write_review(" ");
+    assert!(page.pages_asked_about().is_empty());
+    page.write_review("Nearly there.");
+    page.forge.fail(Some(ForgeProblem::Offline));
+    page.press("escape");
+    page.comment("Which berth?");
+    for _ in 0..2 {
+        let pages = page.pages_asked_about();
+        let summaries = pages.iter().map(|page| page.summary.as_ref().unwrap());
+        let summaries: Vec<_> = summaries.map(|summary| &*summary.text).collect();
+        assert_eq!(summaries, ["Nearly there."]);
+        assert_eq!(pages[0].comments.len(), 1);
+        page.close();
+    }
+}
+
+#[gpui::test]
+fn quitting_says_when_a_summary_may_be_sent(cx: &mut TestAppContext) {
+    let mut page = Shown::new(cx);
+    page.write_review("Nearly there.");
+    page.forge.fail(Some(ForgeProblem::Offline));
+    page.press(&secondary("enter"));
+    assert_eq!(page.may_be_sent(), Some(false));
+
+    page.forge.fail(None);
+    page.forge.fail_writes(Some(WriteProblem::Unanswered));
+    page.forge.fail_reads(Some(ForgeProblem::Offline));
+    let slow = page.hold();
+    page.press(&secondary("enter"));
+    assert_eq!(page.may_be_sent(), Some(true), "it's on its way");
+    drop(slow);
+    settle(page.cx);
+    assert_eq!(page.may_be_sent(), Some(true), "nobody answered");
+
+    page.forge.fail_writes(None);
+    page.forge.fail_reads(None);
+    page.press(&secondary("enter"));
+    assert_eq!(page.may_be_sent(), None);
 }

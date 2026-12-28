@@ -1,10 +1,12 @@
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use components::COPIED_FOR;
 use gpui::TestAppContext;
 use model::{
     GitBackend as _,
-    fixtures::{HARBOR, HARBOR_ROOT, RefusedWrite, TARKKA, TARKKA_ROOT},
+    fixtures::{
+        FakeForge, HARBOR, HARBOR_ROOT, RefusedWrite, TARKKA, TARKKA_ROOT, pull_requests::busy,
+    },
 };
 
 use crate::{
@@ -170,6 +172,23 @@ fn a_comment_is_copied_before_quitting(cx: &mut TestAppContext) {
     window.click("button:Copy as prompt");
     assert!(window.is_open(), "it closed before the comment was pasted");
     assert!(window.clipboard().unwrap().contains("Why this one?"));
+    window.click("button:Quit");
+    assert!(!window.is_open());
+}
+
+#[gpui::test]
+fn a_review_summary_is_copied_before_quitting(cx: &mut TestAppContext) {
+    let forge = Arc::new(FakeForge::default());
+    let mut window = App::new(cx).with_forge(forge).open(TARKKA);
+    window.activate();
+    window.click("rail:Pull requests");
+    let newest = busy().open.into_iter().max_by_key(|pull| pull.updated);
+    window.click(&format!("pull:{}", newest.unwrap().number));
+    window.click("button:Review");
+    window.type_text("Nearly there.");
+    window.close();
+    window.click("button:Copy as prompt");
+    assert!(window.clipboard().unwrap().contains("Nearly there."));
     window.click("button:Quit");
     assert!(!window.is_open());
 }

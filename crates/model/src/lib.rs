@@ -88,8 +88,8 @@ pub use projects::{
     Amended, Branch, CommentedCode, CommentsOn, ConflictDocuments, ConflictedFile, Discarded,
     Finished, GitWork, Head, Opened, Opening, Operation, PROJECT_THEMES, Project, ProjectId,
     Projects, ProjectsEvent, RemoteBranch, ServerChoices, Tracking, Trust, TrustedRepositories,
-    UNDO_FOR, UnsavedWorktree, UnsentComment, UnsentPage, Work, WorkKind, Worktree, WorktreeState,
-    skipped_conflicted,
+    UNDO_FOR, UnsavedWorktree, UnsentComment, UnsentPage, UnsentSummary, Work, WorkKind, Worktree,
+    WorktreeState, skipped_conflicted,
 };
 pub use pty::{Exit, GridSize, Pty, PtyBackend, PtyEvent, PtyProcess};
 pub use pull_request::{

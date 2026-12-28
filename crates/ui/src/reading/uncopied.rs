@@ -1,5 +1,5 @@
-//! The comments that quitting would lose, on every page whether it's open or not, and copying them
-//! all as one prompt.
+//! The comments and reviews that quitting would lose, on every page whether it's open or not, and
+//! copying them all as one prompt.
 
 use gpui::{App, BorrowAppContext as _, ClipboardItem, Context, Entity, Global, WeakEntity};
 use model::{CommentsOn, Projects, PullRequestLists, Source, UnsentComment, UnsentPage};
@@ -30,8 +30,8 @@ fn open_pages(cx: &App) -> Vec<Entity<ReadingView>> {
     pages.filter_map(WeakEntity::upgrade).collect()
 }
 
-/// The comments that were neither sent nor copied, each page's once. Pull requests come first and
-/// uncommitted changes last.
+/// The comments that were neither sent nor copied and the reviews that weren't sent, each page's
+/// once. Pull requests come first and uncommitted changes last.
 pub(crate) fn uncopied(projects: &Entity<Projects>, cx: &App) -> Vec<UnsentPage> {
     let kept = projects.read(cx).kept_unsent().iter().cloned();
     let open = open_pages(cx).into_iter();
@@ -51,7 +51,7 @@ pub(crate) fn uncopied(projects: &Entity<Projects>, cx: &App) -> Vec<UnsentPage>
             None => pages.push(page),
         }
     }
-    pages.retain(|page| !page.comments.is_empty());
+    pages.retain(|page| page.summary.is_some() || !page.comments.is_empty());
     pages.sort_by_key(|page| match &page.on {
         CommentsOn::PullRequest { .. } => 0,
         CommentsOn::Changes { source, .. } => match source {
@@ -62,7 +62,7 @@ pub(crate) fn uncopied(projects: &Entity<Projects>, cx: &App) -> Vec<UnsentPage>
     pages
 }
 
-/// Copies what [`uncopied`] gives, which is nothing from then on.
+/// Copies what [`uncopied`] gives, whose comments it leaves out from then on.
 pub(crate) fn copy_uncopied(projects: &Entity<Projects>, cx: &mut App) {
     let text = prompt_for(&uncopied(projects, cx));
     cx.write_to_clipboard(ClipboardItem::new_string(text));
@@ -84,7 +84,8 @@ pub(crate) fn copy_uncopied(projects: &Entity<Projects>, cx: &mut App) {
 fn prompt_for(pages: &[UnsentPage]) -> String {
     let prompts = pages.iter().map(|page| {
         let asked: Vec<_> = page.comments.iter().map(Asked::of).collect();
-        let prompt = prompt(&subject(page), false, &asked);
+        let summary = page.summary.as_ref().map(|summary| &*summary.text);
+        let prompt = prompt(&subject(page), false, summary, &asked);
         let place = match &page.on {
             CommentsOn::PullRequest { repository, .. } => repository.path.clone(),
             CommentsOn::Changes { worktree, .. } => worktree.display().to_string(),

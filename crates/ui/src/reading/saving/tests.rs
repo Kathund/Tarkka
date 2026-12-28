@@ -6,7 +6,7 @@ use gpui::{
 };
 use model::{
     DiffLine, ForgeBackend as _, ForgeProblem, ForgeRepository, LivePullRequest, Projects,
-    PullRequest, PullRequestSummary, SAVE_AGAIN_AFTER,
+    PullRequest, PullRequestSummary, SAVE_AGAIN_AFTER, UnsentPage,
     fixtures::{FakeForge, FakeGit, TARKKA_ROOT, reading, trusting},
 };
 
@@ -219,10 +219,15 @@ impl<'a> Shown<'a> {
         self.on_forge.update(self.cx, |pull, cx| pull.hold(cx))
     }
 
+    /// What quitting would ask about.
+    pub fn pages_asked_about(&mut self) -> Vec<UnsentPage> {
+        let projects = self.projects.clone();
+        self.cx.update(|_, cx| uncopied(&projects, cx))
+    }
+
     /// How many comments quitting would ask about.
     fn asked_about(&mut self) -> usize {
-        let projects = self.projects.clone();
-        let pages = self.cx.update(|_, cx| uncopied(&projects, cx));
+        let pages = self.pages_asked_about();
         pages.iter().map(|page| page.comments.len()).sum()
     }
 }

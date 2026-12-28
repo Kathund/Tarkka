@@ -37,7 +37,7 @@ fn a_prompt_has_each_comment_under_its_lines_and_their_code() {
         },
     ];
     assert_eq!(
-        prompt(&subject, true, &asked),
+        prompt(&subject, true, None, &asked),
         "Address the review comments on pull request #418, Hold boats for late trains.\n\
          \n\
          src/hold.rs:53-54\n \
@@ -67,7 +67,7 @@ fn your_own_comments_go_without_a_name() {
         comments: &own,
     }];
     assert_eq!(
-        prompt(&Subject::Uncommitted, false, &asked),
+        prompt(&Subject::Uncommitted, false, None, &asked),
         "Address my review comments on the uncommitted changes.\n\
          \n\
          src/hold.rs:12\n\

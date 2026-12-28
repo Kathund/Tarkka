@@ -58,17 +58,19 @@ pub struct ReviewForm {
     summary: AnyElement,
     room: Size<Pixels>,
     own: bool,
-    written: bool,
+    needs_words: bool,
     focused: bool,
     sending: bool,
     comments: usize,
     unsaved: usize,
+    editing: bool,
     pushed: Option<SharedString>,
     failed: Option<SharedString>,
     keys: [Option<SharedString>; 2],
     on_verdict: Option<Callback<ReviewMark>>,
     on_show_comments: Option<Callback<()>>,
     on_save: Option<Callback<()>>,
+    on_edit: Option<Callback<()>>,
     on_show_commits: Option<Callback<()>>,
     on_cancel: Option<Callback<()>>,
     on_send: Option<Callback<()>>,
@@ -94,24 +96,26 @@ impl ReviewForm {
             summary: summary.into_any_element(),
             room,
             own: false,
-            written: false,
+            needs_words: false,
             focused: false,
             sending: false,
             comments: 0,
             unsaved: 0,
+            editing: false,
             pushed: None,
             failed: None,
             keys: [None, None],
             on_verdict: None,
             on_show_comments: None,
             on_save: None,
+            on_edit: None,
             on_show_commits: None,
             on_cancel: None,
             on_send: None,
         }
     }
 
-    /// On someone's own pull request, which GitHub only takes comments on.
+    /// On someone's own pull request where that takes no verdict, only comments.
     pub fn own(mut self, own: bool) -> Self {
         self.own = own;
         if own {
@@ -120,9 +124,9 @@ impl ReviewForm {
         self
     }
 
-    /// Whether the summary says anything.
-    pub fn written(mut self, written: bool) -> Self {
-        self.written = written;
+    /// Whether it can't be sent before the summary says something, or a comment goes with it.
+    pub fn needs_words(mut self, needs_words: bool) -> Self {
+        self.needs_words = needs_words;
         self
     }
 
@@ -142,6 +146,13 @@ impl ReviewForm {
     pub fn comments(mut self, count: usize, unsaved: usize) -> Self {
         self.comments = count;
         self.unsaved = unsaved;
+        self
+    }
+
+    /// Whether one of its comments is still being changed. It can't be sent until that's done, or
+    /// the old words would go out.
+    pub fn editing(mut self, editing: bool) -> Self {
+        self.editing = editing;
         self
     }
 
@@ -182,6 +193,12 @@ impl ReviewForm {
         self
     }
 
+    /// Goes back to the comment that's being changed.
+    pub fn on_edit(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_edit = Some(callback(handler));
+        self
+    }
+
     pub fn on_show_commits(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_show_commits = Some(callback(handler));
         self
@@ -197,14 +214,8 @@ impl ReviewForm {
         self
     }
 
-    /// Whether it can be sent, by its button or a key.
-    pub fn is_ready(&self) -> bool {
-        !self.sending && self.unsaved == 0 && self.says_something()
-    }
-
-    /// GitHub takes an approval with nothing in it, but no other review.
-    fn says_something(&self) -> bool {
-        self.verdict == ReviewMark::Approved || self.written || self.comments > 0
+    fn is_ready(&self) -> bool {
+        !self.sending && self.unsaved == 0 && !self.editing && !self.needs_words
     }
 
     fn verdicts(&self, width: Pixels, window: &Window) -> SegmentedControl {
@@ -229,8 +240,8 @@ impl ReviewForm {
         let muted: ColorRole = |colors| colors.text_muted;
         let failed: ColorRole = |colors| colors.diff_removed;
         let comments = match self.comments {
-            0 if self.says_something() => "No comments to send with it".into(),
-            0 => "Write a summary, or comment on a line first".into(),
+            0 if self.needs_words => "Write a summary, or comment on a line first".into(),
+            0 => "No comments to send with it".into(),
             1 => "1 comment goes with it".into(),
             count => format!("{count} comments go with it"),
         };
@@ -247,6 +258,11 @@ impl ReviewForm {
         let unsaved = unsaved.map(|text| {
             Line::new(IconName::CircleX, failed, text).button("Try again", &self.on_save)
         });
+        let editing = self.editing.then(|| {
+            let text = "You're still changing a comment";
+            Line::new(IconName::Pencil, |colors| colors.diff_modified, text)
+                .button("Go to it", &self.on_edit)
+        });
         let pushed = self.pushed.as_ref().map(|pushed| {
             let text = format!("{pushed} you haven't seen");
             Line::new(
@@ -258,7 +274,7 @@ impl ReviewForm {
         });
         let why = self.failed.clone();
         let why = why.map(|why| Line::new(IconName::CircleX, failed, why));
-        let lines = [Some(comments), unsaved, pushed, why];
+        let lines = [Some(comments), unsaved, editing, pushed, why];
         lines.into_iter().flatten().collect()
     }
 }
@@ -281,9 +297,12 @@ impl Line {
         }
     }
 
+    /// Leaves it out when there's nothing to handle it.
     fn button(mut self, label: &'static str, handler: &Option<Callback<()>>) -> Self {
-        let button = Button::new(label, label).style(ButtonStyle::Quiet).small();
-        self.button = Some(clicks(button, handler.clone()));
+        self.button = handler.clone().map(|handler| {
+            let button = Button::new(label, label).style(ButtonStyle::Quiet).small();
+            clicks(button, Some(handler))
+        });
         self
     }
 
@@ -319,7 +338,7 @@ fn clicks(button: Button, handler: Option<Callback<()>>) -> Button {
 #[derive(Default)]
 struct Kept {
     scroll: ScrollHandle,
-    failed: bool,
+    stuck: bool,
 }
 
 impl RenderOnce for ReviewForm {
@@ -329,11 +348,12 @@ impl RenderOnce for ReviewForm {
         let inside = width - HAIRLINE * 2. - (PADDING * 2.).to_pixels(rem);
         let kept = window.use_keyed_state(child_id(&self.id, "kept"), cx, |_, _| Kept::default());
         let scroll = kept.update(cx, |kept, _| {
-            // Why it failed goes last, where a short window wouldn't show it.
-            if self.failed.is_some() && !kept.failed {
+            // What stands in its way goes last, where a short window wouldn't show it.
+            let stuck = self.failed.is_some() || self.unsaved > 0 || self.editing;
+            if stuck && !kept.stuck {
                 kept.scroll.scroll_to_bottom();
             }
-            kept.failed = self.failed.is_some();
+            kept.stuck = stuck;
             kept.scroll.clone()
         });
         let ready = self.is_ready();

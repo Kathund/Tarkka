@@ -1,4 +1,4 @@
-//! The reading view's mocks, on invented pull requests. Sending a comment only shows it as sent.
+//! The reading view's mocks, on invented pull requests.
 
 use std::{mem, sync::Arc, time::Duration};
 
@@ -17,8 +17,8 @@ use settings::Scope;
 use theme::DensityPreset;
 
 use super::{
-    AddComment, FindFile, PickMoreDown, ReadFile, ReadingView, SendComments, ShowKeys, StepBack,
-    StepForward, Subject, WriteComment,
+    AddComment, FindFile, PickMoreDown, ReadFile, ReadingView, SendReview, ShowKeys, StepBack,
+    StepForward, Subject, WriteComment, WriteReview,
     comments::{CommentId, Status},
     lines::RowKind,
     loading::Loading,
@@ -147,13 +147,6 @@ fn show(
     crate::declare_settings(cx);
     FileLayout::Tree.show_in(Scope::Everywhere, cx);
     let view = cx.new(build);
-    let sending = view.downgrade();
-    cx.subscribe(&view, move |_, SendComments(ids), cx| {
-        sending
-            .update(cx, |view, cx| view.comments_sent(ids, cx))
-            .ok();
-    })
-    .detach();
     window.focus(&view.focus_handle(cx), cx);
     once_laid_out(view.clone(), then, window);
     view.into()
@@ -330,6 +323,43 @@ fn comment(
     view.type_comment(text, cx);
 }
 
+/// With a comment and a summary, and the form open.
+fn reviewing(with: fn(&mut PullRequest), then: Then, window: &mut Window, cx: &mut App) -> AnyView {
+    let view = from_git(
+        FakeGit::default(),
+        with,
+        |view, window, cx| {
+            step(view, 1, window, cx);
+            comment(view, 1, "Say which berth this is.", window, cx);
+            view.add_comment(&AddComment, window, cx);
+            view.write_review(&WriteReview, window, cx);
+            let text = "Two small things, nothing that has to wait.";
+            view.change_review(|review| review.text = text.into(), cx);
+        },
+        window,
+        cx,
+    );
+    if let Ok(view) = view.clone().downcast() {
+        once_laid_out(view, then, window);
+    }
+    view
+}
+
+/// Its forge gives no answer.
+fn send_unanswered(view: &mut ReadingView, window: &mut Window, cx: &mut Context<ReadingView>) {
+    if let Some(reader) = &view.reader {
+        mem::forget((reader.forge).update(cx, |pull, cx| pull.hold(cx)));
+    }
+    view.send_review(&SendReview, window, cx);
+}
+
+/// As when its forge answers with `error` to sending it.
+fn refuse_review(error: anyhow::Error, view: &ReadingView, cx: &mut Context<ReadingView>) {
+    if let Some(reader) = &view.reader {
+        (reader.forge).update(cx, |pull, cx| pull.refuse_review(error, cx));
+    }
+}
+
 /// Writes one a few lines past the last change in its file.
 fn far_comment(view: &mut ReadingView, window: &mut Window, cx: &mut Context<ReadingView>) {
     const FILE: usize = 2;
@@ -397,6 +427,52 @@ pub(crate) fn mocks() -> Vec<Mock> {
         }),
         mock_window::mock("reading", "pull_request", |window, cx| {
             from_git(FakeGit::default(), |_| {}, |_, _, _| {}, window, cx)
+        }),
+        mock_window::mock("reading", "review", |window, cx| {
+            reviewing(|_| {}, |_, _, _| {}, window, cx)
+        }),
+        mock_window::mock("reading", "review_nothing_written", |window, cx| {
+            let then: Then = |view, window, cx| view.write_review(&WriteReview, window, cx);
+            from_git(FakeGit::default(), |_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "review_own", |window, cx| {
+            let own = |full: &mut PullRequest| full.me = full.pull.author.clone();
+            reviewing(own, |_, _, _| {}, window, cx)
+        }),
+        mock_window::mock("reading", "review_comment_not_saved", |window, cx| {
+            let then: Then = |view, window, cx| {
+                refused_comment(ForgeProblem::Offline.into(), view, window, cx);
+                view.write_review(&WriteReview, window, cx);
+            };
+            reviewing(|_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "review_editing", |window, cx| {
+            let then: Then = |view, window, cx| {
+                let first = view.comments.unsent().next().map(|comment| comment.id);
+                if let Some(id) = first {
+                    view.edit_comment(id, window, cx);
+                }
+                view.write_review(&WriteReview, window, cx);
+            };
+            reviewing(|_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "review_sending", |window, cx| {
+            reviewing(|_| {}, send_unanswered, window, cx)
+        }),
+        mock_window::mock("reading", "review_not_sent", |window, cx| {
+            let then: Then = |view, _, cx| refuse_review(ForgeProblem::Offline.into(), view, cx);
+            reviewing(|_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "review_not_sent_closed", |window, cx| {
+            let then: Then = |view, _, cx| {
+                refuse_review(ForgeProblem::Offline.into(), view, cx);
+                view.close_review(cx);
+            };
+            reviewing(|_| {}, then, window, cx)
+        }),
+        mock_window::mock("reading", "review_sent", |window, cx| {
+            let then: Then = |view, window, cx| view.send_review(&SendReview, window, cx);
+            reviewing(|_| {}, then, window, cx)
         }),
         mock_window::mock("reading", "pull_request_checks_failed", |window, cx| {
             from_git(FakeGit::default(), fail_checks, |_, _, _| {}, window, cx)

@@ -107,6 +107,7 @@ impl ReadingView {
             .children(header)
             .children(steps)
             .children(self.comments_panel(window, cx))
+            .children(self.review_form(window, cx))
             .children(self.dropped_toasts(cx))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::let_go))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::let_go))

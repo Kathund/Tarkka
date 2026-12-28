@@ -23,4 +23,10 @@ impl LivePullRequest {
             self.fail(last.id, NewComment::default(), error, cx);
         }
     }
+
+    /// As when the forge answers with `error` to sending the review.
+    pub fn refuse_review(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
+        self.review.failed = Some(error);
+        cx.notify();
+    }
 }

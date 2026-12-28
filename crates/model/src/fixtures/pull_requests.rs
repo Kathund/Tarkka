@@ -565,6 +565,7 @@ pub fn unsaid(pull: PullRequestSummary) -> PullRequest {
         log: Some(format!("{}/checks/{}", pull.url, name.replace(' ', "-"))),
     };
     PullRequest {
+        me: ME.into(),
         description: String::new(),
         checks: (NAMES.into_iter().zip(states))
             .chain([("release", CheckState::Skipped)])

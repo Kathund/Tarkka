@@ -257,6 +257,7 @@ impl RenderOnce for SegmentedControl {
                 });
             match option {
                 Segment::Labeled(icon, color, text) => segment
+                    .debug_selector(|| format!("segment:{text}"))
                     .when_else(
                         self.small,
                         |segment| segment.gap_1p5().px_1p5(),

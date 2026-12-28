@@ -1,7 +1,13 @@
 //! A `ForgeBackend` that answers from the ferry company's pull requests, a part at a time, and keeps
 //! what's written on them.
 
-use std::{collections::HashSet, sync::Mutex};
+use std::{
+    collections::HashSet,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use anyhow::{Context as _, Result, ensure};
 
@@ -27,6 +33,8 @@ pub struct FakeForge {
     said: Mutex<Vec<Said>>,
     failing: Mutex<Option<ForgeProblem>>,
     failing_writes: Mutex<Option<WriteProblem>>,
+    failing_reads: Mutex<Option<ForgeProblem>>,
+    loses_writes: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -51,6 +59,8 @@ impl FakeForge {
             said: Mutex::default(),
             failing: Mutex::default(),
             failing_writes: Mutex::default(),
+            failing_reads: Mutex::default(),
+            loses_writes: AtomicBool::default(),
         }
     }
 
@@ -80,9 +90,19 @@ impl FakeForge {
     }
 
     /// Every write fails with `problem` from now on, or works again with `None`. One that's
-    /// [`WriteProblem::Unanswered`] is kept all the same.
+    /// [`WriteProblem::Unanswered`] is kept all the same, unless it [loses](Self::lose_writes) them.
     pub fn fail_writes(&self, problem: Option<WriteProblem>) {
         *self.failing_writes.lock().expect("not poisoned") = problem;
+    }
+
+    /// From now on it never got a write that's [`WriteProblem::Unanswered`].
+    pub fn lose_writes(&self) {
+        self.loses_writes.store(true, Ordering::Relaxed);
+    }
+
+    /// Reading any one pull request fails with `problem` from now on, or works again with `None`.
+    pub fn fail_reads(&self, problem: Option<ForgeProblem>) {
+        *self.failing_reads.lock().expect("not poisoned") = problem;
     }
 
     fn refuse(&self) -> Result<()> {
@@ -100,7 +120,8 @@ impl FakeForge {
     ) -> Result<T> {
         self.refuse()?;
         let problem = *self.failing_writes.lock().expect("not poisoned");
-        if let Some(problem) = problem.filter(|it| *it != WriteProblem::Unanswered) {
+        let lost = self.loses_writes.load(Ordering::Relaxed);
+        if let Some(problem) = problem.filter(|it| lost || *it != WriteProblem::Unanswered) {
             return Err(problem.into());
         }
         let mut said = self.said.lock().expect("not poisoned");
@@ -206,6 +227,9 @@ impl ForgeBackend for FakeForge {
 
     fn pull_request(&self, _: &ForgeRepository, number: usize) -> Result<PullRequest> {
         self.refuse()?;
+        if let Some(problem) = self.failing_reads.lock().expect("not poisoned").clone() {
+            return Err(problem.into());
+        }
         let pulls = self.pulls.lock().expect("not poisoned");
         let pull = pulls.get(number);
         let pull = pull.with_context(|| format!("there's no pull request #{number}"))?;
@@ -343,19 +367,28 @@ impl ForgeBackend for FakeForge {
         )
     }
 
+    fn takes_own_verdict(&self) -> bool {
+        false
+    }
+
+    fn takes_empty(&self, verdict: Verdict) -> bool {
+        verdict == Verdict::Approved
+    }
+
     fn send_review(&self, pull: &ForgeId, _: &str, review: &NewReview) -> Result<()> {
         let me = self.me();
         let NewReview { verdict, text } = review.clone();
+        let (takes_own, takes_empty) = (self.takes_own_verdict(), self.takes_empty(verdict));
         self.write(
             |full| full.pull.id == *pull,
             |said| {
                 let own = said.full.pull.author.as_ref() == me;
                 ensure!(
-                    verdict == Verdict::Commented || !own,
+                    verdict == Verdict::Commented || !own || takes_own,
                     "it's your own pull request"
                 );
                 ensure!(
-                    verdict == Verdict::Approved || said.in_review || !text.trim().is_empty(),
+                    takes_empty || said.in_review || !text.trim().is_empty(),
                     "there's nothing to send"
                 );
                 said.unsent().for_each(|comment| comment.pending = false);

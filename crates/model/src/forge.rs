@@ -75,8 +75,13 @@ pub trait ForgeBackend: Send + Sync + fmt::Debug {
     ) -> Result<ReviewComment>;
     /// Resolves a thread, or reopens it.
     fn set_resolved(&self, thread: &ForgeId, resolved: bool) -> Result<()>;
+    /// Whether it takes any verdict but [`Verdict::Commented`] on the person's own pull request. This
+    /// is known without asking the forge, and so is [`Self::takes_empty`].
+    fn takes_own_verdict(&self) -> bool;
+    /// Whether it takes a review with `verdict` that says nothing and has no comments to go with it.
+    fn takes_empty(&self, verdict: Verdict) -> bool;
     /// Sends a review of `pull` with every comment that waits for one. When none do, the review is
-    /// of `commit`, the newest one they've seen.
+    /// of `commit`, the newest one they've seen. Sending the same review twice makes two of it.
     fn send_review(&self, pull: &ForgeId, commit: &str, review: &NewReview) -> Result<()>;
 }
 
@@ -92,11 +97,19 @@ pub struct NewComment {
 /// A review to send, apart from its comments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewReview {
-    /// Never [`Verdict::Dismissed`]. Forges only take [`Verdict::Commented`] on their own pull
-    /// request.
+    /// Never [`Verdict::Dismissed`].
     pub verdict: Verdict,
-    /// Markdown. It can only be empty for an approval, or when comments go with the review.
+    /// Markdown.
     pub text: String,
+}
+
+impl Default for NewReview {
+    fn default() -> Self {
+        Self {
+            verdict: Verdict::Commented,
+            text: String::new(),
+        }
+    }
 }
 
 /// Why a forge couldn't be read or written to, when the person can do something about it or has to

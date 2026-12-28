@@ -32,10 +32,13 @@ impl RenderOnce for Sample {
         let room = size(width.to_pixels(rem), height.to_pixels(rem));
         let [cancel, send] = ["Esc", "Cmd Enter"].map(|keys| Some(SharedString::from(keys)));
         let form = ReviewForm::new(self.id, 418, self.verdict, text.h(rows), room)
-            .written(written)
             .focused(true)
             .comments(3, 0)
-            .keys(cancel, send);
+            .keys(cancel, send)
+            .on_show_comments(|_, _| {})
+            .on_save(|_, _| {})
+            .on_edit(|_, _| {})
+            .on_show_commits(|_, _| {});
         (self.with)(form)
     }
 }
@@ -54,7 +57,7 @@ const APPROVE: Sample = Sample {
 };
 const EMPTY: Sample = Sample {
     text: "",
-    with: |form| form.comments(0, 0),
+    with: |form| form.comments(0, 0).needs_words(true),
     ..COMMENT
 };
 
@@ -100,6 +103,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             "Approving",
                             Sample {
                                 verdict: ReviewMark::Approved,
+                                with: |form| form.comments(0, 0),
                                 ..EMPTY
                             },
                         ),
@@ -112,6 +116,13 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                             "A comment isn't saved",
                             Sample {
                                 with: |form| form.comments(3, 1),
+                                ..COMMENT
+                            },
+                        ),
+                        (
+                            "A comment is being changed",
+                            Sample {
+                                with: |form| form.editing(true),
                                 ..COMMENT
                             },
                         ),
@@ -140,7 +151,7 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(1000., 1950.),
+        .size(1000., 2310.),
         mock::Mock::component("review_form", "small", || {
             let small = |sample| Sample {
                 room: (dp(344.), dp(196.)),

@@ -305,6 +305,7 @@ fn discussed() -> (Value, PullRequest) {
     };
     let full = PullRequest {
         pull,
+        me: "vera".into(),
         description: "Only at *noon*.".into(),
         checks: vec![
             Check {

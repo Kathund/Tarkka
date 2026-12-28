@@ -194,6 +194,7 @@ fn read_with(
         .collect();
     remarks.sort_by_key(|remark| remark.at);
     Ok(PullRequest {
+        me: about.me.into(),
         description: full.body,
         checks,
         waiting_on: waiting

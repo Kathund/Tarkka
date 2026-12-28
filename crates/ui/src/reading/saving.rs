@@ -1,9 +1,11 @@
 //! Shows the comments of the pull request's review that aren't sent, tells the review what's
 //! written here, and words why one of them isn't saved.
 
+use anyhow::Error;
 use gpui::{App, Context, SharedString, Task};
 use model::{
-    ForgeProblem, LivePullRequest, NotSaved, PendingComment, ReviewPlace, TokenSource, WriteProblem,
+    ForgeRepository, LivePullRequest, NotSaved, PendingComment, ReviewPlace, TokenSource,
+    WriteProblem,
 };
 
 use super::{
@@ -207,6 +209,38 @@ impl ReadingView {
     }
 }
 
+/// Why the forge refused something of the person's, which what that leaves can follow, and what
+/// they can do about it. `None` where the reason depends on what it was.
+pub(super) fn refusal(
+    error: &Error,
+    repository: &ForgeRepository,
+) -> Option<(SharedString, Option<&'static str>)> {
+    if let Some(problem) = error.downcast_ref() {
+        return Some((sign_in::title(problem, Some(repository)), None));
+    }
+    Some(match error.downcast_ref()? {
+        WriteProblem::Unanswered => ("GitHub didn't answer".into(), None),
+        WriteProblem::ReadOnly {
+            token: TokenSource::Variable(name),
+        } => (
+            format!("The token in {name} can only read").into(),
+            Some("Set one that can write and reopen Tarkka."),
+        ),
+        WriteProblem::ReadOnly {
+            token: TokenSource::Cli,
+        } => (
+            "Your GitHub sign-in can only read".into(),
+            Some("Sign in again to let it write."),
+        ),
+        WriteProblem::NewerCommits => (
+            "There are newer commits".into(),
+            Some("Open the pull request again to see them."),
+        ),
+        WriteProblem::Gone => ("GitHub no longer has this pull request".into(), None),
+        WriteProblem::NoPlace => return None,
+    })
+}
+
 impl Comment {
     /// Takes how saving it goes. Returns whether that has just started.
     fn note(&mut self, pending: &PendingComment, review: &LivePullRequest) -> bool {
@@ -233,49 +267,29 @@ impl Failed {
             false => "isn't",
         };
         let isn_t = |why: &str| format!("{why}, so this {is_it} {done}");
-        let (error, mut fix) = (&failed.error, Some(Fix::Again));
-        let why = if let Some(problem) = error.downcast_ref::<ForgeProblem>() {
-            isn_t(&sign_in::title(problem, Some(forge.repository())))
-        } else if let Some(problem) = error.downcast_ref::<WriteProblem>() {
-            fix = match (problem, &pending.unsent.thread.place) {
-                (WriteProblem::Unanswered | WriteProblem::ReadOnly { .. }, _) => fix,
-                (WriteProblem::NoPlace, ReviewPlace::Lines { .. } | ReviewPlace::Outdated(_)) => {
-                    Some(Fix::OnFile)
+        let (error, place) = (&failed.error, &pending.unsent.thread.place);
+        let is_on_file = matches!(place, ReviewPlace::File);
+        let fix = match error.downcast_ref() {
+            Some(WriteProblem::NoPlace) if !is_on_file => Some(Fix::OnFile),
+            Some(WriteProblem::NoPlace | WriteProblem::NewerCommits | WriteProblem::Gone) => None,
+            _ => Some(Fix::Again),
+        };
+        let why = match (refusal(error, forge.repository()), error.downcast_ref()) {
+            (Some((why, None)), _) => isn_t(&why),
+            (Some((why, Some(advice))), _) => format!("{}. {advice}", isn_t(&why)),
+            (None, Some(WriteProblem::NoPlace)) => match place {
+                ReviewPlace::Outdated(_) => {
+                    "The code it's on changed, so GitHub can't take it".into()
                 }
-                _ => None,
-            };
-            match problem {
-                WriteProblem::Unanswered => isn_t("GitHub didn't answer"),
-                WriteProblem::ReadOnly { token } => match token {
-                    TokenSource::Variable(name) => {
-                        let why = isn_t(&format!("The token in {name} can only read"));
-                        format!("{why}. Set one that can write and reopen Tarkka.")
-                    }
-                    TokenSource::Cli => {
-                        let why = isn_t("Your GitHub sign-in can only read");
-                        format!("{why}. Sign in again to let it write.")
-                    }
-                },
-                WriteProblem::NoPlace => match pending.unsent.thread.place {
-                    ReviewPlace::Outdated(_) => {
-                        "The code it's on changed, so GitHub can't take it".into()
-                    }
-                    ReviewPlace::File => isn_t("The pull request no longer changes this file"),
-                    ReviewPlace::Lines { .. } => {
-                        let reach = forge.comment_reach();
-                        isn_t(&format!(
-                            "GitHub only takes comments within {reach} lines of a change"
-                        ))
-                    }
-                },
-                WriteProblem::NewerCommits => {
-                    let why = isn_t("There are newer commits");
-                    format!("{why}. Open the pull request again to see them.")
+                ReviewPlace::File => isn_t("The pull request no longer changes this file"),
+                ReviewPlace::Lines { .. } => {
+                    let reach = forge.comment_reach();
+                    isn_t(&format!(
+                        "GitHub only takes comments within {reach} lines of a change"
+                    ))
                 }
-                WriteProblem::Gone => isn_t("GitHub no longer has this pull request"),
-            }
-        } else {
-            format!("GitHub didn't take this: {error:#}")
+            },
+            (None, _) => format!("GitHub didn't take this: {error:#}"),
         };
         Self {
             why: why.into(),
@@ -286,4 +300,4 @@ impl Failed {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

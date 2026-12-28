@@ -1,5 +1,5 @@
 //! The row over the page: the way back to where it was opened from, the list of files while that's
-//! folded, what's being read, and the way to every comment.
+//! folded, what's being read, and the ways to every comment and to the review.
 
 use components::{BackButton, Button, FadeText};
 use gpui::{Context, IntoElement, Window, div, prelude::*};
@@ -34,10 +34,9 @@ impl ReadingView {
                     this.close_list_over_page(window, cx);
                     this.toggle_comments(window, cx)
                 }));
-            self.arriving(
-                div().flex_none().ml_auto().child(comments),
-                "about-arriving",
-            )
+            let about = div().flex().flex_none().gap_2().ml_auto().child(comments);
+            let about = about.children(self.review_button(window, cx));
+            self.arriving(about, "about-arriving")
         });
         let back = self.came_from.clone().map(|place| {
             // The key makes room for the button that opens the list.

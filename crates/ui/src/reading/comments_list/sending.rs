@@ -1,4 +1,4 @@
-//! Sends the ticked comments to the pull request, or copies them for an agent.
+//! Copies the ticked comments for an agent.
 
 use components::COPIED_FOR;
 use gpui::{ClipboardItem, Context};
@@ -6,8 +6,8 @@ use model::ReviewPlace;
 
 use super::{
     super::{
-        ReadingView, SendComments,
-        comments::{Comment, CommentId, Status},
+        ReadingView,
+        comments::Comment,
         prompt::{Asked, prompt},
         snippet::{diff_text, numbers, snippet},
     },
@@ -16,35 +16,6 @@ use super::{
 use crate::change_after;
 
 impl ReadingView {
-    /// Not from a pull request that's on a forge, since nothing takes them there yet.
-    pub(super) fn sends_comments(&self) -> bool {
-        self.reader.is_none()
-    }
-
-    pub(super) fn send(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<_> = self.included().iter().map(|comment| comment.id).collect();
-        if !ids.is_empty() {
-            cx.emit(SendComments(ids));
-        }
-    }
-
-    /// Call it once the forge has the comments.
-    #[cfg_attr(
-        not(any(test, feature = "mocks")),
-        expect(dead_code, reason = "only mocks send comments so far")
-    )]
-    pub(crate) fn comments_sent(&mut self, ids: &[CommentId], cx: &mut Context<Self>) {
-        for &id in ids {
-            if let Some(comment) = self.comments.get_mut(id) {
-                comment.sent();
-            }
-        }
-        if self.comment_list.is_open() {
-            self.open_comments(Status::OnForge, cx);
-        }
-        cx.notify();
-    }
-
     pub(super) fn prompt_for(&self, comments: &[&Comment]) -> String {
         let asked: Vec<_> = comments
             .iter()

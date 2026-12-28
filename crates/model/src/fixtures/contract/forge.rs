@@ -282,6 +282,7 @@ fn a_review_that_says_nothing_isnt_sent(backend: &dyn ForgeBackend, served: &Ser
         verdict: Verdict::Commented,
         text: String::new(),
     };
+    assert!(!backend.takes_empty(review.verdict));
     let send = || backend.send_review(&pull.id, &pull.head_commit, &review);
     // The comment that waits is enough.
     send().unwrap();

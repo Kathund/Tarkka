@@ -27,6 +27,7 @@ mod picking;
 mod prompt;
 mod pull_request;
 mod retry;
+mod review;
 mod saving;
 mod snippet;
 mod status;
@@ -57,7 +58,7 @@ use model::{Document, Projects, ReviewThread, Source, SyntaxViewport, list_order
 use theme::ActiveTheme;
 
 use self::{
-    comments::{CommentId, Comments},
+    comments::Comments,
     comments_list::CommentsList,
     dropped::Dropped,
     files_list::FilesList,
@@ -71,6 +72,7 @@ use self::{
     picking::{Drag, Pick, PickedBy},
     pull_request::Reader,
     retry::Retry,
+    review::Reviewing,
     unsent::Keeping,
     writing::Writing,
 };
@@ -110,7 +112,9 @@ actions!(
         ToggleIncluded,
         GoToLines,
         UndoDrop,
-        StageFile
+        StageFile,
+        WriteReview,
+        SendReview
     ]
 );
 
@@ -142,6 +146,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
         key_binding("c", WriteComment, page, cx),
         key_binding("x", ToggleIncluded, page, cx),
         key_binding("s", StageFile, page, cx),
+        key_binding("r", WriteReview, page, cx),
+        key_binding("secondary-enter", SendReview, Some(CONTEXT), cx),
         key_binding("enter", GoToLines, page, cx),
         key_binding("secondary-z", UndoDrop, page, cx),
         key_binding("secondary-enter", AddComment, Some(WRITING), cx),
@@ -149,13 +155,6 @@ pub(crate) fn bind_keys(cx: &mut App) {
         key_binding("alt-down", TakeLineBelow, Some(WRITING), cx),
     ]);
 }
-
-/// Asks for these comments to be sent to the pull request.
-#[cfg_attr(
-    not(feature = "mocks"),
-    expect(dead_code, reason = "only mocks send comments so far")
-)]
-pub(crate) struct SendComments(pub Vec<CommentId>);
 
 #[derive(Clone, Debug)]
 pub(crate) enum ReadingEvent {
@@ -206,8 +205,8 @@ pub(crate) struct ReadingView {
     current: usize,
     /// Set when a document changed since the page was laid out.
     following: bool,
-    /// The focus of a comment box that was put away as its file went, which the page takes back
-    /// if the box still has it.
+    /// The focus of a field that closed by itself, which the page takes back if the field still has
+    /// it.
     put_away: Option<FocusHandle>,
     /// Set when `current` was stepped to, which it stays until the page is scrolled some other way.
     pinned: bool,
@@ -229,12 +228,11 @@ pub(crate) struct ReadingView {
     picked_by: PickedBy,
     drag: Option<Drag>,
     writing: Option<Writing>,
+    reviewing: Reviewing,
     dropped: Dropped,
     focus_handle: FocusHandle,
     _find: Subscription,
 }
-
-impl EventEmitter<SendComments> for ReadingView {}
 
 impl EventEmitter<ReadingEvent> for ReadingView {}
 
@@ -297,6 +295,7 @@ impl ReadingView {
             picked_by: PickedBy::default(),
             drag: None,
             writing: None,
+            reviewing: Reviewing::default(),
             dropped: Dropped::default(),
             focus_handle: cx.focus_handle(),
             _find: typed,
@@ -402,13 +401,14 @@ impl ReadingView {
             || self.find.focus_handle(cx).is_focused(window)
             || self.list.open
             || self.comment_list.is_open()
+            || self.reviewing.is_open()
             || self.escape_cancels_writing()
             || self.is_finding(cx)
     }
 
     /// Closes one thing at a time. The keys go first, then the search while its field has focus or
-    /// the list that's over the page, then the comments, then what's being written, then what a
-    /// search left in the list, and then the page if there's a place to go back to.
+    /// the list that's over the page, then the comments or the review, then what's being written,
+    /// then what a search left in the list, and then the page if there's a place to go back to.
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         let finding = self.find.focus_handle(cx).is_focused(window);
         if self.keys_open {
@@ -417,6 +417,8 @@ impl ReadingView {
             self.close_list(window, cx);
         } else if self.comment_list.is_open() {
             self.close_comments(true, window, cx);
+        } else if self.reviewing.is_open() {
+            self.close_review(cx);
         } else if self.escape_cancels_writing() {
             self.cancel_writing(window, cx);
         } else if self.is_finding(cx) {
@@ -486,6 +488,8 @@ impl Render for ReadingView {
             .on_action(cx.listener(Self::go_to_lines))
             .on_action(cx.listener(Self::undo_drop))
             .on_action(cx.listener(Self::stage_file))
+            .on_action(cx.listener(Self::write_review))
+            .on_action(cx.listener(Self::send_review))
             .flex()
             .flex_col()
             .size_full()

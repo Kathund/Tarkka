@@ -63,6 +63,7 @@ mod prose;
 mod rail;
 mod range_slider;
 mod resize_handle;
+mod review_form;
 mod reviews_card;
 mod run_button;
 mod run_table;
@@ -163,6 +164,7 @@ pub use problem::{Problem, Way};
 pub use rail::{Rail, RailButton, RailItem};
 pub use range_slider::RangeSlider;
 pub use resize_handle::ResizeHandle;
+pub use review_form::ReviewForm;
 pub use reviews_card::{ReviewMark, Reviewer, ReviewsCard};
 pub use run_button::{RunAction, RunButton, RunChoice, RunState};
 pub use run_table::{Arrival, RowBounds, RunField, RunRow, RunTable};
@@ -273,6 +275,7 @@ pub fn mocks() -> Vec<mock::Mock> {
         fix::mocks(),
         icon_picker::mocks(),
         range_slider::mocks(),
+        review_form::mocks(),
         reviews_card::mocks(),
         folder_field::mocks(),
         segmented_control::mocks(),

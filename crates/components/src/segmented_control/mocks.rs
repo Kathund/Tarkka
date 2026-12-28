@@ -74,6 +74,19 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                     ),
                 )
                 .section(
+                    "Icons and text",
+                    [("Any of them", false), ("Only the selected one", true)].map(
+                        |(label, locked)| {
+                            let options: [(_, theme::ColorRole, _); 2] = [
+                                (IconName::Check, |colors| colors.diff_added, "Approve"),
+                                (IconName::CircleX, |colors| colors.diff_removed, "Refuse"),
+                            ];
+                            let control = SegmentedControl::labeled(label, options, 0);
+                            (label, control.locked(locked).into_any_element())
+                        },
+                    ),
+                )
+                .section(
                     "Icons",
                     [("Flat", 0), ("Tree", 1)].map(|(label, index)| {
                         let icons = [IconName::List, IconName::ListTree];
@@ -85,6 +98,6 @@ pub(crate) fn mocks() -> Vec<mock::Mock> {
                 )
                 .into_any_element()
         })
-        .size(640., 800.),
+        .size(640., 1020.),
     ]
 }
